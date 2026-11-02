@@ -165,6 +165,21 @@ int main(int argc, char **argv)
                      m, double(steps) * p.dt, measured, expected, 100 * amp / amp0);
         CHECK(std::fabs(measured / expected - 1) < 0.01);
     }
+    {   // The coarsest level in one dispatch (solver_coarse.comp) must give what
+        // its sweeps did as separate dispatches, bit for bit.
+        Solver old(*dev, sp);
+        old.coarse_kernel = false;
+        s.clear();
+        old.clear();
+        const std::vector<float> q = field(N, 6, 0.3f);
+        s.set_q(q);
+        old.set_q(q);
+        s.solve(3);
+        old.solve(3);
+        const bool same = s.read_psi() == old.read_psi() && s.read_velocity() == old.read_velocity();
+        std::fprintf(stderr, "coarse level in one dispatch: %s\n", same ? "bit for bit as before" : "DIFFERS");
+        CHECK(same);
+    }
     if (argc == 2) {
         // A whole run with the solver, against fluid_advect's (tools/solver_reference.cpp).
         // The grids differ, so the solved flows differ a little; the yardstick is
@@ -186,6 +201,13 @@ int main(int argc, char **argv)
             b.step(ADVECT_SUBSTEPS);
         }
         const std::vector<float> got = a.read_particles(), plain = b.read_particles();
+        uint64_t sum = 1469598103934665603ULL;   // FNV-1a over the particles' bits, to compare builds
+        for (float v : got) {
+            uint32_t bits;
+            std::memcpy(&bits, &v, 4);
+            sum = (sum ^ bits) * 1099511628211ULL;
+        }
+        std::fprintf(stderr, "whole run checksum %016llx\n", static_cast<unsigned long long>(sum));
         const std::vector<double> lift = distances(got, want, SURFACE_PARTICLES),
                                   effect = distances(plain, want, SURFACE_PARTICLES);
         auto pct = [](const std::vector<double> &d, double q) { return d[std::size_t(q * double(d.size() - 1))]; };

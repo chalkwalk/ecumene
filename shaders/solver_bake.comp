@@ -31,7 +31,7 @@ const float kMeanSpot2 = 0.024 * 0.024;   // mean squared radius of the spots, f
 
 void main()
 {
-    ivec3 c = ivec3(gl_GlobalInvocationID.xy, face);
+    ivec3 c = ivec3(gl_GlobalInvocationID.xy, int(gl_WorkGroupID.z));   // all faces in one dispatch
     if (c.x >= uN || c.y >= uN)
         return;
     uint i = grid_index(c, uN);

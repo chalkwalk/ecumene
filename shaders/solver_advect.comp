@@ -33,7 +33,7 @@ float background(vec3 p) { return jetSample(flow_latitude(clamp(p.y, -1.0, 1.0))
 
 void main()
 {
-    ivec3 c = ivec3(gl_GlobalInvocationID.xy, face);
+    ivec3 c = ivec3(gl_GlobalInvocationID.xy, int(gl_WorkGroupID.z));   // all faces in one dispatch
     if (c.x >= uN || c.y >= uN)
         return;
     uint i = grid_index(c, uN);

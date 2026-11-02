@@ -17,6 +17,7 @@
 #include "cube.glsl"
 #include "face.glsl"
 #include "grid.glsl"
+#include "solver_stencil.glsl"
 
 layout(local_size_x = 16, local_size_y = 16) in;
 layout(std430, set = 0, binding = 0) readonly buffer Psi { float psi[]; };
@@ -30,49 +31,25 @@ layout(set = 2, binding = 1) uniform Mg {
     float uOmega;
 };
 
-GRID_SAMPLER(sample_psi, psi, float)
 GRID_SAMPLER(sample_coarse, coarse, float)
-
-float at(ivec3 c, int dx, int dy, int N)
-{
-    ivec2 q = c.xy + ivec2(dx, dy);
-    if (all(greaterThanEqual(q, ivec2(0))) && all(lessThan(q, ivec2(N))))
-        return psi[grid_index(ivec3(q, c.z), N)];
-    vec2 ang = ((vec2(q) + 0.5) / float(N) * 2.0 - 1.0) * QUARTER_PI;
-    vec2 st = tan(ang);
-    return sample_psi(normalize(cube_face_to_cube(c.z, st.x, st.y)), N);
-}
-
-// (L - k^2) psi = off - diag psi_c.
-void stencil(ivec3 c, int N, out float off, out float diag)
-{
-    float h = 2.0 * QUARTER_PI / float(N);   // angle per texel: (pi / 2) / N
-    vec2 ang = ((vec2(c.xy) + 0.5) / float(N) * 2.0 - 1.0) * QUARTER_PI;
-    vec2 cs = cos(ang), sn = sin(ang), tn = sn / cs;
-    float r2 = 1.0 + tn.x * tn.x + tn.y * tn.y;
-    float caa = r2 * cs.x * cs.x / (h * h), cbb = r2 * cs.y * cs.y / (h * h);
-    float cab = r2 * 0.5 * (2.0 * sn.x * cs.x) * (2.0 * sn.y * cs.y) / (4.0 * h * h);
-    off = caa * (at(c, 1, 0, N) + at(c, -1, 0, N)) + cbb * (at(c, 0, 1, N) + at(c, 0, -1, N))
-        + cab * (at(c, 1, 1, N) - at(c, -1, 1, N) - at(c, 1, -1, N) + at(c, -1, -1, N));
-    diag = 2.0 * (caa + cbb) + uKappa2;
-}
+SOLVER_STENCIL(psi, psi)
 
 float residual(ivec3 c, int N)
 {
     float off, diag;
-    stencil(c, N, off, diag);
+    stencil_psi(c, N, off, diag);
     return rhs[grid_index(c, N)] - (off - diag * psi[grid_index(c, N)]);
 }
 
 void main()
 {
-    ivec3 c = ivec3(gl_GlobalInvocationID.xy, face);
+    ivec3 c = ivec3(gl_GlobalInvocationID.xy, int(gl_WorkGroupID.z));   // all faces in one dispatch
     if (c.x >= uN || c.y >= uN)
         return;
     float v;
     if (uMode == 0) {
         float off, diag;
-        stencil(c, uN, off, diag);
+        stencil_psi(c, uN, off, diag);
         uint i = grid_index(c, uN);
         v = mix(psi[i], (off - rhs[i]) / diag, uOmega);
     } else if (uMode == 1) {

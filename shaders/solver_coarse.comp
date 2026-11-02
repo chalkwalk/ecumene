@@ -1,0 +1,44 @@
+#version 450
+// The multigrid's coarsest level: `uIters` damped Jacobi sweeps, A -> B,
+// B -> A, ..., in one workgroup, so one dispatch does what 2 x 8 x 6 did. Each
+// sweep is solver_mg.comp's mode 0, the same arithmetic (solver_stencil.glsl);
+// a barrier between sweeps stands for the dispatch boundary.
+#extension GL_GOOGLE_include_directive : require
+#include "cube.glsl"
+#include "face.glsl"
+#include "grid.glsl"
+#include "solver_stencil.glsl"
+
+layout(local_size_x = 1024) in;
+layout(std430, set = 0, binding = 0) readonly buffer Rhs { float rhs[]; };
+layout(std430, set = 1, binding = 0) coherent buffer A { float a[]; };
+layout(std430, set = 1, binding = 1) coherent buffer B { float b[]; };
+layout(set = 2, binding = 1) uniform Coarse {
+    int uN;
+    int uIters;
+    float uKappa2;
+    float uOmega;
+};
+
+SOLVER_STENCIL(a, a)
+SOLVER_STENCIL(b, b)
+
+void main()
+{
+    int cells = 6 * uN * uN;
+    for (int it = 0; it < uIters; ++it) {
+        for (int k = int(gl_LocalInvocationID.x); k < cells; k += int(gl_WorkGroupSize.x)) {
+            ivec3 c = ivec3(k % uN, (k / uN) % uN, k / (uN * uN));
+            float off, diag;
+            if ((it & 1) == 0) {
+                stencil_a(c, uN, off, diag);
+                b[k] = mix(a[k], (off - rhs[k]) / diag, uOmega);
+            } else {
+                stencil_b(c, uN, off, diag);
+                a[k] = mix(b[k], (off - rhs[k]) / diag, uOmega);
+            }
+        }
+        memoryBarrierBuffer();
+        barrier();
+    }
+}

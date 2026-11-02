@@ -15,7 +15,7 @@ layout(set = 2, binding = 1) uniform Vel { int uN; };
 
 void main()
 {
-    ivec3 c = ivec3(gl_GlobalInvocationID.xy, face);
+    ivec3 c = ivec3(gl_GlobalInvocationID.xy, int(gl_WorkGroupID.z));   // all faces in one dispatch
     if (c.x >= uN || c.y >= uN)
         return;
     vec3 p = grid_dir(c, uN);

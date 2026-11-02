@@ -44,6 +44,10 @@ class Solver {
     int res() const { return p_.res; }
     float kappa2() const { return kappa2_; }
 
+    // false: the coarsest level's sweeps as one dispatch each per face, as
+    // before solver_coarse.comp; for the test that the two agree bit for bit.
+    bool coarse_kernel = true;
+
   private:
     void v_cycle();
     void sweep(int level, int count);
@@ -58,7 +62,7 @@ class Solver {
     std::unique_ptr<Buffer> q_[2], vel_[2], total_, dummy_;
     int cur_ = 0, cur_vel_ = 0;
     std::unique_ptr<Cube> cube_;
-    std::unique_ptr<Kernel> mg_, vel_kernel_, bake_, advect_, copy_, fill_;
+    std::unique_ptr<Kernel> mg_, vel_kernel_, bake_, advect_, copy_, fill_, coarse_;
 };
 
 }   // namespace ecumene::flow

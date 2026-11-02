@@ -51,6 +51,7 @@ Solver::Solver(Device &device, const SolverParams &p) : device_(device), p_(p)
     cl.threads_x = cl.threads_y = 16;
     copy_ = std::make_unique<Kernel>(device_, "solver_cube", cl);
     fill_ = std::make_unique<Kernel>(device_, "fill", layout(0, 0, 0, 1, 256, 1));
+    coarse_ = std::make_unique<Kernel>(device_, "solver_coarse", layout(0, 1, 0, 2, 1024, 1));
     clear();
 }
 
@@ -91,13 +92,25 @@ void Solver::sweep(int l, int count)
         float kappa2, omega;
     } u{N, 0, kappa2_, kJacobi};
     const Buffer &rhs = l == 0 ? *q_[cur_] : *rhs_[std::size_t(l)];
+    if (coarse_kernel && l == levels_ - 1) {
+        struct {
+            int32_t n, iters;
+            float kappa2, omega;
+        } c{N, 2 * count, kappa2_, kJacobi};
+        Bindings b;
+        b.read_buffers = {&rhs};
+        b.buffers = {psi_[std::size_t(l)].get(), tmp_[std::size_t(l)].get()};
+        b.uniforms = {{&c, sizeof c}};
+        coarse_->run_items(b, 1024);
+        return;
+    }
     for (int i = 0; i < 2 * count; ++i) {
         const bool odd = i & 1;
         Bindings b;
         b.read_buffers = {odd ? tmp_[std::size_t(l)].get() : psi_[std::size_t(l)].get(), &rhs, dummy_.get()};
         b.buffers = {odd ? psi_[std::size_t(l)].get() : tmp_[std::size_t(l)].get()};
         b.uniforms = {{&u, sizeof u}};
-        mg_->run_faces(b, N);
+        mg_->run_all_faces(b, N);
     }
 }
 
@@ -114,7 +127,7 @@ void Solver::v_cycle()
                           dummy_.get()};
         b.buffers = {rhs_[std::size_t(l) + 1].get()};
         b.uniforms = {{&u, sizeof u}};
-        mg_->run_faces(b, p_.res >> (l + 1));
+        mg_->run_all_faces(b, p_.res >> (l + 1));
         fill(*psi_[std::size_t(l) + 1], cells(p_.res >> (l + 1)));
     }
     sweep(levels_ - 1, 8);
@@ -128,7 +141,7 @@ void Solver::v_cycle()
         b.read_buffers = {psi_[std::size_t(l)].get(), dummy_.get(), psi_[std::size_t(l) + 1].get()};
         b.buffers = {tmp_[std::size_t(l)].get()};
         b.uniforms = {{&u, sizeof u}};
-        mg_->run_faces(b, n);
+        mg_->run_all_faces(b, n);
         std::swap(psi_[std::size_t(l)], tmp_[std::size_t(l)]);
         sweep(l, 1);
     }
@@ -143,7 +156,7 @@ void Solver::update_velocity()
     b.read_buffers = {psi_[0].get()};
     b.buffers = {vel_[1 - cur_vel_].get()};
     b.uniforms = {{&u, sizeof u}};
-    vel_kernel_->run_faces(b, p_.res);
+    vel_kernel_->run_all_faces(b, p_.res);
     cur_vel_ = 1 - cur_vel_;
     Bindings c;
     c.read_buffers = {vel_[cur_vel_].get()};
@@ -164,7 +177,7 @@ void Solver::step(float dt, const Buffer &jet, const Buffer &palette, const Buff
         b.read_buffers = {&jet, &palette, &flow, vel_[cur_vel_].get(), vel_[1 - cur_vel_].get()};
         b.buffers = {total_.get()};
         b.uniforms = {{&u, sizeof u}};
-        bake_->run_faces(b, N);
+        bake_->run_all_faces(b, N);
     }
     {
         struct {
@@ -176,7 +189,7 @@ void Solver::step(float dt, const Buffer &jet, const Buffer &palette, const Buff
         b.read_buffers = {&jet, &palette, &flow, total_.get(), q_[cur_].get()};
         b.buffers = {q_[1 - cur_].get()};
         b.uniforms = {{&u, sizeof u}};
-        advect_->run_faces(b, N);
+        advect_->run_all_faces(b, N);
         cur_ = 1 - cur_;
     }
     v_cycle();

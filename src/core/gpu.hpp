@@ -35,6 +35,7 @@ struct SDL_GPUBuffer;
 struct SDL_GPUSampler;
 struct SDL_GPUComputePipeline;
 struct SDL_GPUCommandBuffer;
+struct SDL_GPUTransferBuffer;
 
 namespace ecumene {
 
@@ -140,6 +141,7 @@ class Buffer {
   private:
     Device &device_;
     SDL_GPUBuffer *buffer_ = nullptr;
+    SDL_GPUTransferBuffer *upload_ = nullptr;   // kept, and cycled, for repeated uploads
     std::size_t bytes_;
 };
 
@@ -172,12 +174,16 @@ class Kernel {
     // One dispatch per face, over size x size texels; `written` cubes are bound
     // at that face. `size` defaults to the first written cube's.
     void run_faces(const Bindings &b, int size = 0);
+    // One dispatch over all six faces, size x size texels each, for kernels
+    // that write only buffers: the face is gl_WorkGroupID.z (the Dispatch
+    // block's `face` is -1). Six times fewer dispatches than run_faces.
+    void run_all_faces(const Bindings &b, int size);
     // One dispatch over n items (gl_GlobalInvocationID.x; the uniform `count`
     // is n, for the shader's bounds check); no written cubes.
     void run_items(const Bindings &b, std::size_t n);
 
   private:
-    void dispatch(const Bindings &b, int face, int size, uint32_t count, uint32_t gx, uint32_t gy);
+    void dispatch(const Bindings &b, int face, int size, uint32_t count, uint32_t gx, uint32_t gy, uint32_t gz = 1);
     Device &device_;
     SDL_GPUComputePipeline *pipeline_ = nullptr;
     Layout layout_;

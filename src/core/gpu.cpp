@@ -297,6 +297,8 @@ Buffer::Buffer(Device &device, std::size_t bytes) : device_(device), bytes_(byte
 
 Buffer::~Buffer()
 {
+    if (upload_)
+        SDL_ReleaseGPUTransferBuffer(device_.sdl(), upload_);
     SDL_ReleaseGPUBuffer(device_.sdl(), buffer_);
 }
 
@@ -304,18 +306,21 @@ void Buffer::upload(const void *data, std::size_t bytes, std::size_t offset)
 {
     if (offset + bytes > bytes_)
         throw GpuError("Buffer::upload past the end");
-    SDL_GPUTransferBuffer *t = transfer_buffer(device_, bytes, true);
-    void *mapped = SDL_MapGPUTransferBuffer(device_.sdl(), t, false);
+    // One transfer buffer the size of this buffer, kept: mapping it with
+    // cycling gives a fresh one if the last upload is still in flight, so a
+    // buffer uploaded every step (the flow's parameters) allocates nothing.
+    if (!upload_)
+        upload_ = transfer_buffer(device_, bytes_, true);
+    void *mapped = SDL_MapGPUTransferBuffer(device_.sdl(), upload_, true);
     if (!mapped)
         fail("map upload");
     std::memcpy(mapped, data, bytes);
-    SDL_UnmapGPUTransferBuffer(device_.sdl(), t);
+    SDL_UnmapGPUTransferBuffer(device_.sdl(), upload_);
     SDL_GPUCopyPass *copy = SDL_BeginGPUCopyPass(device_.commands());
-    SDL_GPUTransferBufferLocation src{t, 0};
+    SDL_GPUTransferBufferLocation src{upload_, 0};
     SDL_GPUBufferRegion dst{buffer_, static_cast<Uint32>(offset), static_cast<Uint32>(bytes)};
     SDL_UploadToGPUBuffer(copy, &src, &dst, false);
     SDL_EndGPUCopyPass(copy);
-    SDL_ReleaseGPUTransferBuffer(device_.sdl(), t);
 }
 
 void Buffer::read(void *out, std::size_t bytes, std::size_t offset) const
@@ -368,7 +373,7 @@ Kernel::~Kernel()
     SDL_ReleaseGPUComputePipeline(device_.sdl(), pipeline_);
 }
 
-void Kernel::dispatch(const Bindings &b, int face, int size, uint32_t count, uint32_t gx, uint32_t gy)
+void Kernel::dispatch(const Bindings &b, int face, int size, uint32_t count, uint32_t gx, uint32_t gy, uint32_t gz)
 {
     if (static_cast<int>(b.sampled.size()) != layout_.sampled ||
         static_cast<int>(b.read_buffers.size()) != layout_.read_buffers ||
@@ -413,7 +418,7 @@ void Kernel::dispatch(const Bindings &b, int face, int size, uint32_t count, uin
         SDL_PushGPUComputeUniformData(cmd, static_cast<Uint32>(k + 1), b.uniforms[k].first,
                                       static_cast<Uint32>(b.uniforms[k].second));
     }
-    SDL_DispatchGPUCompute(pass, gx, gy, 1);
+    SDL_DispatchGPUCompute(pass, gx, gy, gz);
     SDL_EndGPUComputePass(pass);
     device_.count_dispatch();
 }
@@ -429,6 +434,15 @@ void Kernel::run_faces(const Bindings &b, int size)
     const uint32_t gy = static_cast<uint32_t>((size + layout_.threads_y - 1) / layout_.threads_y);
     for (int f = 0; f < CUBE_FACES; ++f)
         dispatch(b, f, size, 0, gx, gy);
+}
+
+void Kernel::run_all_faces(const Bindings &b, int size)
+{
+    if (!b.written.empty())
+        throw GpuError("kernel " + name_ + ": run_all_faces cannot write cube faces");
+    const uint32_t gx = static_cast<uint32_t>((size + layout_.threads_x - 1) / layout_.threads_x);
+    const uint32_t gy = static_cast<uint32_t>((size + layout_.threads_y - 1) / layout_.threads_y);
+    dispatch(b, -1, size, 0, gx, gy, CUBE_FACES);
 }
 
 void Kernel::run_items(const Bindings &b, std::size_t n)
