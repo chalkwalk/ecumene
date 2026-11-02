@@ -68,8 +68,10 @@ here:
       (`flow_model.*`, `flow.glsl`), checked against `fluid_advect` point by point
       (`tests/test_flow.cpp`: tables and parameters bit for bit, velocities bit for
       bit on RADV)
-- [ ] Particles: RK4 advection with stretched cells, species, anomaly, events
+- [x] Particles: RK4 advection with stretched cells, species, anomaly, events
       (`advect.comp`)
+      (`src/flow/sim.*`, `tests/test_advect.cpp`: bit for bit on RADV; the paths
+      that read the surface back are checked with the Voronoi)
 - [ ] The Voronoi surface: seed, jump flood (integer grids as buffers), shade
 - [ ] The barotropic solver: multigrid on equi-angular faces (the
       Laplace-Beltrami operator re-derived for the warp), checked against

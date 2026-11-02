@@ -73,6 +73,7 @@ add_library(ecumene_core STATIC
   src/core/outputs.cpp
   src/core/bake.cpp
   src/flow/flow_model.cpp
+  src/flow/sim.cpp
   "${ECUMENE_SHADER_CPP}")
 target_include_directories(ecumene_core PUBLIC src)
 # Lifted from fluid_advect as it was, so tests can hold it to fluid_advect bit for bit.
@@ -107,4 +108,10 @@ if(BUILD_TESTING)
   target_include_directories(test_flow PRIVATE tests)
   target_link_libraries(test_flow PRIVATE ecumene_core ecumene_warnings)
   add_test(NAME flow COMMAND test_flow "${CMAKE_SOURCE_DIR}/tests/data/flow_reference.bin")
+
+  add_executable(test_advect tests/test_advect.cpp)
+  target_include_directories(test_advect PRIVATE tests)
+  target_link_libraries(test_advect PRIVATE ecumene_core ecumene_warnings)
+  add_test(NAME advect COMMAND test_advect "${CMAKE_SOURCE_DIR}/tests/data/advect_reference.bin")
+  set_tests_properties(advect PROPERTIES SKIP_RETURN_CODE 77)
 endif()

@@ -1,0 +1,256 @@
+#version 450
+// Moves particles along the flow (RK4 on the sphere), deforms their ellipses
+// with the local velocity gradient, relaxes their colour towards the band
+// palette, lets vortices paint their cores, and respawns particles whose life
+// has run out (taking the current surface colour there, which keeps the
+// particle density uniform without disturbing the picture).
+//
+// Lifted from fluid_advect (shaders/advect.comp, 6f601ac). Changed: SDL's
+// bindings, the uniforms gathered into one block (src/flow/sim.hpp, Advect),
+// the surface cubes read through cube_sampler_dir() since Ecumene's cubes are
+// equi-angular, and latitude from flow_latitude() (flow.glsl).
+#extension GL_GOOGLE_include_directive : require
+layout(local_size_x = 256) in;
+
+#define FLOW_SOLVER_BINDING 0
+#define FLOW_JET_BINDING 3
+#define FLOW_PAL_BINDING 4
+#define FLOW_PARAMS_BINDING 5
+#include "cube.glsl"
+#include "face.glsl"
+#include "hash.glsl"
+#include "particles.glsl"
+#include "flow.glsl"
+
+layout(set = 0, binding = 1) uniform samplerCube uSurface;
+layout(set = 0, binding = 2) uniform samplerCube uHeight;  // the rendered cloud-top height
+layout(std430, set = 1, binding = 0) buffer Particles { Particle P[]; };
+
+layout(std140, set = 2, binding = 1) uniform Advect {
+  vec2 uLife;          // min, max particle lifetime
+  int uCount;
+  float uDt;
+  uint uFrame;
+  float uRelax;        // 1/time: pull of band colours on band material
+  float uRecover;      // 1/time: storm material turning back into band material
+  int uHaveSurface;
+  float uDiffuse;      // 1/time: blend towards the local (coarse mip) surface colour
+  float uDiffuseLod;
+  int uAniso;
+  float uR0;           // mean particle spacing (radians)
+  float uShapeRelax;   // 1/time: ellipses relax back towards circles
+  float uMaxAspect;
+  float uEventAmp;     // anomaly painted by convective events, in band colour spreads
+  int uEventGrid;      // event cells per cube-face edge
+  float uEventRate;    // chance per cell per event window
+  float uEventSize;    // multiplier on the plumes' radius
+  float uEventBright;  // fraction of plumes that are bright
+  float uSegregate;    // 1/time: anomalies unlike the surroundings grow (a miscibility gap)
+  int uDecks;          // 1: two-deck colouring (--decks); 0: band mean + spread * anomaly
+  float uCloudGain;    // upper-cloud opacity: alpha_t = alpha_eq + uCloudGain * dAlpha * anomaly
+  float uDeckDepth;    // lower deck, in height units below the band's level
+  float uCloudThick;   // height units an opaque upper deck adds
+  float uCloudDiffuse; // 1/time: upper-cloud opacity blends towards the local (coarse mip) one
+};
+
+const vec3 kLum = vec3(0.3, 0.55, 0.15);
+// Upper-cloud opacity that gives this colour's brightness at latitude lat.
+float alphaFromColour(vec3 col, float lat) {
+  vec3 lo = lowerDeck(lat).rgb, up = upperDeck(lat).rgb;
+  return clamp((dot(col, kLum) - dot(lo, kLum)) / max(dot(up - lo, kLum), 1e-3), 0.0, 1.0);
+}
+// The anomaly (rising > 0, sinking < 0 memory) that holds a given opacity.
+float anomalyFromAlpha(float a, vec4 lower, vec4 upper) {
+  return clamp((a - lower.a) / max(uCloudGain * upper.a, 1e-3), -3.0, 3.0);
+}
+
+// Convective events: short-lived plumes that paint bright (or, less often,
+// dark) material, which the flow then shears into streaks. They keep feeding
+// texture into the bands. Space is cut into cells (uEventGrid per face edge);
+// time into windows of length T, offset per cell. In a window an active cell
+// holds one plume at a random spot, which drifts with the jet at its latitude:
+// p is rotated back by the angle the jet has turned since the window began
+// before it is matched against the cells. Returns (weight, sign).
+vec2 convectiveEvent(vec3 p, float omega) {
+  const float T = 6.0, activeFrac = 0.25;
+  float t = uMisc.x;
+  // Each cell's window phase is offset by a hash of the cell, and the cell is
+  // found after rotating back by that phase: settle the pair by fixed point.
+  ivec3 cell = dirToTexel(p, uEventGrid);
+  vec3 q = p;
+  float tau = 0.0, offset = 0.0;
+  for (int it = 0; it < 2; ++it) {
+    offset = float(pcg3d(uvec3(cell.xy, uint(cell.z) + 101u)).x & 1023u) / 1023.0 * T;
+    tau = mod(t + offset, T);
+    float th = -omega * tau;
+    q = vec3(cos(th) * p.x + sin(th) * p.z, p.y, cos(th) * p.z - sin(th) * p.x);
+    ivec3 c2 = dirToTexel(q, uEventGrid);
+    if (c2 == cell) break;
+    cell = c2;
+  }
+  uint window = uint(floor((t + offset) / T));
+  uvec3 h = pcg3d(uvec3(cell.xy, uint(cell.z) * 7919u + window * 31u));
+  if (tau > T * activeFrac || float(h.x & 1023u) / 1023.0 > uEventRate * outbreak(p)) return vec2(0.0);
+  vec2 st = (vec2(cell.xy) + 0.25 + 0.5 * vec2(h.yz & 255u) / 255.0) / float(uEventGrid) * 2.0 - 1.0;
+  vec3 centre = normalize(cubeDir(cell.z, st));
+  float r = uEventSize * (0.15 + 0.15 * float((h.x >> 10) & 255u) / 255.0) * 2.0 / float(uEventGrid);
+  float d2 = (2.0 - 2.0 * dot(q, centre)) / (r * r);
+  float sgn = float((h.x >> 18) & 255u) < uEventBright * 255.0 ? 1.0 : -1.0;
+  return vec2(exp(-d2) * sin(PI * tau / (T * activeFrac)), sgn);
+}
+
+
+void main() {
+  int i = int(gl_GlobalInvocationID.x);
+  if (i >= uCount) return;
+  Particle q = P[i];
+  vec3 p0 = q.pos.xyz;
+
+  vec3 k1 = velocity(p0);
+  vec3 k2 = velocity(normalize(p0 + 0.5 * uDt * k1));
+  vec3 k3 = velocity(normalize(p0 + 0.5 * uDt * k2));
+  vec3 k4 = velocity(normalize(p0 + uDt * k3));
+  vec3 p = normalize(p0 + uDt / 6.0 * (k1 + 2.0 * (k2 + k3) + k4));
+
+  float shape = q.pos.w;
+  if (uAniso != 0) {
+    // Line elements along both axes evolve as da/dt = (grad u) a; the gradient
+    // comes from finite differences one half-spacing away.
+    vec2 sh = unpackShape(shape);
+    vec3 dir = majorDir(p0, sh.x);
+    vec3 a = dir * (uR0 * sh.y);
+    vec3 b = cross(p0, dir) * (uR0 / sh.y);
+    float h = 0.5 * uR0;
+    vec3 ua = velocity(normalize(p0 + h * normalize(a)));
+    vec3 ub = velocity(normalize(p0 + h * normalize(b)));
+    a += uDt * (ua - k1) * (length(a) / h);
+    b += uDt * (ub - k1) * (length(b) / h);
+    a -= dot(a, p) * p;
+    b -= dot(b, p) * p;
+    // Principal axes of [a b] (eigen-decomposition of the 2x2 Gram matrix).
+    float A = dot(a, a), B = dot(a, b), C = dot(b, b);
+    float tr = 0.5 * (A + C), disc = sqrt(max(tr * tr - (A * C - B * B), 0.0));
+    float l1 = tr + disc, l2 = max(tr - disc, 1e-20);
+    vec2 v = abs(B) > 1e-20 * (A + C) ? normalize(vec2(B, l1 - A)) : (A >= C ? vec2(1.0, 0.0) : vec2(0.0, 1.0));
+    vec3 major = a * v.x + b * v.y;
+    // Log aspect ratio relaxes back towards 0 and is capped; the area stays pi r0^2.
+    float L = 0.5 * log(l1 / l2) * exp(-uDt * uShapeRelax);
+    L = min(L, log(uMaxAspect));
+    vec3 e = localEast(p);
+    float theta = dot(major, major) > 0.0 ? atan(dot(major, cross(p, e)), dot(major, e)) : 0.0;
+    shape = packShape(theta, exp(0.5 * L));
+  }
+
+  float life = q.misc.x - uDt;
+  float height = q.misc.y;
+  float anomaly = q.misc.z;
+  float cloud = q.misc.w;  // upper-deck opacity
+  vec4 col = q.col;
+  if (life <= 0.0) {
+    uint s = uint(i) * 9781u + uFrame * 6271u + 1u;
+    rand01(s);
+    float z = rand01(s) * 2.0 - 1.0, t = rand01(s) * 2.0 * PI, r = sqrt(1.0 - z * z);
+    p = vec3(r * cos(t), z, r * sin(t));
+    life = mix(uLife.x, uLife.y, rand01(s));
+    col = uHaveSurface != 0 ? textureLod(uSurface, cube_sampler_dir(p), 0.0) : vec4(bandColour(flow_latitude(p.y)), 1.0);
+    height = uHaveSurface != 0 ? textureLod(uHeight, cube_sampler_dir(p), 0.0).r : bandColourHeight(flow_latitude(p.y)).a;
+    cloud = -1.0;  // derived from the colour below, so respawning adds no speckle
+    shape = packShape(0.0, 1.0);
+  }
+
+  // Two decks (--decks): an upper ammonia cloud of opacity `cloud` over a coloured lower
+  // deck, seen as mix(lower, upper, cloud). The cloud relaxes towards
+  // alpha_eq(lat) + gain * dAlpha(lat) * anomaly, clamped to clear or opaque:
+  // the anomaly is the particle's own memory of rising (> 0, condensing) or
+  // sinking (< 0, evaporating) air, which fades slowly. alpha_eq and dAlpha
+  // keep each band's mean colour and spread (see FlowModel::buildTables). Plumes
+  // (convective events) set it: bright ones are fresh, thick cloud, dark ones
+  // clear holes down to the lower deck. Band material's colour and height
+  // follow the cloud; storm material (relax weight 0) keeps its own.
+  float lat = flow_latitude(clamp(p.y, -1.0, 1.0));
+  vec4 band = bandColourHeight(lat);
+  vec4 lower = lowerDeck(lat);
+  vec4 upper = upperDeck(lat);
+  if (cloud < 0.0) {  // respawned (or new): anomaly consistent with the colour taken over
+    cloud = alphaFromColour(col.rgb, lat);
+    anomaly = uDecks != 0 ? anomalyFromAlpha(cloud, lower, upper)
+                          : clamp((dot(col.rgb, kLum) - dot(band.rgb, kLum)) / max(dot(bandSpread(lat), kLum), 0.01), -3.0, 3.0);
+  }
+  float relax = 1.0 - exp(-uDt * uRelax * col.a);
+  anomaly *= 1.0 - 0.5 * relax;
+  // Segregation: material pulls away from the mean of its surroundings instead
+  // of mixing with it, so stirring leaves sharp-edged, dense patches and
+  // filaments rather than a blend. It moves anomalies, never particles, so the
+  // flow stays incompressible. The surroundings are several cells wide: over
+  // one cell this would amplify grain instead of patches.
+  float segregated = 0.0;
+  if (uSegregate > 0.0 && uHaveSurface != 0 && uDecks == 0) {
+    float local = (dot(textureLod(uSurface, cube_sampler_dir(p), uDiffuseLod + 2.0).rgb, kLum) - dot(band.rgb, kLum)) / max(dot(bandSpread(lat), kLum), 0.01);
+    anomaly = clamp(anomaly + uDt * uSegregate * (anomaly - local), -3.5, 3.5);
+    segregated = 1.0 - exp(-uDt * 4.0 * uSegregate);
+  }
+  vec2 ev = convectiveEvent(p, jetSample(lat).a.y);
+  float kev = ev.x > 0.01 ? 1.0 - exp(-uDt * 6.0 * ev.x) : 0.0;
+  anomaly = mix(anomaly, ev.y * uEventAmp, kev);
+  if (uDecks != 0) {
+    float target = clamp(lower.a + uCloudGain * upper.a * anomaly, 0.0, 1.0);
+    cloud = mix(cloud, target, max(relax, kev));
+    vec3 deckCol = mix(lower.rgb, upper.rgb, cloud);
+    float deckH = band.a - uDeckDepth + uCloudThick * cloud;
+    // band material (relax weight 1) shows the decks directly; storm material
+    // (weight 0) keeps its colour until it has nearly recovered, or a plume overruns it
+    col.rgb = mix(col.rgb, deckCol, max(max(relax, kev), smoothstep(0.9, 1.0, col.a)));
+    height = mix(height, deckH, max(relax, kev));
+  } else {
+    // One deck: band material drifts back to its band's colour and height,
+    // offset by its own anomaly (brighter is higher), as in the first blind round.
+    vec3 target = anomalyColour(lat, anomaly);
+    col.rgb = mix(col.rgb, target, kev);
+    col.rgb = mix(col.rgb, target, max(relax, segregated * col.a));
+    height = mix(height, band.a + 0.4 * anomaly, max(relax, kev));
+  }
+  col.a = mix(col.a, 1.0, 1.0 - exp(-uDt * uRecover));
+
+  // Mild diffusion: removes sub-cell salt-and-pepper left where materials interleave.
+  if (uHaveSurface != 0 && uDiffuse > 0.0)
+  {
+    float k = 1.0 - exp(-uDt * uDiffuse);
+    col = mix(col, textureLod(uSurface, cube_sampler_dir(p), uDiffuseLod), uDecks != 0 ? k * (1.0 - col.a) : k);  // decks: storm material only
+    height = mix(height, textureLod(uHeight, cube_sampler_dir(p), uDiffuseLod).r, k);
+  }
+  // The cloud is stirred into filaments finer than the particles; diffusing it
+  // at the grid scale keeps that from showing as speckle. The local depth comes
+  // from the rendered height, which is band level - deck depth + thickness * alpha.
+  if (uDecks != 0 && uHaveSurface != 0 && uCloudDiffuse > 0.0) {
+    float a = clamp((textureLod(uHeight, cube_sampler_dir(p), uDiffuseLod).r - band.a + uDeckDepth) / uCloudThick, 0.0, 1.0);
+    float k = (1.0 - exp(-uDt * uCloudDiffuse)) * col.a;
+    cloud = mix(cloud, a, k);
+    anomaly = mix(anomaly, anomalyFromAlpha(a, lower, upper), k);  // and the memory behind it
+  }
+
+  // Vortex cores paint their own material.
+  for (int k = 0; k < uCounts.x; ++k) {
+    Vortex V = uVort[k];
+    if (V.k.w <= 0.0) continue;
+    vec3 d = p - V.c.xyz;
+    float de = dot(d, V.e.xyz), dn = dot(d, V.n.xyz), dc = dot(d, V.c.xyz);
+    float Q = de * de * V.k.x + (dn * dn + dc * dc) * V.k.y;
+    if (Q > 2.0) continue;
+    float w = exp(-2.0 * Q);
+    float k2 = 1.0 - exp(-uDt * V.k.w * w);
+    vec4 ink = uVortCol[k];
+    // Great storms (material that keeps its colour) paint a two-armed spiral of
+    // lighter and darker stripes, which their own flow winds into a coil.
+    if (ink.a == 0.0) ink.rgb *= 1.0 + uStyle.y * sin(10.0 * sqrt(Q) + 2.0 * atan(dn, de));
+    col = mix(col, ink, k2);
+    height = mix(height, V.c.w, k2);
+    cloud = mix(cloud, alphaFromColour(uVortCol[k].rgb, lat), k2);
+  }
+
+  P[i].pos = vec4(p, shape);
+  P[i].col = col;
+  P[i].misc.x = life;
+  P[i].misc.y = height;
+  P[i].misc.z = anomaly;
+  P[i].misc.w = cloud;
+}

@@ -46,6 +46,12 @@ layout(set = 0, binding = FLOW_SOLVER_BINDING) uniform samplerCube uSolverTex;  
 // uPal[4 lut + i], uPal[5 lut + i] = (bright / dark extreme colour, anomaly where it is reached).
 layout(std430, set = 0, binding = FLOW_PAL_BINDING) readonly buffer PaletteLUT { vec4 uPal[]; };
 
+// Latitude of a point with y = sin(latitude), y in [-1, 1]. Not asin(y):
+// drivers' asin is coarse (off by up to 4e-4 radians, about a texel of a 4096
+// face, in Mesa's OpenGL and for |y| > 0.5 in its Vulkan), where atan is good
+// to 3e-6.
+float flow_latitude(float y) { return atan(y, sqrt(max(1.0 - y * y, 0.0))); }
+
 float lutCoord(float lat, out int i) {
   float x = (lat / PI + 0.5) * float(uCounts.w - 1);
   i = clamp(int(floor(x)), 0, uCounts.w - 2);
@@ -197,10 +203,7 @@ float outbreak(vec3 p) {
 vec4 psiGrad(vec3 p, vec4 mask, int skip) {
   const vec3 Y = vec3(0.0, 1.0, 0.0);
   float y = clamp(p.y, -1.0, 1.0);
-  // Not asin(y): drivers' asin is coarse (off by up to 4e-4 radians, about a
-  // texel of a 4096 face, in Mesa's OpenGL and for |y| > 0.5 in its Vulkan),
-  // where atan is good to 3e-6.
-  float lat = atan(y, sqrt(max(1.0 - y * y, 0.0)));
+  float lat = flow_latitude(y);
   float cl = max(sqrt(max(1.0 - y * y, 0.0)), 1e-3);
   vec3 gradLat = (Y - y * p) / cl;
   JetSample J = jetSample(lat);

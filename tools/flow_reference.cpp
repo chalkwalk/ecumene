@@ -4,7 +4,7 @@
 //
 // Build and run (needs fluid_advect's tree and its dependencies: SDL2, epoxy, libpng):
 //   FA=/home/programming/fluid_advect
-//   g++ -O2 -std=c++17 -I$FA/src -Itests tools/flow_reference.cpp $FA/src/flow_model.cpp \
+//   g++ -O2 -std=c++17 -I$FA/src -Itests -Itools tools/flow_reference.cpp $FA/src/flow_model.cpp \
 //       $FA/src/gl_util.cpp $(pkg-config --cflags --libs sdl2 epoxy) \
 //       -DFA_SHADERS="\"$FA/shaders\"" -DFA_SHADER_DIR="\"$FA/shaders\"" -o build/flow_reference
 //   build/flow_reference tests/data/flow_reference.bin
@@ -24,18 +24,7 @@
 #include "flow_model.hpp"
 #include "gl_util.hpp"
 #include "flow_configs.inc"
-
-static std::string read_file(const std::string &path)
-{
-    FILE *f = std::fopen(path.c_str(), "rb");
-    if (!f) { std::fprintf(stderr, "cannot read %s\n", path.c_str()); std::exit(1); }
-    std::string s;
-    char buf[4096];
-    size_t n;
-    while ((n = std::fread(buf, 1, sizeof buf, f)) > 0) s.append(buf, n);
-    std::fclose(f);
-    return s;
-}
+#include "fluid_advect_patch.hpp"
 
 int main(int argc, char **argv)
 {
@@ -48,24 +37,10 @@ int main(int argc, char **argv)
     if (!win || !SDL_GL_CreateContext(win)) { std::fprintf(stderr, "GL: %s\n", SDL_GetError()); return 1; }
     std::fprintf(stderr, "GL: %s\n", (const char *)glGetString(GL_RENDERER));
 
+    // fluid_advect's shaders with the two lines Ecumene changes (tools/fluid_advect_patch.hpp).
     const std::string dir = FA_SHADERS;
-    // Two lines differ on purpose. The first: fluid_advect's belt eddies take a cell index
-    // mod n with % on negative numbers, which GLSL leaves undefined (Mesa's GL
-    // and SPIR-V disagree). Ecumene's flow.glsl uses a defined form; the
-    // reference uses it too, so the rest can be compared exactly.
-    std::string flow = read_file(dir + "/flow.glsl");
-    const std::string old_mod = "uint iw = uint(((i % n) + n) % n);";
-    const std::size_t at = flow.find(old_mod);
-    if (at == std::string::npos) { std::fprintf(stderr, "flow.glsl: the cell index line has changed\n"); return 1; }
-    flow.replace(at, old_mod.size(), "uint iw = uint(i + 4096 * n) % uint(n);");
-    // And latitude: Ecumene takes it from atan, since drivers' asin is coarse
-    // (see shaders/flow.glsl); the reference does the same, so both read the
-    // same latitudes (atan agrees bit for bit between Mesa's OpenGL and Vulkan).
-    const std::string old_lat = "float lat = asin(y);";
-    const std::size_t at_lat = flow.find(old_lat);
-    if (at_lat == std::string::npos) { std::fprintf(stderr, "flow.glsl: the latitude line has changed\n"); return 1; }
-    flow.replace(at_lat, old_lat.size(), "float lat = atan(y, sqrt(max(1.0 - y * y, 0.0)));");
-    std::string src = "#version 430\n" + read_file(dir + "/common.glsl") + flow + R"(
+    std::string src = "#version 430\n" + patch_fluid_advect_shader("common.glsl", read_text(dir + "/common.glsl")) +
+                      patch_fluid_advect_shader("flow.glsl", read_text(dir + "/flow.glsl")) + R"(
 layout(local_size_x = 64) in;
 layout(std430, binding = 5) readonly buffer Q { vec4 q[]; };
 layout(std430, binding = 6) writeonly buffer R { vec4 r[]; };

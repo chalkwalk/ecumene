@@ -1,0 +1,24 @@
+#version 450
+// Velocity at each vortex centre, leaving out the vortex itself: what the rest
+// of the flow does to it. Read back by the CPU to move the vortices.
+// Lifted from fluid_advect (shaders/vortexvel.comp, 6f601ac); SDL's bindings.
+#extension GL_GOOGLE_include_directive : require
+layout(local_size_x = 64) in;
+
+#define FLOW_SOLVER_BINDING 0
+#define FLOW_JET_BINDING 1
+#define FLOW_PAL_BINDING 2
+#define FLOW_PARAMS_BINDING 3
+#include "cube.glsl"
+#include "face.glsl"
+#include "hash.glsl"
+#include "flow.glsl"
+
+layout(std430, set = 1, binding = 0) writeonly buffer VortexVel { vec4 uVel[]; };
+
+void main() {
+  int k = int(gl_GlobalInvocationID.x);
+  if (k >= uCounts.x) return;
+  vec3 c = uVort[k].c.xyz;
+  uVel[k] = vec4(cross(c, gradPsi(c, uMask, k)), 0.0);
+}
