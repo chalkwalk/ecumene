@@ -90,6 +90,11 @@ if(BUILD_TESTING)
   target_link_libraries(test_world PRIVATE ecumene_core ecumene_warnings)
   add_test(NAME world COMMAND test_world "${CMAKE_SOURCE_DIR}/worlds")
 
+  add_executable(test_gpu tests/test_gpu.cpp)
+  target_link_libraries(test_gpu PRIVATE ecumene_core ecumene_warnings)
+  add_test(NAME gpu COMMAND test_gpu)
+  set_tests_properties(gpu PROPERTIES SKIP_RETURN_CODE 77)
+
   add_executable(test_bake tests/test_bake.cpp)
   target_link_libraries(test_bake PRIVATE ecumene_core ecumene_warnings)
   add_test(NAME bake COMMAND test_bake)

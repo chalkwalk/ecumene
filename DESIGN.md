@@ -336,7 +336,7 @@ The real worlds among these are world files under `worlds/`: tests, not defaults
 
 | From | To | How it is checked |
 |---|---|---|
-| Flow solver, advection, relief, veil (C++, GLSL compute) | §6.3, §6.4 | Renders `fluid_advect`'s planets to within float noise on one machine, before anything changes |
+| Flow solver, advection, relief, veil (C++, GLSL compute) | §6.3, §6.4 | Deterministic parts (the analytic flow, one advection step, the multigrid inversion) match `fluid_advect` to float precision. Whole runs are chaotic, and the grid changes from plain to equi-angular faces, so they match in their statistics (`image_stats.py`) and side by side, not texel for texel |
 | `new_planet.py`, `rings.py`, `moons.py` | §5, §6.5, §6.6 | Same derived values for every world file in `planets/desc/` |
 | `rocky_planet.py` (numpy) | §6.1 on the GPU | Side by side with the Python output for the same seeds, judged as alike in the viewer |
 | `pbr_maps.py` | §6.7, §7 | Same maps for the same inputs |

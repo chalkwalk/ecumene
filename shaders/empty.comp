@@ -6,6 +6,7 @@
 // (for tests; not written out).
 
 #include "cube.glsl"
+#include "face.glsl"
 
 layout(local_size_x = 8, local_size_y = 8) in;
 
@@ -15,7 +16,6 @@ layout(set = 1, binding = 2, rgba32f) uniform writeonly image2D height;
 layout(set = 1, binding = 3, rgba32f) uniform writeonly image2D orm;
 layout(set = 1, binding = 4, rgba32f) uniform writeonly image2D direction;
 
-layout(set = 2, binding = 0) uniform Face { int face; int size; };
 layout(set = 2, binding = 1) uniform Params { vec4 grey; };   // linear albedo in rgb
 
 void main()

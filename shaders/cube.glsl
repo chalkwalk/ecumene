@@ -44,3 +44,15 @@ vec3 cube_face_point(vec3 d)
     }
     return vec3(face, atan(vec2(sc, tc) / ma) / QUARTER_PI);
 }
+
+// The direction to give a hardware cube sampler (samplerCube) so that it finds
+// the texel of Ecumene's equi-angular faces that `d` passes through. The
+// sampler takes the face from the major axis and reads plain cube coordinates,
+// so it is handed the plain direction whose coordinates are d's warped ones.
+// The warp leaves face edges where they are, so seamless filtering across
+// edges and mip levels still read the right neighbours.
+vec3 cube_sampler_dir(vec3 d)
+{
+    vec3 p = cube_face_point(d);
+    return cube_face_to_cube(int(p.x), p.y, p.z);
+}

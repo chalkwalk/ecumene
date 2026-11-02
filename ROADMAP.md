@@ -61,8 +61,18 @@ here:
 
 ### The lift
 
-- [ ] The flow solver, advection, relief and veil from `fluid_advect`, moved onto
-      the cube sphere
+- [x] GPU layer for the flow: cube textures written per face and sampled as
+      `samplerCube` through the warp (`cube_sampler_dir`), mip levels, storage
+      buffers, batched submissions; tested on RADV and llvmpipe
+- [ ] The analytic flow: jets, meanders, vortices, turbulence, belt eddies
+      (`flow_model.*`, `flow.glsl`), checked against `fluid_advect` point by point
+- [ ] Particles: RK4 advection with stretched cells, species, anomaly, events
+      (`advect.comp`)
+- [ ] The Voronoi surface: seed, jump flood (integer grids as buffers), shade
+- [ ] The barotropic solver: multigrid on equi-angular faces (the
+      Laplace-Beltrami operator re-derived for the warp), checked against
+      analytic answers as `--solver-test` does
+- [ ] Relief and normals; veil; blur
 - [ ] Derivation (`new_planet.py`) and `ecumene derive`
 - [ ] `fluid_advect`'s world descriptions (`planets/desc/`) as world files
 - [ ] Each of `fluid_advect`'s gallery planets reproduced, side by side

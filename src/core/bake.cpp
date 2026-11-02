@@ -16,11 +16,18 @@ BakedWorld bake_world(Device &device, const World &, int size)
     if (size < 8 || size > 8192)
         throw std::invalid_argument("face size must be 8 to 8192 texels");
 
-    FaceImage albedo(device, size), normal(device, size), height(device, size), orm(device, size),
-        direction(device, size);
-    FaceKernel empty(device, "empty", 5);
+    Cube albedo(device, size, Format::RGBA32F), normal(device, size, Format::RGBA32F),
+        height(device, size, Format::RGBA32F), orm(device, size, Format::RGBA32F),
+        direction(device, size, Format::RGBA32F);
+    Kernel::Layout layout;
+    layout.written = 5;
+    layout.uniforms = 1;
+    Kernel empty(device, "empty", layout);
     const float params[4] = {EMPTY_GREY, EMPTY_GREY, EMPTY_GREY, 0.0f};
-    empty.run({&albedo, &normal, &height, &orm, &direction}, params, sizeof params);
+    Bindings b;
+    b.written = {&albedo, &normal, &height, &orm, &direction};
+    b.uniforms = {{params, sizeof params}};
+    empty.run_faces(b);
 
     BakedWorld out;
     out.size = size;
