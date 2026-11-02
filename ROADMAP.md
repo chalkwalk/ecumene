@@ -94,7 +94,12 @@ here:
 - [ ] Fast previews: a small bake already looks like the big one downscaled
       (Jupiter at 256: 32 s against 82 s at 1024, latitude profiles 1.15/255
       apart), because the flow and solver don't depend on the bake size. The
-      ~30 s floor is the 4000 flow steps; cut it with the speed work
+      floor is the 4000 flow steps: 7.6 ms each, now 4.6 (7ed6d87: all faces
+      in one dispatch, the coarse level in one kernel). What is left is the
+      solver's own arithmetic and memory traffic (flow sampled at every cell
+      1.45 ms, V-cycle 2.4 ms). Precomputed stencil coefficients were tried
+      and were slower (5.2 ms): the V-cycle is bound by memory, not trig.
+      Next candidate: the solver at 128 cells a face (changes the look)
 - [x] `fluid_advect`'s world descriptions (`planets/desc/`, and r303) as world
       files (`worlds/giants/`, `tools/planet_to_world.py`); rings and moons not
       lifted yet
