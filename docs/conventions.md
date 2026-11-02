@@ -1,6 +1,6 @@
 # Map conventions
 
-> **Conventions version 1, draft, 2026-11-02.** How Ecumene writes a world, so a
+> **Conventions version 1, accepted 2026-11-02.** How Ecumene writes a world, so a
 > game can load it without guessing. Written to be shared across the triad
 > (`DESIGN.md §13`): StarCanopy and the asteroid generator write the same kinds of
 > maps the same way where their outputs overlap. Every output's `_world.json` names
@@ -71,9 +71,8 @@ and for engines that want it; the cube faces are the primary output.
 **Normals** are in a tangent space tied to the globe, not to faces, so they are
 the same in every layout: X east, Y north, Z up (out of the surface). This is the
 OpenGL (+Y) convention; flip green for DirectX-style engines. At the poles, east is
-undefined; within a texel of a pole the normal is written flat. *Decision to
-confirm*: object-space normals as an option, for engines that would rather not
-build a tangent frame on a sphere.
+undefined; within a texel of a pole the normal is written flat. Object-space normals may
+become an export option when an engine asks for them.
 
 **Height** is relative to the world's mean radius, in metres, positive outward. An
 export profile can fold it into the normal map for engines without height or

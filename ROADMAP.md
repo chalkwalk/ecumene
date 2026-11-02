@@ -14,8 +14,7 @@ fresh rather than ported from another renderer (`DESIGN.md §14`). The kick-star
 is mostly done: the empty bake runs headless on the GPU, end to end. Order from
 here:
 
-1. **Kick-start** -- the rest: agree the conventions across the triad, the
-   sources file, KTX2.
+1. **Kick-start** -- the rest: the sources file, KTX2.
 2. **The lift** -- the flow solver from `fluid_advect`, reproducing its planets.
 3. **The viewer** -- so every later step is reviewed in Ecumene itself.
 4. **Rocky worlds on the GPU**, then **detail tiles**.
@@ -53,8 +52,8 @@ here:
       equirectangular, PNG and EXR, and `_world.json` (`ecumene bake`)
 - [ ] KTX2 and cross layouts
 - [x] `docs/conventions.md`, version 1 draft (`DESIGN.md §13`)
-- [ ] Agree the conventions with StarCanopy and the asteroid generator; decide
-      object-space normals as an option
+- [x] Conventions accepted by the user, 2026-11-02; tangent-space normals as
+      written, object-space normals left for when an engine asks
 - [ ] `docs/references/SOURCES.md`: every published method and measured value
       used, with its citation
 - [x] `docs/parameters.md`, generated from `src/core/params.cpp` by `ecumene params
