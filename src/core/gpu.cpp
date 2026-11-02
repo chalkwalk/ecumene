@@ -406,9 +406,13 @@ void Kernel::dispatch(const Bindings &b, int face, int size, uint32_t count, uin
     }
     FaceUniforms fu{face, size, count, 0};
     SDL_PushGPUComputeUniformData(cmd, 0, &fu, sizeof fu);
-    for (std::size_t k = 0; k < b.uniforms.size(); ++k)
+    for (std::size_t k = 0; k < b.uniforms.size(); ++k) {
+        if (b.uniforms[k].second > MAX_UNIFORM_BYTES)
+            throw GpuError(name_ + ": uniform block " + std::to_string(k + 1) + " is larger than " +
+                           std::to_string(MAX_UNIFORM_BYTES) + " bytes; use a storage buffer");
         SDL_PushGPUComputeUniformData(cmd, static_cast<Uint32>(k + 1), b.uniforms[k].first,
                                       static_cast<Uint32>(b.uniforms[k].second));
+    }
     SDL_DispatchGPUCompute(pass, gx, gy, 1);
     SDL_EndGPUComputePass(pass);
     device_.count_dispatch();

@@ -72,8 +72,11 @@ add_library(ecumene_core STATIC
   src/core/png.cpp
   src/core/outputs.cpp
   src/core/bake.cpp
+  src/flow/flow_model.cpp
   "${ECUMENE_SHADER_CPP}")
 target_include_directories(ecumene_core PUBLIC src)
+# Lifted from fluid_advect as it was, so tests can hold it to fluid_advect bit for bit.
+set_source_files_properties(src/flow/flow_model.cpp PROPERTIES COMPILE_OPTIONS "-Wno-conversion")
 target_compile_definitions(ecumene_core PUBLIC ECUMENE_VERSION="${PROJECT_VERSION}")
 target_link_libraries(ecumene_core PUBLIC SDL3::SDL3-static PRIVATE tinyexr tomlplusplus ecumene_warnings)
 
@@ -99,4 +102,9 @@ if(BUILD_TESTING)
   target_link_libraries(test_bake PRIVATE ecumene_core ecumene_warnings)
   add_test(NAME bake COMMAND test_bake)
   set_tests_properties(bake PROPERTIES SKIP_RETURN_CODE 77)
+
+  add_executable(test_flow tests/test_flow.cpp)
+  target_include_directories(test_flow PRIVATE tests)
+  target_link_libraries(test_flow PRIVATE ecumene_core ecumene_warnings)
+  add_test(NAME flow COMMAND test_flow "${CMAKE_SOURCE_DIR}/tests/data/flow_reference.bin")
 endif()

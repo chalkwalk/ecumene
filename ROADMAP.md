@@ -64,8 +64,10 @@ here:
 - [x] GPU layer for the flow: cube textures written per face and sampled as
       `samplerCube` through the warp (`cube_sampler_dir`), mip levels, storage
       buffers, batched submissions; tested on RADV and llvmpipe
-- [ ] The analytic flow: jets, meanders, vortices, turbulence, belt eddies
+- [x] The analytic flow: jets, meanders, vortices, turbulence, belt eddies
       (`flow_model.*`, `flow.glsl`), checked against `fluid_advect` point by point
+      (`tests/test_flow.cpp`: tables and parameters bit for bit, velocities bit for
+      bit on RADV)
 - [ ] Particles: RK4 advection with stretched cells, species, anomaly, events
       (`advect.comp`)
 - [ ] The Voronoi surface: seed, jump flood (integer grids as buffers), shade

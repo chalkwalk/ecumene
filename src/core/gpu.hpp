@@ -15,6 +15,8 @@
 //     set 0: sampled cubes, then read-only storage buffers
 //     set 1: written cube faces (image2D), then read-write storage buffers
 //     set 2: uniform blocks; binding 0 is always `int face; int size;`
+//   A uniform block holds at most MAX_UNIFORM_BYTES (SDL's limit for a push);
+//   larger parameter blocks go in read-only storage buffers.
 // Work is recorded into one command buffer and submitted by flush(), by any
 // read, or every few hundred dispatches (a single submission of thousands has
 // run past the driver's GPU timeout before).
@@ -49,6 +51,8 @@ class GpuError : public std::runtime_error {
   public:
     using std::runtime_error::runtime_error;
 };
+
+constexpr std::size_t MAX_UNIFORM_BYTES = 4096;
 
 enum class Filter { Nearest, Linear };
 
@@ -149,7 +153,7 @@ struct Bindings {
     std::vector<const Buffer *> read_buffers; // set 0, after the samplers
     std::vector<Cube *> written;              // set 1, image2D: the face being dispatched, level 0
     std::vector<Buffer *> buffers;            // set 1, after the written faces
-    std::vector<std::pair<const void *, std::size_t>> uniforms;   // set 2, from binding 1 (std140)
+    std::vector<std::pair<const void *, std::size_t>> uniforms;   // set 2, from binding 1 (std140), each at most MAX_UNIFORM_BYTES
 };
 
 class Kernel {
