@@ -1,0 +1,48 @@
+#version 450
+// One jump-flood step over the whole cube. Distances are true angular
+// distances to the particles (optionally measured in each particle's own
+// ellipse), and neighbour lookups wrap across faces, so the result is a
+// spherical Voronoi diagram with no seams.
+// Lifted from fluid_advect (shaders/jfa.comp, 6f601ac); Ecumene's grid
+// (voronoi.glsl), one dispatch per face, and SDL's bindings.
+#extension GL_GOOGLE_include_directive : require
+#include "cube.glsl"
+#include "face.glsl"
+#include "particles.glsl"
+#include "voronoi.glsl"
+
+layout(local_size_x = 16, local_size_y = 16) in;
+layout(std430, set = 0, binding = 0) readonly buffer Particles { Particle P[]; };
+layout(std430, set = 0, binding = 1) readonly buffer Src { uint src[]; };
+layout(std430, set = 1, binding = 0) writeonly buffer Dst { uint dst[]; };
+layout(set = 2, binding = 1) uniform Jfa {
+    int uN;
+    int uStep;
+    float uInvR02;
+    int uAniso;
+};
+
+void main()
+{
+    ivec3 c = ivec3(gl_GlobalInvocationID.xy, face);
+    if (any(greaterThanEqual(c.xy, ivec2(uN))))
+        return;
+    vec3 d = grid_dir(c, uN);
+    uint best = src[grid_index(c, uN)];
+    bool aniso = uAniso != 0;
+    float bestD = best != 0u ? cellDist2(d, P[best - 1u].pos, uInvR02, aniso) : 1e38;
+    for (int k = 0; k < 9; ++k) {
+        if (k == 4)
+            continue;
+        ivec3 q = grid_offset(c, ivec2(k % 3 - 1, k / 3 - 1) * uStep, uN);
+        uint id = src[grid_index(q, uN)];
+        if (id == 0u || id == best)
+            continue;
+        float s = cellDist2(d, P[id - 1u].pos, uInvR02, aniso);
+        if (s < bestD) {
+            bestD = s;
+            best = id;
+        }
+    }
+    dst[grid_index(c, uN)] = best;
+}

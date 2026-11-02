@@ -152,11 +152,18 @@ void Sim::upload_flow()
     flow_block_->upload(&ubo, sizeof ubo);
 }
 
-void Sim::set_surface(const Cube *colour, const Cube *height, int texels)
+void Sim::build_surface()
 {
-    surface_ = colour;
-    height_ = height;
-    surface_texels_ = texels;
+    if (!surface_)
+        surface_ = std::make_unique<Surface>(device_, params_.faceRes * params_.supersample);
+    SurfaceParams sp;
+    sp.particles = params_.particles;
+    sp.softness = params_.softness;
+    sp.aniso = params_.aniso;
+    sp.maxAspect = params_.maxAspect;
+    sp.jfaStart = params_.jfaStart;
+    surface_->build(*particles_, sp);
+    have_surface_ = true;
 }
 
 void Sim::request_vortex_velocities()
@@ -181,7 +188,8 @@ void Sim::step(int substeps)
         vortex_pending_ = false;
     }
     const SimParams &p = params_;
-    const bool have = surface_ != nullptr;
+    const bool have = have_surface_;
+    const int surface_texels = surface_ ? surface_->size() : params_.faceRes * params_.supersample;
     AdvectUniforms u{};
     u.life[0] = p.lifeMin;
     u.life[1] = p.lifeMax;
@@ -192,7 +200,7 @@ void Sim::step(int substeps)
     u.have_surface = have ? 1 : 0;
     u.diffuse = p.diffuseTime > 0 ? 1.0f / p.diffuseTime : 0.0f;
     // One mip above the particle spacing: the colour averaged over a few neighbours.
-    const float spacingTexels = std::sqrt(4 * kPi / float(p.particles)) * float(surface_texels_) / 2;
+    const float spacingTexels = std::sqrt(4 * kPi / float(p.particles)) * float(surface_texels) / 2;
     u.diffuse_lod = std::log2(std::max(1.0f, spacingTexels)) + 1.0f;
     u.aniso = p.aniso ? 1 : 0;
     u.r0 = std::sqrt(4 * kPi / float(p.particles));
@@ -212,8 +220,8 @@ void Sim::step(int substeps)
 
     Bindings b;
     b.sampled = {{solver_.get(), Filter::Linear},
-                 {have ? surface_ : blank_.get(), Filter::Linear},
-                 {have && height_ ? height_ : blank_.get(), Filter::Linear}};
+                 {have ? &surface_->colour() : blank_.get(), Filter::Linear},
+                 {have ? &surface_->height() : blank_.get(), Filter::Linear}};
     b.read_buffers = {jet_.get(), palette_.get(), flow_block_.get()};
     b.buffers = {particles_.get()};
     for (int s = 0; s < substeps; ++s) {

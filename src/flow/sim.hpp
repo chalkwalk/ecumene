@@ -18,12 +18,17 @@
 
 #include "core/gpu.hpp"
 #include "flow/flow_model.hpp"
+#include "flow/surface.hpp"
 
 namespace ecumene::flow {
 
 struct SimParams {
     FlowParams flow;
     int particles = 200000;
+    int faceRes = 256;            // output resolution per cube face
+    int supersample = 2;          // the Voronoi is built at faceRes * supersample
+    float softness = 0.5f;        // Voronoi edge blending, in units of the particle spacing
+    int jfaStart = 0;             // 0: picked from the particle spacing
     float dt = 0.01f;
     float relaxTime = 60.0f;      // time for band material to forget its colour (e-folding)
     float recoverTime = 150.0f;   // time for storm material to become band material
@@ -94,9 +99,10 @@ class Sim {
 
     // `substeps` steps of dt: the flow model, then the particles.
     void step(int substeps);
-    // The surface the particles read back (diffusion, respawning), once there
-    // is one: colour and height cubes with mips, `texels` their face size.
-    void set_surface(const Cube *colour, const Cube *height, int texels);
+    // Builds the Voronoi surface from the particles (faceRes * supersample a
+    // face); from then on the particles read it back (diffusion, respawning).
+    void build_surface();
+    const Surface *surface() const { return surface_.get(); }
 
     const SimParams &params() const { return params_; }
     const FlowModel &flow() const { return flow_; }
@@ -117,8 +123,8 @@ class Sim {
     SimParams params_;
     FlowModel flow_;
     uint32_t frame_ = 0;
-    const Cube *surface_ = nullptr, *height_ = nullptr;
-    int surface_texels_ = 0;
+    std::unique_ptr<Surface> surface_;
+    bool have_surface_ = false;
     std::unique_ptr<Buffer> jet_, palette_, flow_block_, particles_, vortex_vel_;
     std::unique_ptr<Cube> solver_, blank_;   // blank: bound where no surface exists yet
     std::unique_ptr<Kernel> advect_, vortex_kernel_;

@@ -72,7 +72,9 @@ here:
       (`advect.comp`)
       (`src/flow/sim.*`, `tests/test_advect.cpp`: bit for bit on RADV; the paths
       that read the surface back are checked with the Voronoi)
-- [ ] The Voronoi surface: seed, jump flood (integer grids as buffers), shade
+- [x] The Voronoi surface: seed, jump flood (integer grids as buffers), shade
+      (`src/flow/surface.*`, `tests/test_surface.cpp`: flood 99.9% exact against
+      brute force; region means within 0.4/255 of fluid_advect's)
 - [ ] The barotropic solver: multigrid on equi-angular faces (the
       Laplace-Beltrami operator re-derived for the warp), checked against
       analytic answers as `--solver-test` does

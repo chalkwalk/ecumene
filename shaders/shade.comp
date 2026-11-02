@@ -1,0 +1,80 @@
+#version 450
+// Resolves the Voronoi id grid into colour. Besides the nearest particle it
+// gathers the nearest particles of a few nearby texels and blends them with
+// weights exp(-(D - Dmin) / soft^2), D the squared cell distance in units of
+// the mean particle spacing: soft = 0 gives hard cells, ~0.5 smooths the edges.
+// Lifted from fluid_advect (shaders/shade.comp, 6f601ac); Ecumene's grid
+// (voronoi.glsl), one dispatch per face, and SDL's bindings.
+#extension GL_GOOGLE_include_directive : require
+#include "cube.glsl"
+#include "face.glsl"
+#include "hash.glsl"
+#include "particles.glsl"
+#include "voronoi.glsl"
+
+layout(local_size_x = 16, local_size_y = 16) in;
+layout(std430, set = 0, binding = 0) readonly buffer Particles { Particle P[]; };
+layout(std430, set = 0, binding = 1) readonly buffer Ids { uint uIds[]; };
+layout(set = 1, binding = 0, rgba8) uniform writeonly image2D uOut;
+layout(set = 1, binding = 1, r16f) uniform writeonly image2D uHeightOut;  // mode 0 only
+layout(set = 2, binding = 1) uniform Shade {
+    int uN;
+    int uProbe;     // texel distance to the extra candidates
+    float uSoft;
+    float uInvR02;  // 1 / (mean particle spacing)^2
+    int uAniso;
+    int uMode;      // 0 surface colour, 1 cell ids
+};
+
+void main()
+{
+    ivec3 c = ivec3(gl_GlobalInvocationID.xy, face);
+    if (any(greaterThanEqual(c.xy, ivec2(uN))))
+        return;
+    uint centre = uIds[grid_index(c, uN)];
+    if (centre == 0u) {
+        imageStore(uOut, c.xy, vec4(1.0, 0.0, 1.0, 1.0));   // unreached by the flood: shows up as magenta
+        return;
+    }
+    if (uMode == 1) {
+        imageStore(uOut, c.xy, vec4(hashColour(centre), 1.0));
+        return;
+    }
+    if (uSoft <= 0.0) {
+        imageStore(uOut, c.xy, P[centre - 1u].col);
+        imageStore(uHeightOut, c.xy, vec4(P[centre - 1u].misc.y));
+        return;
+    }
+
+    vec3 d = grid_dir(c, uN);
+    uint ids[9];
+    int n = 0;
+    ids[n++] = centre;
+    for (int k = 0; k < 9; ++k) {
+        if (k == 4)
+            continue;
+        uint id = uIds[grid_index(grid_offset(c, ivec2(k % 3 - 1, k / 3 - 1) * uProbe, uN), uN)];
+        bool dup = id == 0u;
+        for (int j = 0; j < n; ++j)
+            dup = dup || ids[j] == id;
+        if (!dup)
+            ids[n++] = id;
+    }
+    float d2[9];
+    float dmin = 1e30;
+    for (int j = 0; j < n; ++j) {
+        d2[j] = cellDist2(d, P[ids[j] - 1u].pos, uInvR02, uAniso != 0);
+        dmin = min(dmin, d2[j]);
+    }
+    float inv = 1.0 / (uSoft * uSoft);
+    vec4 sum = vec4(0.0);
+    float hsum = 0.0, wsum = 0.0;
+    for (int j = 0; j < n; ++j) {
+        float w = exp(-(d2[j] - dmin) * inv);
+        sum += w * P[ids[j] - 1u].col;
+        hsum += w * P[ids[j] - 1u].misc.y;
+        wsum += w;
+    }
+    imageStore(uOut, c.xy, sum / wsum);
+    imageStore(uHeightOut, c.xy, vec4(hsum / wsum));
+}
