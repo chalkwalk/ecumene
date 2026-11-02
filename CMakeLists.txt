@@ -76,10 +76,13 @@ add_library(ecumene_core STATIC
   src/flow/sim.cpp
   src/flow/surface.cpp
   src/flow/solver.cpp
+  src/flow/giant.cpp
   "${ECUMENE_SHADER_CPP}")
 target_include_directories(ecumene_core PUBLIC src)
 # Lifted from fluid_advect as it was, so tests can hold it to fluid_advect bit for bit.
 set_source_files_properties(src/flow/flow_model.cpp PROPERTIES COMPILE_OPTIONS "-Wno-conversion")
+# Rounds as Python does, so its options match new_planet.py's to the last digit.
+set_source_files_properties(src/flow/giant.cpp PROPERTIES COMPILE_OPTIONS "-ffp-contract=off")
 target_compile_definitions(ecumene_core PUBLIC ECUMENE_VERSION="${PROJECT_VERSION}")
 target_link_libraries(ecumene_core PUBLIC SDL3::SDL3-static PRIVATE tinyexr tomlplusplus ecumene_warnings)
 
@@ -127,6 +130,11 @@ if(BUILD_TESTING)
   target_include_directories(test_finish PRIVATE tests)
   target_link_libraries(test_finish PRIVATE ecumene_core ecumene_warnings)
   add_test(NAME finish COMMAND test_finish "${CMAKE_SOURCE_DIR}/tests/data/finish_reference.bin")
+
+  add_executable(test_giant tests/test_giant.cpp)
+  target_include_directories(test_giant PRIVATE tests)
+  target_link_libraries(test_giant PRIVATE ecumene_core ecumene_warnings)
+  add_test(NAME giant COMMAND test_giant "${CMAKE_SOURCE_DIR}/tests/data/giant_reference.txt")
   set_tests_properties(finish PROPERTIES SKIP_RETURN_CODE 77)
 
   add_executable(test_solver tests/test_solver.cpp)
