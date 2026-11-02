@@ -9,13 +9,13 @@
 
 *(2026-11-02)*
 
-Nothing is built. Order from here:
-
 Decided: SDL3 GPU, GPLv3, real erosion as its own step, and a viewer written
-fresh rather than ported from another renderer (`DESIGN.md §14`). Order from
+fresh rather than ported from another renderer (`DESIGN.md §14`). The kick-start
+is mostly done: the empty bake runs headless on the GPU, end to end. Order from
 here:
 
-1. **Kick-start** -- the build, the GPU layer, the cube sphere and an empty bake.
+1. **Kick-start** -- the rest: agree the conventions across the triad, the
+   sources file, KTX2.
 2. **The lift** -- the flow solver from `fluid_advect`, reproducing its planets.
 3. **The viewer** -- so every later step is reviewed in Ecumene itself.
 4. **Rocky worlds on the GPU**, then **detail tiles**.
@@ -35,20 +35,30 @@ here:
       step) and the viewer (written fresh) -- 2026-11-02
 - [ ] `PRINCIPLES.md`, `NON-GOALS.md`, `DESIGN.md`, `ROADMAP.md` reviewed and
       accepted
-- [ ] `README.md`, `AGENTS.md` (with `CLAUDE.md` and `GEMINI.md` symlinks),
+- [x] `README.md`, `AGENTS.md` (with `CLAUDE.md` and `GEMINI.md` symlinks),
       `THIRDPARTY.md`, GPLv3 `LICENSE`
-- [ ] CMake build for Linux, the extern layout taken from StarCanopy (toml++,
-      tinyexr, stb, SDL3, Dear ImGui), plus SDL_shadercross
-- [ ] The GPU layer over SDL3 GPU: buffers, images, compute dispatch, readback;
-      headless, with no window
-- [ ] The cube sphere: equal-area faces, cross-face neighbours, resampling to
-      equirectangular (`DESIGN.md §3`)
-- [ ] An empty bake that writes a grey world in every layout and format
-- [ ] `docs/conventions.md` for the triad, starting from the asteroid generator's
-      outputs and StarCanopy's (`DESIGN.md §13`)
+- [x] CMake build for Linux: SDL3 submodule, toml++ and tinyexr vendored, GLSL
+      compiled by `glslc` and embedded. Dear ImGui joins with the interface;
+      SDL_shadercross with macOS and Windows
+- [x] The GPU layer over SDL3 GPU: cube-face images, per-face compute kernels,
+      readback; headless through SDL's offscreen driver (RADV and llvmpipe)
+- [ ] The GPU layer's next pieces as layers need them: storage buffers, sampled
+      reads across faces, a choice of GPU (`--driver` today picks a backend only)
+- [x] The cube sphere: equi-angular faces (texel areas within 1.42), the same
+      code on CPU and GPU, checked against each other; resampling to plain cube
+      map faces and equirectangular (`DESIGN.md §3`)
+- [ ] Cross-face neighbours for kernels (today only the CPU sampler crosses
+      faces, by clamping at the edge)
+- [x] An empty bake that writes a grey world: four maps, cube faces and
+      equirectangular, PNG and EXR, and `_world.json` (`ecumene bake`)
+- [ ] KTX2 and cross layouts
+- [x] `docs/conventions.md`, version 1 draft (`DESIGN.md §13`)
+- [ ] Agree the conventions with StarCanopy and the asteroid generator; decide
+      object-space normals as an option
 - [ ] `docs/references/SOURCES.md`: every published method and measured value
       used, with its citation
-- [ ] `docs/parameters.md`: every description key, its unit, range and effect
+- [x] `docs/parameters.md`, generated from `src/core/params.cpp` by `ecumene params
+      --markdown`; world files checked against it (`ecumene check`)
 
 ### The lift
 

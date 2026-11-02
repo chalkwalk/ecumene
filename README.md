@@ -9,9 +9,26 @@ warmth, composition, age -- and comes out as the maps a physically based rendere
 draws a planet with: albedo, normal, height, ORM, emission, a cloud layer, detail
 tiles and a ring texture.
 
-> **Status: design only.** Nothing is built yet. See `PRINCIPLES.md`, `DESIGN.md`
-> and `ROADMAP.md`. The models it starts from were developed and judged blind in
+> **Status: kick-start.** The pipeline runs end to end on the GPU but bakes only
+> a smooth grey world: no layers yet. See `PRINCIPLES.md`, `DESIGN.md` and
+> `ROADMAP.md`. The models it starts from were developed and judged blind in
 > `fluid_advect`.
+
+## Building
+
+Needs CMake 3.24+, a C++17 compiler, Ninja, `glslc` (from shaderc or the Vulkan
+SDK) and a Vulkan driver.
+
+```sh
+git submodule update --init
+cmake -S . -B build -G Ninja
+cmake --build build -j4
+ctest --test-dir build
+build/ecumene bake worlds/grey.toml --size 256      # maps into out/grey/
+build/ecumene params                                # every world file key
+```
+
+Maps are written as described in `docs/conventions.md`.
 
 ## The triad
 

@@ -1,0 +1,31 @@
+#version 450
+// The empty bake: a smooth grey world. It proves the pipeline end to end --
+// every map, every face, every output -- before any layer exists.
+//
+// Outputs, in order: albedo, normal, height, ORM, and the texel's direction
+// (for tests; not written out).
+
+#include "cube.glsl"
+
+layout(local_size_x = 8, local_size_y = 8) in;
+
+layout(set = 1, binding = 0, rgba32f) uniform writeonly image2D albedo;
+layout(set = 1, binding = 1, rgba32f) uniform writeonly image2D normal;
+layout(set = 1, binding = 2, rgba32f) uniform writeonly image2D height;
+layout(set = 1, binding = 3, rgba32f) uniform writeonly image2D orm;
+layout(set = 1, binding = 4, rgba32f) uniform writeonly image2D direction;
+
+layout(set = 2, binding = 0) uniform Face { int face; int size; };
+layout(set = 2, binding = 1) uniform Params { vec4 grey; };   // linear albedo in rgb
+
+void main()
+{
+    ivec2 t = ivec2(gl_GlobalInvocationID.xy);
+    if (t.x >= size || t.y >= size)
+        return;
+    imageStore(albedo, t, vec4(grey.rgb, 1.0));
+    imageStore(normal, t, vec4(0.0, 0.0, 1.0, 0.0));      // tangent space: straight up
+    imageStore(height, t, vec4(0.0));
+    imageStore(orm, t, vec4(1.0, 1.0, 0.0, 0.0));         // unoccluded, fully rough, not metal
+    imageStore(direction, t, vec4(cube_texel_direction(face, t, size), 0.0));
+}

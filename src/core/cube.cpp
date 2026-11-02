@@ -1,0 +1,105 @@
+#include "core/cube.hpp"
+
+#include <cmath>
+
+namespace ecumene {
+
+const std::array<const char *, CUBE_FACES> CUBE_FACE_NAMES = {"px", "nx", "py", "ny", "pz", "nz"};
+
+namespace {
+
+constexpr double QUARTER_PI = 0.78539816339744830962;
+
+double warp(double a) { return std::tan(a * QUARTER_PI); }
+double unwarp(double s) { return std::atan(s) / QUARTER_PI; }
+
+Vec3 normalise(Vec3 v)
+{
+    double n = std::sqrt(v.x * v.x + v.y * v.y + v.z * v.z);
+    return {v.x / n, v.y / n, v.z / n};
+}
+
+// The cube map face table of the OpenGL specification (8.13), inverted: from
+// face coordinates sc (right) and tc (down), both on the unit cube, to the
+// point on the cube.
+Vec3 face_to_cube(int face, double sc, double tc)
+{
+    switch (face) {
+    case 0: return {1, -tc, -sc};
+    case 1: return {-1, -tc, sc};
+    case 2: return {sc, 1, tc};
+    case 3: return {sc, -1, -tc};
+    case 4: return {sc, -tc, 1};
+    default: return {-sc, -tc, -1};
+    }
+}
+
+// Solid angle of the face rectangle from the face centre to (x, y), unwarped
+// cube coordinates (Girard; the standard formula for cube map texel areas).
+double area_to_corner(double x, double y)
+{
+    return std::atan2(x * y, std::sqrt(x * x + y * y + 1));
+}
+
+}   // namespace
+
+Vec3 cube_direction(const FacePoint &p)
+{
+    return normalise(face_to_cube(p.face, warp(p.a), warp(p.b)));
+}
+
+FacePoint cube_face_point(const Vec3 &d)
+{
+    double ax = std::fabs(d.x), ay = std::fabs(d.y), az = std::fabs(d.z);
+    int face;
+    double sc, tc, ma;
+    if (ax >= ay && ax >= az) {
+        face = d.x >= 0 ? 0 : 1;
+        ma = ax;
+        sc = d.x >= 0 ? -d.z : d.z;
+        tc = -d.y;
+    } else if (ay >= az) {
+        face = d.y >= 0 ? 2 : 3;
+        ma = ay;
+        sc = d.x;
+        tc = d.y >= 0 ? d.z : -d.z;
+    } else {
+        face = d.z >= 0 ? 4 : 5;
+        ma = az;
+        sc = d.z >= 0 ? d.x : -d.x;
+        tc = -d.y;
+    }
+    return {face, unwarp(sc / ma), unwarp(tc / ma)};
+}
+
+Vec3 cube_texel_direction(int face, int i, int j, int size)
+{
+    double a = (2.0 * (i + 0.5)) / size - 1.0;
+    double b = (2.0 * (j + 0.5)) / size - 1.0;
+    return cube_direction({face, a, b});
+}
+
+Vec3 cube_map_texel_direction(int face, int i, int j, int size)
+{
+    double sc = (2.0 * (i + 0.5)) / size - 1.0;
+    double tc = (2.0 * (j + 0.5)) / size - 1.0;
+    return normalise(face_to_cube(face, sc, tc));
+}
+
+double cube_texel_solid_angle(int i, int j, int size)
+{
+    double x0 = warp(2.0 * i / size - 1.0), x1 = warp(2.0 * (i + 1) / size - 1.0);
+    double y0 = warp(2.0 * j / size - 1.0), y1 = warp(2.0 * (j + 1) / size - 1.0);
+    return area_to_corner(x1, y1) - area_to_corner(x0, y1) - area_to_corner(x1, y0) +
+           area_to_corner(x0, y0);
+}
+
+double latitude(const Vec3 &d) { return std::asin(std::fmax(-1.0, std::fmin(1.0, d.y))); }
+double longitude(const Vec3 &d) { return std::atan2(d.x, d.z); }
+
+Vec3 direction_from_lat_lon(double lat, double lon)
+{
+    return {std::cos(lat) * std::sin(lon), std::sin(lat), std::cos(lat) * std::cos(lon)};
+}
+
+}   // namespace ecumene

@@ -1,0 +1,240 @@
+#include "core/outputs.hpp"
+
+#include <algorithm>
+#include <cmath>
+#include <cstdio>
+#include <filesystem>
+#include <fstream>
+#include <iomanip>
+#include <sstream>
+
+#include "core/cube.hpp"
+#include "core/png.hpp"
+#include "tinyexr.h"
+
+namespace ecumene {
+
+namespace {
+
+enum class Encoding { Srgb8, Linear8, Linear16 };
+
+struct MapSpec {
+    const char *name;
+    const std::vector<float> BakedWorld::*data;
+    int channels;   // channels written
+    Encoding encoding;
+};
+
+const MapSpec MAPS[] = {
+    {"albedo", &BakedWorld::albedo, 3, Encoding::Srgb8},
+    {"normal", &BakedWorld::normal, 3, Encoding::Linear8},
+    {"height", &BakedWorld::height, 1, Encoding::Linear16},
+    {"orm", &BakedWorld::orm, 3, Encoding::Linear8},
+};
+
+double clamp01(double v) { return std::min(1.0, std::max(0.0, v)); }
+
+double srgb_encode(double v)
+{
+    v = clamp01(v);
+    return v <= 0.0031308 ? 12.92 * v : 1.055 * std::pow(v, 1.0 / 2.4) - 0.055;
+}
+
+// One value of a texel as stored: normals from [-1, 1] to [0, 1]; height from
+// metres to [0, 1] over the world's height range.
+double stored(const MapSpec &m, const BakedWorld &b, const float *texel, int c)
+{
+    double v = texel[c];
+    if (m.data == &BakedWorld::normal)
+        return v * 0.5 + 0.5;
+    if (m.data == &BakedWorld::height) {
+        double span = b.height_max_m - b.height_min_m;
+        return span > 0 ? (v - b.height_min_m) / span : 0.0;
+    }
+    return v;
+}
+
+void write_png_image(const std::string &path, const MapSpec &m, const BakedWorld &b, int width, int height,
+                     const std::vector<float> &texels)
+{
+    const std::size_t n = static_cast<std::size_t>(width) * height;
+    if (m.encoding == Encoding::Linear16) {
+        std::vector<uint16_t> px(n * m.channels);
+        for (std::size_t i = 0; i < n; ++i)
+            for (int c = 0; c < m.channels; ++c)
+                px[i * m.channels + c] =
+                    static_cast<uint16_t>(std::lround(clamp01(stored(m, b, &texels[4 * i], c)) * 65535.0));
+        write_png16(path, width, height, m.channels, px);
+    } else {
+        std::vector<uint8_t> px(n * m.channels);
+        for (std::size_t i = 0; i < n; ++i)
+            for (int c = 0; c < m.channels; ++c) {
+                double v = stored(m, b, &texels[4 * i], c);
+                v = m.encoding == Encoding::Srgb8 ? srgb_encode(v) : clamp01(v);
+                px[i * m.channels + c] = static_cast<uint8_t>(std::lround(v * 255.0));
+            }
+        write_png8(path, width, height, m.channels, px);
+    }
+}
+
+// Linear values as they are (normals in [-1, 1], height in metres), half float.
+void write_exr_image(const std::string &path, const MapSpec &m, int width, int height,
+                     const std::vector<float> &texels)
+{
+    const std::size_t n = static_cast<std::size_t>(width) * height;
+    const int channels = m.channels;
+    std::vector<std::vector<float>> planes(channels, std::vector<float>(n));
+    for (std::size_t i = 0; i < n; ++i)
+        for (int c = 0; c < channels; ++c)
+            planes[c][i] = texels[4 * i + c];
+
+    // OpenEXR orders channels by name: B, G, R; a single channel is Y.
+    static const char *rgb_names[] = {"B", "G", "R"};
+    std::vector<float *> ptrs(channels);
+    std::vector<EXRChannelInfo> info(channels);
+    std::vector<int> pixel_types(channels, TINYEXR_PIXELTYPE_FLOAT), stored_types(channels, TINYEXR_PIXELTYPE_HALF);
+    for (int c = 0; c < channels; ++c) {
+        int src = channels == 1 ? 0 : channels - 1 - c;
+        ptrs[c] = planes[src].data();
+        std::snprintf(info[c].name, sizeof info[c].name, "%s", channels == 1 ? "Y" : rgb_names[c]);
+    }
+
+    EXRImage image;
+    InitEXRImage(&image);
+    image.num_channels = channels;
+    image.images = reinterpret_cast<unsigned char **>(ptrs.data());
+    image.width = width;
+    image.height = height;
+    EXRHeader header;
+    InitEXRHeader(&header);
+    header.num_channels = channels;
+    header.channels = info.data();
+    header.pixel_types = pixel_types.data();
+    header.requested_pixel_types = stored_types.data();
+    header.compression_type = TINYEXR_COMPRESSIONTYPE_ZIP;
+    const char *err = nullptr;
+    if (SaveEXRImageToFile(&image, &header, path.c_str(), &err) != TINYEXR_SUCCESS) {
+        std::string what = err ? err : "unknown error";
+        FreeEXRErrorMessage(err);
+        throw std::runtime_error("cannot write " + path + ": " + what);
+    }
+}
+
+// One face as a game's cube map sampler expects it: unwarped, so each texel is
+// resampled from the world's equi-angular faces. With `warped`, the face as
+// baked, for tools that read Ecumene's own layout.
+std::vector<float> face_of(const std::vector<float> &map, int size, int face, bool warped)
+{
+    const std::size_t per_face = static_cast<std::size_t>(size) * size * 4;
+    if (warped)
+        return {map.begin() + static_cast<std::ptrdiff_t>(per_face * face),
+                map.begin() + static_cast<std::ptrdiff_t>(per_face * (face + 1))};
+    std::vector<float> out(per_face);
+    for (int j = 0; j < size; ++j)
+        for (int i = 0; i < size; ++i) {
+            Vec3 d = cube_map_texel_direction(face, i, j, size);
+            sample_map(map, size, d.x, d.y, d.z, &out[(static_cast<std::size_t>(j) * size + i) * 4]);
+        }
+    return out;
+}
+
+std::vector<float> equirect_of(const std::vector<float> &map, int size, int width, int height)
+{
+    std::vector<float> out(static_cast<std::size_t>(width) * height * 4);
+    const double pi = 3.14159265358979323846;
+    for (int y = 0; y < height; ++y) {
+        double lat = pi / 2 - pi * (y + 0.5) / height;
+        for (int x = 0; x < width; ++x) {
+            double lon = -pi + 2 * pi * (x + 0.5) / width;
+            Vec3 d = direction_from_lat_lon(lat, lon);
+            sample_map(map, size, d.x, d.y, d.z, &out[(static_cast<std::size_t>(y) * width + x) * 4]);
+        }
+    }
+    return out;
+}
+
+std::string json_escape(const std::string &s)
+{
+    std::string o;
+    for (char ch : s) {
+        if (ch == '"' || ch == '\\')
+            o += '\\';
+        o += ch;
+    }
+    return o;
+}
+
+}   // namespace
+
+void sample_map(const std::vector<float> &map, int size, double x, double y, double z, float out[4])
+{
+    FacePoint p = cube_face_point({x, y, z});
+    // Texel-centre coordinates on the face, clamped to it: across an edge the
+    // sample is the edge texel's, which is close enough for previews.
+    double u = std::min(size - 1.0, std::max(0.0, (p.a + 1) * 0.5 * size - 0.5));
+    double v = std::min(size - 1.0, std::max(0.0, (p.b + 1) * 0.5 * size - 0.5));
+    int i0 = static_cast<int>(u), j0 = static_cast<int>(v);
+    int i1 = std::min(i0 + 1, size - 1), j1 = std::min(j0 + 1, size - 1);
+    double fu = u - i0, fv = v - j0;
+    auto at = [&](int i, int j, int c) {
+        return map[((static_cast<std::size_t>(p.face) * size + j) * size + i) * 4 + c];
+    };
+    for (int c = 0; c < 4; ++c)
+        out[c] = static_cast<float>((at(i0, j0, c) * (1 - fu) + at(i1, j0, c) * fu) * (1 - fv) +
+                                    (at(i0, j1, c) * (1 - fu) + at(i1, j1, c) * fu) * fv);
+}
+
+std::vector<std::string> write_world(const World &world, const BakedWorld &b, const OutputOptions &opt)
+{
+    namespace fs = std::filesystem;
+    fs::create_directories(opt.dir);
+    std::vector<std::string> files;
+    auto path_of = [&](const std::string &leaf) { return (fs::path(opt.dir) / leaf).string(); };
+
+    for (const MapSpec &m : MAPS) {
+        const std::vector<float> &map = b.*(m.data);
+        for (int f = 0; f < CUBE_FACES; ++f) {
+            std::string stem = world.name + "_" + m.name + "_" + CUBE_FACE_NAMES[f];
+            std::vector<float> face = face_of(map, b.size, f, opt.warped);
+            files.push_back(path_of(stem + ".png"));
+            write_png_image(files.back(), m, b, b.size, b.size, face);
+            if (opt.exr) {
+                files.push_back(path_of(stem + ".exr"));
+                write_exr_image(files.back(), m, b.size, b.size, face);
+            }
+        }
+        if (opt.equirect) {
+            const int w = 4 * b.size, h = 2 * b.size;
+            files.push_back(path_of(world.name + "_" + m.name + "_equirect.png"));
+            write_png_image(files.back(), m, b, w, h, equirect_of(map, b.size, w, h));
+        }
+    }
+
+    std::ostringstream j;
+    j << std::setprecision(9);
+    j << "{\n"
+      << "  \"generator\": \"ecumene " << ECUMENE_VERSION << "\",\n"
+      << "  \"conventions\": 1,\n"
+      << "  \"look\": " << world.look << ",\n"
+      << "  \"seed\": " << world.seed << ",\n"
+      << "  \"name\": \"" << json_escape(world.name) << "\",\n"
+      << "  \"layout\": \"cube\",\n"
+      << "  \"face_size\": " << b.size << ",\n"
+      << "  \"faces\": [\"px\", \"nx\", \"py\", \"ny\", \"pz\", \"nz\"],\n"
+      << "  \"warp\": \"" << (opt.warped ? "equi-angular" : "none") << "\",\n"
+      << "  \"north\": \"+y\",\n"
+      << "  \"maps\": {\n"
+      << "    \"albedo\": {\"encoding\": \"srgb\", \"channels\": \"rgb\"},\n"
+      << "    \"normal\": {\"encoding\": \"linear\", \"channels\": \"xyz\", \"space\": \"tangent-enu\", "
+         "\"convention\": \"opengl\"},\n"
+      << "    \"height\": {\"encoding\": \"linear\", \"bits\": 16, \"min_m\": " << b.height_min_m
+      << ", \"max_m\": " << b.height_max_m << "},\n"
+      << "    \"orm\": {\"encoding\": \"linear\", \"channels\": \"occlusion,roughness,metallic\"}\n"
+      << "  }\n"
+      << "}\n";
+    files.push_back(path_of(world.name + "_world.json"));
+    std::ofstream(files.back()) << j.str();
+    return files;
+}
+
+}   // namespace ecumene

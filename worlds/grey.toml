@@ -1,0 +1,5 @@
+# The empty world: no layers yet, so every description bakes to smooth grey.
+# It proves the pipeline end to end (ROADMAP.md, Kick-start).
+look = 1
+seed = 1
+name = "grey"

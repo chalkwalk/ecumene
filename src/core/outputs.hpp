@@ -1,0 +1,27 @@
+// Writing a baked world in the native layout (docs/conventions.md): each map's
+// six faces, optionally an equirectangular view, and world.json.
+#pragma once
+
+#include <string>
+#include <vector>
+
+#include "core/bake.hpp"
+#include "core/world.hpp"
+
+namespace ecumene {
+
+struct OutputOptions {
+    std::string dir = ".";
+    bool exr = true;         // linear half-float EXR beside each PNG
+    bool equirect = true;    // NAME_MAP_equirect.png, 4 x 2 face sizes
+    bool warped = false;     // faces as baked (equi-angular), not as a game's cube map samples them
+};
+
+// Returns the files written, in order.
+std::vector<std::string> write_world(const World &world, const BakedWorld &baked, const OutputOptions &options);
+
+// For tests and resampling: bilinear sample of a map (4 floats a texel) in a
+// direction.
+void sample_map(const std::vector<float> &map, int size, double x, double y, double z, float out[4]);
+
+}   // namespace ecumene

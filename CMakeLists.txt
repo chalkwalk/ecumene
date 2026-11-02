@@ -1,0 +1,97 @@
+cmake_minimum_required(VERSION 3.24)
+project(ecumene VERSION 0.1.0 LANGUAGES C CXX)
+
+set(CMAKE_CXX_STANDARD 17)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+set(CMAKE_CXX_EXTENSIONS OFF)
+set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
+if(NOT CMAKE_BUILD_TYPE AND NOT CMAKE_CONFIGURATION_TYPES)
+  set(CMAKE_BUILD_TYPE RelWithDebInfo CACHE STRING "" FORCE)
+endif()
+
+# --- Third party (THIRDPARTY.md) -------------------------------------------
+
+if(NOT EXISTS "${CMAKE_SOURCE_DIR}/extern/SDL/CMakeLists.txt")
+  message(FATAL_ERROR "extern/SDL is missing: run `git submodule update --init`")
+endif()
+set(SDL_SHARED OFF CACHE BOOL "" FORCE)
+set(SDL_STATIC ON CACHE BOOL "" FORCE)
+set(SDL_TEST_LIBRARY OFF CACHE BOOL "" FORCE)
+set(SDL_INSTALL OFF CACHE BOOL "" FORCE)
+set(SDL_EXAMPLES OFF CACHE BOOL "" FORCE)
+add_subdirectory(extern/SDL EXCLUDE_FROM_ALL)
+
+add_library(tinyexr STATIC extern/tinyexr/impl.cpp extern/tinyexr/miniz.c)
+target_include_directories(tinyexr PUBLIC extern/tinyexr)
+
+add_library(tomlplusplus INTERFACE)
+target_include_directories(tomlplusplus INTERFACE extern/tomlplusplus)
+
+add_library(ecumene_warnings INTERFACE)
+target_compile_options(ecumene_warnings INTERFACE
+  $<$<CXX_COMPILER_ID:GNU,Clang>:-Wall -Wextra -Wpedantic -Wshadow -Wconversion -Wno-sign-conversion>
+  $<$<CXX_COMPILER_ID:MSVC>:/W4>)
+
+# --- Shaders: GLSL compute, compiled to SPIR-V and embedded in the binary ---
+# (DESIGN.md §2). MSL and DXIL come from SDL_shadercross when other platforms
+# are built; on Linux, SPIR-V is all Vulkan needs.
+
+find_program(GLSLC glslc REQUIRED)
+file(GLOB ECUMENE_SHADERS CONFIGURE_DEPENDS "${CMAKE_SOURCE_DIR}/shaders/*.comp")
+set(ECUMENE_SPV)
+foreach(src IN LISTS ECUMENE_SHADERS)
+  get_filename_component(stem "${src}" NAME_WE)
+  set(spv "${CMAKE_BINARY_DIR}/shaders/${stem}.spv")
+  add_custom_command(
+    OUTPUT "${spv}"
+    COMMAND "${CMAKE_COMMAND}" -E make_directory "${CMAKE_BINARY_DIR}/shaders"
+    COMMAND "${GLSLC}" -fshader-stage=compute --target-env=vulkan1.1 -O
+            -I "${CMAKE_SOURCE_DIR}/shaders" -MD -MF "${spv}.d" -o "${spv}" "${src}"
+    DEPENDS "${src}"
+    DEPFILE "${spv}.d"
+    COMMENT "glslc ${stem}.comp"
+    VERBATIM)
+  list(APPEND ECUMENE_SPV "${spv}")
+endforeach()
+set(ECUMENE_SHADER_CPP "${CMAKE_BINARY_DIR}/shaders/embedded_shaders.cpp")
+add_custom_command(
+  OUTPUT "${ECUMENE_SHADER_CPP}"
+  COMMAND "${CMAKE_COMMAND}" -DOUT=${ECUMENE_SHADER_CPP} "-DFILES=${ECUMENE_SPV}"
+          -P "${CMAKE_SOURCE_DIR}/cmake/embed_shaders.cmake"
+  DEPENDS ${ECUMENE_SPV} "${CMAKE_SOURCE_DIR}/cmake/embed_shaders.cmake"
+  COMMENT "Embedding shaders"
+  VERBATIM)
+
+# --- The core, the command line, the tests ---------------------------------
+
+add_library(ecumene_core STATIC
+  src/core/cube.cpp
+  src/core/gpu.cpp
+  src/core/world.cpp
+  src/core/params.cpp
+  src/core/png.cpp
+  src/core/outputs.cpp
+  src/core/bake.cpp
+  "${ECUMENE_SHADER_CPP}")
+target_include_directories(ecumene_core PUBLIC src)
+target_compile_definitions(ecumene_core PUBLIC ECUMENE_VERSION="${PROJECT_VERSION}")
+target_link_libraries(ecumene_core PUBLIC SDL3::SDL3-static PRIVATE tinyexr tomlplusplus ecumene_warnings)
+
+add_executable(ecumene src/cli/main.cpp)
+target_link_libraries(ecumene PRIVATE ecumene_core ecumene_warnings)
+
+include(CTest)
+if(BUILD_TESTING)
+  add_executable(test_cube tests/test_cube.cpp)
+  target_link_libraries(test_cube PRIVATE ecumene_core ecumene_warnings)
+  add_test(NAME cube COMMAND test_cube)
+
+  add_executable(test_world tests/test_world.cpp)
+  target_link_libraries(test_world PRIVATE ecumene_core ecumene_warnings)
+  add_test(NAME world COMMAND test_world "${CMAKE_SOURCE_DIR}/worlds")
+
+  add_executable(test_bake tests/test_bake.cpp)
+  target_link_libraries(test_bake PRIVATE ecumene_core ecumene_warnings)
+  add_test(NAME bake COMMAND test_bake)
+  set_tests_properties(bake PROPERTIES SKIP_RETURN_CODE 77)
+endif()

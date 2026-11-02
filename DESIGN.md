@@ -7,7 +7,9 @@
 > Where a decision was made against a plausible alternative, the alternative is
 > recorded with it. Decisions still open are collected in §14.
 >
-> **Status.** Nothing is built. The models it starts from exist in `fluid_advect`
+> **Status.** The kick-start is built: the core, the GPU layer, the cube sphere
+> (§3), world files (§4) and an empty bake to every output (§7). No layer yet. The
+> models it starts from exist in `fluid_advect`
 > (`/home/programming/fluid_advect`, branch `storm-variety`): a GPU flow simulation
 > in C++ and OpenGL compute, and Python prototypes of the rest (§12).
 
@@ -48,8 +50,11 @@ apart:
 **The GPU API: SDL3's GPU API** (Vulkan, Metal, D3D12), decided 2026-11-02. The
 flow solver, erosion and most layers are compute work, and SDL3 GPU gives compute
 on every desktop platform, macOS included. `jupiter` already uses it, and Dear
-ImGui has a backend for it. Shaders are written once and cross-compiled to SPIR-V,
-MSL and DXIL with SDL_shadercross. Headless bakes create the device with no
+ImGui has a backend for it. Shaders are GLSL compute (450), compiled to SPIR-V by
+`glslc` at build time and embedded in the binary, which is all Vulkan needs.
+For Metal and D3D12, SDL_shadercross translates that SPIR-V to MSL and DXIL; it
+joins the build when those platforms do. GLSL rather than HLSL because
+`fluid_advect`'s shaders are GLSL, and they move across with the least change. Headless bakes create the device with no
 window. The core still keeps the API behind a small layer of its own (buffers,
 images, dispatch, readback), so layers never call SDL directly.
 
@@ -65,8 +70,9 @@ already strain at modest sizes.
 
 ## 3. The sphere
 
-Worlds live on a **cube sphere**: six square faces, each a grid, with an
-equal-area warp so texels are close to the same size everywhere. Every layer reads
+Worlds live on a **cube sphere**: six square faces, each a grid, with the
+equi-angular warp, so texels are close to the same size everywhere: their areas
+differ by at most 1.42, where a plain cube map's differ by 5.2. Every layer reads
 and writes cube maps.
 
 *Against an equirectangular grid*, which `fluid_advect` uses: it crowds texels at
@@ -82,6 +88,11 @@ ever show in the flow.
 
 Neighbours across face edges are handled once, in the core, so no layer writes its
 own seam code.
+
+The warp is internal. Games sample plain cube maps, so outputs are resampled to
+unwarped faces, and `--warped` writes the internal layout for tools that want it
+(`docs/conventions.md`). The faces' orientation and order are OpenGL's and
+Vulkan's, +Y is north, and longitude 0 is at +Z, growing eastward toward +X.
 
 ## 4. The world description
 

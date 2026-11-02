@@ -2,3 +2,5 @@
 /build-*/
 /out/
 .autonomy/
+/compile_commands.json
+/.cache/
