@@ -123,6 +123,12 @@ if(BUILD_TESTING)
   add_test(NAME surface COMMAND test_surface "${CMAKE_SOURCE_DIR}/tests/data/surface_reference.bin")
   set_tests_properties(surface PROPERTIES SKIP_RETURN_CODE 77)
 
+  add_executable(test_finish tests/test_finish.cpp)
+  target_include_directories(test_finish PRIVATE tests)
+  target_link_libraries(test_finish PRIVATE ecumene_core ecumene_warnings)
+  add_test(NAME finish COMMAND test_finish "${CMAKE_SOURCE_DIR}/tests/data/finish_reference.bin")
+  set_tests_properties(finish PROPERTIES SKIP_RETURN_CODE 77)
+
   add_executable(test_solver tests/test_solver.cpp)
   target_include_directories(test_solver PRIVATE tests)
   target_link_libraries(test_solver PRIVATE ecumene_core ecumene_warnings)

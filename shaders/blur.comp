@@ -1,0 +1,40 @@
+#version 450
+// Final band limit: a Gaussian blur of the Voronoi colour, sigma uSigma texels,
+// across cube faces. The per-particle cells leave grain at one or two pixels
+// that a photograph of Jupiter does not have (its power falls steeply below
+// ~900 km). Lifted from fluid_advect (shaders/blur.comp, 6f601ac); texels are
+// read through a nearest-filtered sampler at their centres, since a kernel
+// writes one face but reads every face. uSigma <= 0 copies.
+#extension GL_GOOGLE_include_directive : require
+#include "cube.glsl"
+#include "face.glsl"
+#include "grid.glsl"
+
+layout(local_size_x = 16, local_size_y = 16) in;
+layout(set = 0, binding = 0) uniform samplerCube uIn;   // nearest
+layout(set = 1, binding = 0, rgba8) uniform writeonly image2D uOut;
+layout(set = 2, binding = 1) uniform Blur { float uSigma; };
+
+vec4 texel(ivec3 c) { return textureLod(uIn, cube_sampler_dir(grid_dir(c, size)), 0.0); }
+
+void main()
+{
+    ivec3 c = ivec3(gl_GlobalInvocationID.xy, face);
+    if (any(greaterThanEqual(c.xy, ivec2(size))))
+        return;
+    if (uSigma <= 0.0) {
+        imageStore(uOut, c.xy, texel(c));
+        return;
+    }
+    int R = min(4, int(ceil(2.5 * uSigma)));
+    float inv = 0.5 / (uSigma * uSigma);
+    vec4 sum = vec4(0.0);
+    float wsum = 0.0;
+    for (int y = -R; y <= R; ++y)
+        for (int x = -R; x <= R; ++x) {
+            float w = exp(-float(x * x + y * y) * inv);
+            sum += w * texel(grid_offset(c, ivec2(x, y), size));
+            wsum += w;
+        }
+    imageStore(uOut, c.xy, sum / wsum);
+}

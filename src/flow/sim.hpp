@@ -30,6 +30,11 @@ struct SimParams {
     int supersample = 2;          // the Voronoi is built at faceRes * supersample
     float softness = 0.5f;        // Voronoi edge blending, in units of the particle spacing
     int jfaStart = 0;             // 0: picked from the particle spacing
+    float blur = 0.9f;            // final Gaussian band limit, sigma in output pixels (0 = off)
+    float veil = 0.0f;            // high haze: how much of the fine detail it hides, 0..1
+    float veilScale = 0.02f;      // the haze's blur, radians on the planet
+    float cavity = 0.4f;          // darkening (occlusion) where the surroundings stand higher
+    float exaggeration = 1.0f;    // on the normals' slopes
     float dt = 0.01f;
     float relaxTime = 60.0f;      // time for band material to forget its colour (e-folding)
     float recoverTime = 150.0f;   // time for storm material to become band material
@@ -105,6 +110,13 @@ class Sim {
     // face); from then on the particles read it back (diffusion, respawning).
     void build_surface();
     const Surface *surface() const { return surface_.get(); }
+    // From the built surface, the finished maps at faceRes * supersample a
+    // face: colour band-limited and veiled (RGBA8, with mips); relief in km
+    // (R32F); normals in tangent space, w the occlusion (RGBA32F).
+    void finish();
+    const Cube &colour() const { return *final_; }
+    const Cube &relief() const { return *relief_; }
+    const Cube &normal() const { return *normal_; }
 
     const SimParams &params() const { return params_; }
     const FlowModel &flow() const { return flow_; }
@@ -131,7 +143,8 @@ class Sim {
     std::unique_ptr<Buffer> jet_, palette_, flow_block_, particles_, vortex_vel_;
     std::unique_ptr<Solver> solver_;
     std::unique_ptr<Cube> blank_solver_, blank_;   // bound where there is no solver or no surface yet
-    std::unique_ptr<Kernel> advect_, vortex_kernel_;
+    std::unique_ptr<Kernel> advect_, vortex_kernel_, blur_, veil_, relief_kernel_;
+    std::unique_ptr<Cube> blurred_, final_, relief_, normal_;
     std::vector<float> vortex_vel_read_;
     std::vector<uint32_t> vortex_gens_;
     bool vortex_pending_ = false;

@@ -238,6 +238,73 @@ void Sim::step(int substeps)
     request_vortex_velocities();
 }
 
+void Sim::finish()
+{
+    if (!surface_)
+        throw GpuError("Sim::finish needs a surface (build_surface)");
+    const SimParams &p = params_;
+    const int N = surface_->size();
+    if (!final_) {
+        int levels = 1;
+        while ((1 << levels) <= N)
+            ++levels;
+        blurred_ = std::make_unique<Cube>(device_, N, Format::RGBA8, levels);
+        final_ = std::make_unique<Cube>(device_, N, Format::RGBA8, levels);
+        relief_ = std::make_unique<Cube>(device_, N, Format::R32F);
+        normal_ = std::make_unique<Cube>(device_, N, Format::RGBA32F);
+        Kernel::Layout bl;
+        bl.sampled = 1;
+        bl.written = 1;
+        bl.uniforms = 1;
+        bl.threads_x = bl.threads_y = 16;
+        blur_ = std::make_unique<Kernel>(device_, "blur", bl);
+        Kernel::Layout vl = bl;
+        vl.sampled = 2;
+        veil_ = std::make_unique<Kernel>(device_, "veil", vl);
+        Kernel::Layout rl = bl;
+        rl.sampled = 2;
+        rl.read_buffers = 3;
+        rl.written = 2;
+        relief_kernel_ = std::make_unique<Kernel>(device_, "relief", rl);
+    }
+    const float spacing = std::sqrt(4 * kPi / float(p.particles));   // radians
+    const float spacingTexels = spacing * float(N) / 2;
+
+    struct {
+        float sigma;
+    } bu{p.blur * float(p.supersample)};
+    Bindings b;
+    b.sampled = {{&surface_->colour(), Filter::Nearest}};
+    b.written = {blurred_.get()};
+    b.uniforms = {{&bu, sizeof bu}};
+    blur_->run_faces(b);
+    blurred_->generate_mips();
+
+    const float texels = p.veilScale * float(N) * 2.0f / kPi;
+    struct {
+        float veil, scale, lod;
+    } vu{p.veil, p.veilScale, std::max(2.0f, std::log2(std::max(1.0f, texels)))};
+    Bindings v;
+    v.sampled = {{blurred_.get(), Filter::Linear}, {blurred_.get(), Filter::Nearest}};
+    v.written = {final_.get()};
+    v.uniforms = {{&vu, sizeof vu}};
+    veil_->run_faces(v);
+    final_->generate_mips();
+
+    // Relief: particle height (at about the cell scale) plus the geostrophic height.
+    const float lod = std::log2(std::max(1.0f, spacingTexels));
+    struct {
+        float lod, eps, relief_km, geo_km, slope, cavity;
+    } ru{lod, std::exp2(lod) * 2.0f / float(N), p.reliefKm, p.geo * geo_km_per_psi(p), p.exaggeration / p.radiusKm,
+         p.cavity};
+    Bindings r;
+    r.sampled = {{&solver_cube(), Filter::Linear}, {&surface_->height(), Filter::Linear}};
+    r.read_buffers = {jet_.get(), palette_.get(), flow_block_.get()};
+    r.written = {normal_.get(), relief_.get()};
+    r.uniforms = {{&ru, sizeof ru}};
+    relief_kernel_->run_faces(r);
+}
+
 std::vector<float> Sim::read_particles() const { return particles_->read<float>(); }
 
 }   // namespace ecumene::flow

@@ -80,7 +80,9 @@ here:
       analytic answers as `--solver-test` does (`tests/test_solver.cpp`: as
       accurate as fluid_advect's or more; a whole run within 1% of the
       solver's effect)
-- [ ] Relief and normals; veil; blur
+- [x] Relief and normals; veil; blur (`Sim::finish`, `tests/test_finish.cpp`:
+      within fluid_advect's own half-texel variation; normals in tangent space,
+      the cavity term as occlusion, cast shadows left to the renderer)
 - [ ] Derivation (`new_planet.py`) and `ecumene derive`
 - [ ] `fluid_advect`'s world descriptions (`planets/desc/`) as world files
 - [ ] Each of `fluid_advect`'s gallery planets reproduced, side by side

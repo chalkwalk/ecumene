@@ -32,3 +32,15 @@ template <class S> void solver_config(S &s)
     s.solver = true;
     s.solverParams.res = SOLVER_RES;
 }
+
+// The finished maps (band limit, haze, relief, normals): surface configs 0 and
+// 1, the second with the haze on. Slopes exaggerated 50 times: at true scale
+// the normals tilt by ~1e-3, which is fluid_advect's storage step for them
+// (n * 0.5 + 0.5 in half floats), so there would be nothing to compare.
+template <class S> void finish_config(S &s, int which)
+{
+    surface_config(s, which);
+    s.blur = 0.9f;
+    s.veil = which == 1 ? 0.4f : 0.0f;
+    s.exaggeration = 50.0f;
+}

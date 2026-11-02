@@ -1,0 +1,45 @@
+#version 450
+// High haze: it scatters what comes up from the cloud deck, so detail finer
+// than the haze's own height is hidden while the large patterns stay. Spends
+// the colour map's mips, which are its low pass: final = mix(colour, low pass
+// of colour, uVeil). Unlike the blur before it, this changes the slope of the
+// spectrum: a clear deck and a veiled one differ at all fine scales. Seven
+// trilinear taps hide the mips' blocks; seamless cube filtering carries them
+// across faces. Lifted from fluid_advect (shaders/veil.comp, 6f601ac); writes
+// a separate cube rather than level 0 in place. uVeil <= 0 copies.
+#extension GL_GOOGLE_include_directive : require
+#include "cube.glsl"
+#include "face.glsl"
+#include "hash.glsl"
+#include "particles.glsl"
+#include "grid.glsl"
+
+layout(local_size_x = 16, local_size_y = 16) in;
+layout(set = 0, binding = 0) uniform samplerCube uColour;   // trilinear, with mips
+layout(set = 0, binding = 1) uniform samplerCube uTexel;    // the same cube, nearest
+layout(set = 1, binding = 0, rgba8) uniform writeonly image2D uOut;
+layout(set = 2, binding = 1) uniform Veil {
+    float uVeil;
+    float uScale;   // radians
+    float uLod;
+};
+
+void main()
+{
+    ivec3 c = ivec3(gl_GlobalInvocationID.xy, face);
+    if (any(greaterThanEqual(c.xy, ivec2(size))))
+        return;
+    vec3 p = grid_dir(c, size);
+    vec4 here = textureLod(uTexel, cube_sampler_dir(p), 0.0);
+    if (uVeil <= 0.0) {
+        imageStore(uOut, c.xy, here);
+        return;
+    }
+    vec3 e = localEast(p), n = cross(p, e);
+    vec4 sum = textureLod(uColour, cube_sampler_dir(p), uLod);
+    for (int i = 0; i < 6; ++i) {
+        float a = PI / 3.0 * float(i);
+        sum += textureLod(uColour, cube_sampler_dir(normalize(p + 0.7 * uScale * (cos(a) * e + sin(a) * n))), uLod);
+    }
+    imageStore(uOut, c.xy, mix(here, sum / 7.0, uVeil));
+}

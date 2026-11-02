@@ -1,0 +1,75 @@
+#version 450
+// Relief: total cloud-top height (km) and the normal map.
+//   h = reliefKm * h_particles + geoKm * sin(lat) * psi'
+// h_particles is carried by the particles (bands, storms' domes, convective
+// texture), sampled at about the cell size so cell edges do not show. The
+// second term is the geostrophic height: in geostrophic balance the pressure
+// (and so the height of a pressure surface) is f * psi up to a constant, with
+// f = 2 Omega sin(lat). Anticyclones and zones come out high, cyclones and
+// belts low, and every jet is a slope between them. psi' is psi with the
+// large-scale trend of the jets' part removed (F - smoothed F). geoKm converts
+// to km with the real planet's rotation, gravity and jet speeds. The normal
+// comes from the true slope, grad h / R, times an exaggeration factor.
+// Lifted from fluid_advect (shaders/relief.comp, decks.glsl's cavityLight;
+// 6f601ac). Changed: normals in the tangent space of docs/conventions.md (x
+// east, y north, z up; flat within a texel of a pole), not object space; the
+// cavity term, which does not depend on the light, is the ambient occlusion;
+// cast shadows, which depend on a sun, are left to the renderer.
+#extension GL_GOOGLE_include_directive : require
+#define FLOW_SOLVER_BINDING 0
+#define FLOW_JET_BINDING 2
+#define FLOW_PAL_BINDING 3
+#define FLOW_PARAMS_BINDING 4
+#include "cube.glsl"
+#include "face.glsl"
+#include "hash.glsl"
+#include "particles.glsl"
+#include "flow.glsl"
+#include "grid.glsl"
+
+layout(local_size_x = 16, local_size_y = 16) in;
+layout(set = 0, binding = 1) uniform samplerCube uHeight;   // particle height, trilinear with mips
+layout(set = 1, binding = 0, rgba32f) uniform writeonly image2D uNormalOut;  // tangent xyz, w occlusion
+layout(set = 1, binding = 1, r32f) uniform writeonly image2D uReliefOut;  // km
+layout(set = 2, binding = 1) uniform Relief {
+    float uLod;       // mip of the particle height to differentiate
+    float uEps;       // finite-difference step, radians
+    float uReliefKm;  // km per unit of particle height
+    float uGeoKm;     // km per unit of sin(lat) * psi
+    float uSlope;     // exaggeration / planet radius in km
+    float uCavity;    // strength of the darkening where the surroundings stand higher
+};
+
+float height(vec3 d, float lod) { return textureLod(uHeight, cube_sampler_dir(d), lod).r; }
+
+void main()
+{
+    ivec3 c = ivec3(gl_GlobalInvocationID.xy, face);
+    if (any(greaterThanEqual(c.xy, ivec2(size))))
+        return;
+    vec3 d = grid_dir(c, size);
+    vec3 t1 = localEast(d), t2 = cross(d, t1);
+
+    float hp = height(d, uLod);
+    float h1 = height(normalize(d + uEps * t1), uLod) - height(normalize(d - uEps * t1), uLod);
+    float h2 = height(normalize(d + uEps * t2), uLod) - height(normalize(d - uEps * t2), uLod);
+    vec3 grad = uReliefKm * (h1 * t1 + h2 * t2) / (2.0 * uEps);   // km per radian
+
+    vec4 pg = psiGrad(d, uMask, -1);
+    float cl = max(sqrt(max(1.0 - d.y * d.y, 0.0)), 1e-3);
+    JetSample J = jetSample(flow_latitude(clamp(d.y, -1.0, 1.0)));
+    pg.xyz += uMask.x * vec3(0.0, 1.0, 0.0) * (J.b.z / cl);   // remove the smoothed jets' gradient
+    vec3 gpsi = pg.xyz - dot(pg.xyz, d) * d;
+    vec3 gradY = vec3(0.0, 1.0, 0.0) - d.y * d;
+    float hg = uGeoKm * d.y * pg.w;
+    grad += uGeoKm * (d.y * gpsi + pg.w * gradY);
+
+    vec3 n = normalize(d - uSlope * grad);
+    vec3 tangent = normalize(vec3(dot(n, t1), dot(n, t2), dot(n, d)));
+    if (cl < 2.0 * QUARTER_PI / float(size))   // within a texel of a pole: east is undefined
+        tangent = vec3(0.0, 0.0, 1.0);
+    float dh = (height(d, uLod + 3.0) - hp) * uReliefKm;
+    float occlusion = 1.0 - uCavity * smoothstep(0.0, 8.0, dh);
+    imageStore(uNormalOut, c.xy, vec4(tangent, occlusion));
+    imageStore(uReliefOut, c.xy, vec4(uReliefKm * hp + hg));
+}
