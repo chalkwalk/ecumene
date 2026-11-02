@@ -16,8 +16,10 @@ namespace {
 
 const char *USAGE =
     "usage:\n"
-    "  ecumene bake WORLD.toml [-o DIR] [--size N] [--no-exr] [--no-equirect] [--warped] [--driver NAME]\n"
+    "  ecumene bake WORLD.toml [-o DIR] [--size N] [--particles N|auto] [--no-exr] [--no-equirect] [--warped]\n"
+    "               [--driver NAME]\n"
     "      Bake a world's maps into DIR (default: out/NAME). N texels a face (default 256).\n"
+    "      --particles: a gas giant's particle count; auto keeps one density at every size.\n"
     "      --warped writes faces in Ecumene's own equi-angular layout, not as cube maps.\n"
     "  ecumene check WORLD.toml\n"
     "      Read a world file and report what is wrong or doubtful in it.\n"
@@ -41,6 +43,7 @@ int cmd_bake(int argc, char **argv)
 {
     std::string world_path, dir, driver;
     int size = 256;
+    ecumene::BakeOptions bake;
     ecumene::OutputOptions opt;
     for (int i = 0; i < argc; ++i) {
         std::string a = argv[i];
@@ -53,7 +56,10 @@ int cmd_bake(int argc, char **argv)
             dir = next();
         else if (a == "--size")
             size = std::stoi(next());
-        else if (a == "--no-exr")
+        else if (a == "--particles") {
+            std::string v = next();
+            bake.particles = v == "auto" ? 0 : std::stoi(v);
+        } else if (a == "--no-exr")
             opt.exr = false;
         else if (a == "--no-equirect")
             opt.equirect = false;
@@ -77,7 +83,7 @@ int cmd_bake(int argc, char **argv)
 
     auto device = ecumene::Device::create_headless(driver);
     std::fprintf(stderr, "gpu: %s (%s)\n", device->name().c_str(), device->driver().c_str());
-    ecumene::BakedWorld baked = ecumene::bake_world(*device, world, size);
+    ecumene::BakedWorld baked = ecumene::bake_world(*device, world, size, bake);
     auto files = ecumene::write_world(world, baked, opt);
     std::fprintf(stderr, "%s: %zu files in %s\n", world.name.c_str(), files.size(), opt.dir.c_str());
     return 0;

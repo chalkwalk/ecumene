@@ -21,7 +21,11 @@ struct BakedWorld {
     double height_min_m = 0, height_max_m = 0;
 };
 
-BakedWorld bake_world(Device &device, const World &world, int size);
+struct BakeOptions {
+    int particles = 0;   // a gas giant's particles; 0: auto, the same density at every size
+};
+
+BakedWorld bake_world(Device &device, const World &world, int size, const BakeOptions &options = {});
 
 bool is_giant(const World &world);
 // The gas giant a world describes: its `giant.*` keys, the body's size, day

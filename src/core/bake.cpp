@@ -66,7 +66,7 @@ BakedWorld bake_empty(Device &device, int size)
     return out;
 }
 
-BakedWorld bake_giant(Device &device, const World &world, int size)
+BakedWorld bake_giant(Device &device, const World &world, int size, const BakeOptions &options)
 {
     if (size % 2)
         throw std::invalid_argument("a gas giant's face size must be even");
@@ -76,7 +76,8 @@ BakedWorld bake_giant(Device &device, const World &world, int size)
     p.supersample = 2;
     p.faceRes = size / 2;
     double share = double(p.faceRes) / 512.0;
-    p.particles = std::max(1000, int(std::lround(GIANT_PARTICLES_AT_512 * share * share)));
+    p.particles = options.particles > 0 ? options.particles
+                                        : std::max(1000, int(std::lround(GIANT_PARTICLES_AT_512 * share * share)));
     std::fprintf(stderr, "%s: %s gas giant, %d jets a hemisphere, %d particles\n", world.name.c_str(),
                  g.family.c_str(), g.jets, p.particles);
 
@@ -151,11 +152,11 @@ flow::GiantDescription giant_description(const World &world)
     return d;
 }
 
-BakedWorld bake_world(Device &device, const World &world, int size)
+BakedWorld bake_world(Device &device, const World &world, int size, const BakeOptions &options)
 {
     if (size < 8 || size > 8192)
         throw std::invalid_argument("face size must be 8 to 8192 texels");
-    return is_giant(world) ? bake_giant(device, world, size) : bake_empty(device, size);
+    return is_giant(world) ? bake_giant(device, world, size, options) : bake_empty(device, size);
 }
 
 }   // namespace ecumene
