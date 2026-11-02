@@ -1,0 +1,47 @@
+#version 450
+// Semi-Lagrangian step of the PV disturbance q'. Total PV Q(lat) + q' is carried
+// along trajectories, so q' changes by the background PV the parcel crossed;
+// forcing and a linear drag act on top. No CFL limit; the bilinear lookup is the
+// only dissipation at the grid scale.
+// Lifted from fluid_advect (shaders/solver_advect.comp, 6f601ac); Ecumene's
+// grid and buffers, flow_latitude.
+#extension GL_GOOGLE_include_directive : require
+#define FLOW_SOLVER_BINDING 0
+#define FLOW_JET_BINDING 1
+#define FLOW_PAL_BINDING 2
+#define FLOW_PARAMS_BINDING 3
+#include "cube.glsl"
+#include "face.glsl"
+#include "hash.glsl"
+#include "flow.glsl"
+#include "grid.glsl"
+
+layout(local_size_x = 16, local_size_y = 16) in;
+layout(std430, set = 0, binding = 4) readonly buffer Total { vec4 total[]; };
+layout(std430, set = 0, binding = 5) readonly buffer Q { float qin[]; };
+layout(std430, set = 1, binding = 0) writeonly buffer Out { float outv[]; };
+layout(set = 2, binding = 1) uniform Advect {
+    int uN;
+    float uDt;
+    float uDrag;   // 1/time
+};
+
+GRID_SAMPLER(sample_total, total, vec4)
+GRID_SAMPLER(sample_q, qin, float)
+
+float background(vec3 p) { return jetSample(flow_latitude(clamp(p.y, -1.0, 1.0))).b.w; }
+
+void main()
+{
+    ivec3 c = ivec3(gl_GlobalInvocationID.xy, face);
+    if (c.x >= uN || c.y >= uN)
+        return;
+    uint i = grid_index(c, uN);
+    vec3 p = grid_dir(c, uN);
+    vec4 here = total[i];
+    vec3 mid = normalize(p - 0.5 * uDt * here.xyz);
+    vec3 dep = normalize(p - uDt * sample_total(mid, uN).xyz);
+    float q = sample_q(dep, uN) + background(dep) - background(p);
+    q = (q + uDt * here.w) * exp(-uDt * uDrag);
+    outv[i] = q;
+}

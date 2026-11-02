@@ -1,0 +1,34 @@
+#version 450
+// Velocity of the solved stream function: u = p x grad(psi). The gradient comes
+// from central differences along the grid's two (non-orthogonal) directions,
+// which wrap across faces. Output: xyz u, w psi.
+// Lifted from fluid_advect (shaders/solver_vel.comp, 6f601ac); Ecumene's grid.
+#extension GL_GOOGLE_include_directive : require
+#include "cube.glsl"
+#include "face.glsl"
+#include "grid.glsl"
+
+layout(local_size_x = 16, local_size_y = 16) in;
+layout(std430, set = 0, binding = 0) readonly buffer Psi { float psi[]; };
+layout(std430, set = 1, binding = 0) writeonly buffer Out { vec4 outv[]; };
+layout(set = 2, binding = 1) uniform Vel { int uN; };
+
+void main()
+{
+    ivec3 c = ivec3(gl_GlobalInvocationID.xy, face);
+    if (c.x >= uN || c.y >= uN)
+        return;
+    vec3 p = grid_dir(c, uN);
+    ivec3 e = grid_offset(c, ivec2(1, 0), uN), w = grid_offset(c, ivec2(-1, 0), uN);
+    ivec3 n = grid_offset(c, ivec2(0, 1), uN), s = grid_offset(c, ivec2(0, -1), uN);
+    vec3 t1 = grid_dir(e, uN) - grid_dir(w, uN), t2 = grid_dir(n, uN) - grid_dir(s, uN);
+    t1 -= dot(t1, p) * p;
+    t2 -= dot(t2, p) * p;
+    float d1 = psi[grid_index(e, uN)] - psi[grid_index(w, uN)];
+    float d2 = psi[grid_index(n, uN)] - psi[grid_index(s, uN)];
+    // g = a t1 + b t2 with g.t1 = d1, g.t2 = d2.
+    float g11 = dot(t1, t1), g12 = dot(t1, t2), g22 = dot(t2, t2);
+    float det = g11 * g22 - g12 * g12;
+    vec3 g = ((g22 * d1 - g12 * d2) * t1 + (g11 * d2 - g12 * d1) * t2) / det;
+    outv[grid_index(c, uN)] = vec4(cross(p, g), psi[grid_index(c, uN)]);
+}

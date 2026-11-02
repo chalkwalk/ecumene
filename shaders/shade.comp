@@ -4,13 +4,13 @@
 // weights exp(-(D - Dmin) / soft^2), D the squared cell distance in units of
 // the mean particle spacing: soft = 0 gives hard cells, ~0.5 smooths the edges.
 // Lifted from fluid_advect (shaders/shade.comp, 6f601ac); Ecumene's grid
-// (voronoi.glsl), one dispatch per face, and SDL's bindings.
+// (grid.glsl), one dispatch per face, and SDL's bindings.
 #extension GL_GOOGLE_include_directive : require
 #include "cube.glsl"
 #include "face.glsl"
 #include "hash.glsl"
 #include "particles.glsl"
-#include "voronoi.glsl"
+#include "grid.glsl"
 
 layout(local_size_x = 16, local_size_y = 16) in;
 layout(std430, set = 0, binding = 0) readonly buffer Particles { Particle P[]; };

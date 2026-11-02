@@ -118,7 +118,9 @@ Sim::Sim(Device &device, const SimParams &params) : device_(device), params_(par
     flow_block_ = std::make_unique<Buffer>(device_, sizeof(FlowUBO));
     particles_ = std::make_unique<Buffer>(device_, size_t(params_.particles) * 12 * sizeof(float));
     vortex_vel_ = std::make_unique<Buffer>(device_, size_t(kMaxVortices) * 4 * sizeof(float));
-    solver_ = std::make_unique<Cube>(device_, 1, Format::RGBA32F);
+    if (params_.solver)
+        solver_ = std::make_unique<Solver>(device_, params_.solverParams);
+    blank_solver_ = std::make_unique<Cube>(device_, 1, Format::RGBA32F);
     blank_ = std::make_unique<Cube>(device_, 1, Format::RGBA32F);
     jet_->upload(flow_.jetTable());
     palette_->upload(flow_.paletteTable());
@@ -172,7 +174,7 @@ void Sim::request_vortex_velocities()
     if (n == 0)
         return;
     Bindings b;
-    b.sampled = {{solver_.get(), Filter::Linear}};
+    b.sampled = {{&solver_cube(), Filter::Linear}};
     b.read_buffers = {jet_.get(), palette_.get(), flow_block_.get()};
     b.buffers = {vortex_vel_.get()};
     vortex_kernel_->run_items(b, size_t(n));
@@ -219,7 +221,7 @@ void Sim::step(int substeps)
     u.cloud_diffuse = p.cloudDiffuseTime > 0 ? 1 / p.cloudDiffuseTime : 0.0f;
 
     Bindings b;
-    b.sampled = {{solver_.get(), Filter::Linear},
+    b.sampled = {{&solver_cube(), Filter::Linear},
                  {have ? &surface_->colour() : blank_.get(), Filter::Linear},
                  {have ? &surface_->height() : blank_.get(), Filter::Linear}};
     b.read_buffers = {jet_.get(), palette_.get(), flow_block_.get()};
@@ -227,6 +229,8 @@ void Sim::step(int substeps)
     for (int s = 0; s < substeps; ++s) {
         flow_.advance(p.dt);
         upload_flow();
+        if (solver_)
+            solver_->step(p.dt, *jet_, *palette_, *flow_block_);
         u.frame = ++frame_;
         b.uniforms = {{&u, sizeof u}};
         advect_->run_items(b, size_t(p.particles));

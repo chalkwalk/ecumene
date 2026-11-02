@@ -1,0 +1,19 @@
+#version 450
+// Copies the solver's velocity (xyz u', w psi') from its buffer into a cube, so
+// the flow can read it through a hardware sampler (flow.glsl, uSolverTex).
+#extension GL_GOOGLE_include_directive : require
+#include "cube.glsl"
+#include "face.glsl"
+#include "grid.glsl"
+
+layout(local_size_x = 16, local_size_y = 16) in;
+layout(std430, set = 0, binding = 0) readonly buffer Vel { vec4 vel[]; };
+layout(set = 1, binding = 0, rgba32f) uniform writeonly image2D outv;
+
+void main()
+{
+    ivec3 c = ivec3(gl_GlobalInvocationID.xy, face);
+    if (c.x >= size || c.y >= size)
+        return;
+    imageStore(outv, c.xy, vel[grid_index(c, size)]);
+}

@@ -18,3 +18,17 @@ template <class S> void surface_config(S &s, int which)
 // The run: ADVECT_CALLS calls of ADVECT_SUBSTEPS, build the surface (written
 // out), then ADVECT_CALLS more, building the surface before each (so the
 // particles read it back), and the particles written out.
+
+// With the barotropic solver (every generated planet uses it): advect config 1's
+// weather, at a smaller solver grid, run for SOLVER_CALLS calls.
+constexpr int SOLVER_RES = 128, SOLVER_CALLS = 10;
+
+template <class S> void solver_config(S &s)
+{
+    advect_config(s, 1);
+    s.particles = SURFACE_PARTICLES;
+    s.lifeMin = 20.0f;   // long lives: compare where the same particles went
+    s.lifeMax = 60.0f;
+    s.solver = true;
+    s.solverParams.res = SOLVER_RES;
+}

@@ -1,14 +1,14 @@
 #version 450
 // Writes each particle's index+1 into the texel under it (the JFA seeds).
 // Lifted from fluid_advect (shaders/seed.comp, 6f601ac); Ecumene's grid
-// (voronoi.glsl) and SDL's bindings. Changed: where two particles share a
+// (grid.glsl) and SDL's bindings. Changed: where two particles share a
 // texel, the higher index wins (atomicMax), always; fluid_advect let whichever
 // write landed last win, so a surface depended on the GPU's timing.
 #extension GL_GOOGLE_include_directive : require
 #include "cube.glsl"
 #include "face.glsl"
 #include "particles.glsl"
-#include "voronoi.glsl"
+#include "grid.glsl"
 
 layout(local_size_x = 256) in;
 layout(std430, set = 0, binding = 0) readonly buffer Particles { Particle P[]; };

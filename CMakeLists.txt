@@ -75,6 +75,7 @@ add_library(ecumene_core STATIC
   src/flow/flow_model.cpp
   src/flow/sim.cpp
   src/flow/surface.cpp
+  src/flow/solver.cpp
   "${ECUMENE_SHADER_CPP}")
 target_include_directories(ecumene_core PUBLIC src)
 # Lifted from fluid_advect as it was, so tests can hold it to fluid_advect bit for bit.
@@ -121,4 +122,10 @@ if(BUILD_TESTING)
   target_link_libraries(test_surface PRIVATE ecumene_core ecumene_warnings)
   add_test(NAME surface COMMAND test_surface "${CMAKE_SOURCE_DIR}/tests/data/surface_reference.bin")
   set_tests_properties(surface PROPERTIES SKIP_RETURN_CODE 77)
+
+  add_executable(test_solver tests/test_solver.cpp)
+  target_include_directories(test_solver PRIVATE tests)
+  target_link_libraries(test_solver PRIVATE ecumene_core ecumene_warnings)
+  add_test(NAME solver COMMAND test_solver "${CMAKE_SOURCE_DIR}/tests/data/solver_reference.bin")
+  set_tests_properties(solver PROPERTIES SKIP_RETURN_CODE 77)
 endif()

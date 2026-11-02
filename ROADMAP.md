@@ -75,9 +75,11 @@ here:
 - [x] The Voronoi surface: seed, jump flood (integer grids as buffers), shade
       (`src/flow/surface.*`, `tests/test_surface.cpp`: flood 99.9% exact against
       brute force; region means within 0.4/255 of fluid_advect's)
-- [ ] The barotropic solver: multigrid on equi-angular faces (the
+- [x] The barotropic solver: multigrid on equi-angular faces (the
       Laplace-Beltrami operator re-derived for the warp), checked against
-      analytic answers as `--solver-test` does
+      analytic answers as `--solver-test` does (`tests/test_solver.cpp`: as
+      accurate as fluid_advect's or more; a whole run within 1% of the
+      solver's effect)
 - [ ] Relief and normals; veil; blur
 - [ ] Derivation (`new_planet.py`) and `ecumene derive`
 - [ ] `fluid_advect`'s world descriptions (`planets/desc/`) as world files

@@ -18,6 +18,7 @@
 
 #include "core/gpu.hpp"
 #include "flow/flow_model.hpp"
+#include "flow/solver.hpp"
 #include "flow/surface.hpp"
 
 namespace ecumene::flow {
@@ -59,6 +60,7 @@ struct SimParams {
     float gravity = 24.79f;       // m/s^2
     float jetPeakMs = 150.0f;     // real speed of the fastest model jet
     bool solver = false;          // barotropic solver instead of meanders, turbulence and eddies
+    SolverParams solverParams;
 };
 
 // Rotation rate in model units: a time unit is the time the fastest jet,
@@ -112,7 +114,8 @@ class Sim {
     const Buffer &jet_table() const { return *jet_; }
     const Buffer &palette_table() const { return *palette_; }
     const Buffer &flow_block() const { return *flow_block_; }
-    const Cube &solver_cube() const { return *solver_; }
+    const Cube &solver_cube() const { return solver_ ? solver_->velocity() : *blank_solver_; }
+    const Solver *solver() const { return solver_.get(); }
     uint32_t frame() const { return frame_; }
 
   private:
@@ -126,7 +129,8 @@ class Sim {
     std::unique_ptr<Surface> surface_;
     bool have_surface_ = false;
     std::unique_ptr<Buffer> jet_, palette_, flow_block_, particles_, vortex_vel_;
-    std::unique_ptr<Cube> solver_, blank_;   // blank: bound where no surface exists yet
+    std::unique_ptr<Solver> solver_;
+    std::unique_ptr<Cube> blank_solver_, blank_;   // bound where there is no solver or no surface yet
     std::unique_ptr<Kernel> advect_, vortex_kernel_;
     std::vector<float> vortex_vel_read_;
     std::vector<uint32_t> vortex_gens_;

@@ -1,0 +1,46 @@
+#version 450
+// The total flow the vorticity is carried by, on the solver's grid: solved
+// velocity, extrapolated half a step ahead, + the analytic jets and vortices.
+// Without the extrapolation the scheme is first order in time and long Rossby
+// waves grow at w^2 dt / 2, faster than the drag damps them. w: the PV forcing,
+// from the belt eddies' spots, which here stand for convection rather than
+// being flow themselves: they pull q towards the spots' vorticity at rate uForce.
+// Lifted from fluid_advect (shaders/solver_bake.comp, 6f601ac); Ecumene's grid
+// and buffers, flow_latitude.
+#extension GL_GOOGLE_include_directive : require
+#define FLOW_SOLVER_BINDING 0
+#define FLOW_JET_BINDING 1
+#define FLOW_PAL_BINDING 2
+#define FLOW_PARAMS_BINDING 3
+#include "cube.glsl"
+#include "face.glsl"
+#include "hash.glsl"
+#include "flow.glsl"
+#include "grid.glsl"
+
+layout(local_size_x = 16, local_size_y = 16) in;
+layout(std430, set = 0, binding = 4) readonly buffer Cur { vec4 cur[]; };
+layout(std430, set = 0, binding = 5) readonly buffer Prev { vec4 prev[]; };
+layout(std430, set = 1, binding = 0) writeonly buffer Out { vec4 outv[]; };
+layout(set = 2, binding = 1) uniform Bake {
+    int uN;
+    float uForce;
+};
+
+const float kMeanSpot2 = 0.024 * 0.024;   // mean squared radius of the spots, for psi -> vorticity
+
+void main()
+{
+    ivec3 c = ivec3(gl_GlobalInvocationID.xy, face);
+    if (c.x >= uN || c.y >= uN)
+        return;
+    uint i = grid_index(c, uN);
+    vec3 p = grid_dir(c, uN);
+    vec3 solved = 1.5 * cur[i].xyz - 0.5 * prev[i].xyz;
+    vec3 u = solved + cross(p, gradPsi(p, vec4(uMask.x, uMask.y, uMask.z, 0.0), -1));
+    float F = 0.0;
+    if (uForce > 0.0 && uMisc.y > 0.0)
+        F = -uForce * 4.0 * outbreak(p) * beltEddies(p, flow_latitude(clamp(p.y, -1.0, 1.0))).w /
+            (kMeanSpot2 * uStyle.w * uStyle.w);
+    outv[i] = vec4(u, F);
+}

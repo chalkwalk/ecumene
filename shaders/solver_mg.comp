@@ -1,0 +1,87 @@
+#version 450
+// Multigrid for (L - k^2) psi = rhs on Ecumene's equi-angular grid. L is the
+// exact Laplace-Beltrami operator in a face's angle coordinates (alpha, beta),
+// alpha = a pi / 4, the face point (tan alpha, tan beta, 1):
+//   L psi = r^2 [cos^2(alpha) psi_aa + cos^2(beta) psi_bb
+//                + 1/2 sin(2 alpha) sin(2 beta) psi_ab],   r^2 = 1 + tan^2 alpha + tan^2 beta
+// by central differences on a 9-point stencil. It is fluid_advect's gnomonic
+// operator (shaders/solver_mg.comp, 6f601ac) with s = tan alpha, t = tan beta:
+// its first-derivative terms cancel against the change of variable, leaving a
+// symmetric stencil. Next to a face edge the stencil's points lie on the face's
+// angle lines continued past the edge, interpolated there in the next face.
+//   mode 0: damped Jacobi sweep of level N (Psi -> Out)
+//   mode 1: on the coarse level N, the fine level's residual, averaged
+//           (Psi and Rhs are the fine level's) -> Out
+//   mode 2: on the fine level N, Psi + bilinear coarse correction -> Out
+#extension GL_GOOGLE_include_directive : require
+#include "cube.glsl"
+#include "face.glsl"
+#include "grid.glsl"
+
+layout(local_size_x = 16, local_size_y = 16) in;
+layout(std430, set = 0, binding = 0) readonly buffer Psi { float psi[]; };
+layout(std430, set = 0, binding = 1) readonly buffer Rhs { float rhs[]; };
+layout(std430, set = 0, binding = 2) readonly buffer Coarse { float coarse[]; };
+layout(std430, set = 1, binding = 0) writeonly buffer Out { float outv[]; };
+layout(set = 2, binding = 1) uniform Mg {
+    int uN;
+    int uMode;
+    float uKappa2;
+    float uOmega;
+};
+
+GRID_SAMPLER(sample_psi, psi, float)
+GRID_SAMPLER(sample_coarse, coarse, float)
+
+float at(ivec3 c, int dx, int dy, int N)
+{
+    ivec2 q = c.xy + ivec2(dx, dy);
+    if (all(greaterThanEqual(q, ivec2(0))) && all(lessThan(q, ivec2(N))))
+        return psi[grid_index(ivec3(q, c.z), N)];
+    vec2 ang = ((vec2(q) + 0.5) / float(N) * 2.0 - 1.0) * QUARTER_PI;
+    vec2 st = tan(ang);
+    return sample_psi(normalize(cube_face_to_cube(c.z, st.x, st.y)), N);
+}
+
+// (L - k^2) psi = off - diag psi_c.
+void stencil(ivec3 c, int N, out float off, out float diag)
+{
+    float h = 2.0 * QUARTER_PI / float(N);   // angle per texel: (pi / 2) / N
+    vec2 ang = ((vec2(c.xy) + 0.5) / float(N) * 2.0 - 1.0) * QUARTER_PI;
+    vec2 cs = cos(ang), sn = sin(ang), tn = sn / cs;
+    float r2 = 1.0 + tn.x * tn.x + tn.y * tn.y;
+    float caa = r2 * cs.x * cs.x / (h * h), cbb = r2 * cs.y * cs.y / (h * h);
+    float cab = r2 * 0.5 * (2.0 * sn.x * cs.x) * (2.0 * sn.y * cs.y) / (4.0 * h * h);
+    off = caa * (at(c, 1, 0, N) + at(c, -1, 0, N)) + cbb * (at(c, 0, 1, N) + at(c, 0, -1, N))
+        + cab * (at(c, 1, 1, N) - at(c, -1, 1, N) - at(c, 1, -1, N) + at(c, -1, -1, N));
+    diag = 2.0 * (caa + cbb) + uKappa2;
+}
+
+float residual(ivec3 c, int N)
+{
+    float off, diag;
+    stencil(c, N, off, diag);
+    return rhs[grid_index(c, N)] - (off - diag * psi[grid_index(c, N)]);
+}
+
+void main()
+{
+    ivec3 c = ivec3(gl_GlobalInvocationID.xy, face);
+    if (c.x >= uN || c.y >= uN)
+        return;
+    float v;
+    if (uMode == 0) {
+        float off, diag;
+        stencil(c, uN, off, diag);
+        uint i = grid_index(c, uN);
+        v = mix(psi[i], (off - rhs[i]) / diag, uOmega);
+    } else if (uMode == 1) {
+        int F = 2 * uN;
+        ivec2 b = 2 * c.xy;
+        v = 0.25 * (residual(ivec3(b, c.z), F) + residual(ivec3(b + ivec2(1, 0), c.z), F)
+                  + residual(ivec3(b + ivec2(0, 1), c.z), F) + residual(ivec3(b + ivec2(1, 1), c.z), F));
+    } else {
+        v = psi[grid_index(c, uN)] + sample_coarse(grid_dir(c, uN), uN / 2);
+    }
+    outv[grid_index(c, uN)] = v;
+}
