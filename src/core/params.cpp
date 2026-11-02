@@ -1,13 +1,49 @@
 #include "core/params.hpp"
 
+#include <deque>
 #include <sstream>
 
+#include "flow/giant.hpp"
+
 namespace ecumene {
+
+namespace {
+
+// A gas giant's description (src/flow/giant.hpp): new_planet.py's parameters,
+// as `giant.NAME`, but for the body's size, day and gravity, which are
+// `body.*`. A world with any `giant.*` key is a gas giant.
+void add_giant_params(std::vector<Param> &params)
+{
+    static std::deque<std::string> keys;
+    params.push_back({"giant.family", ParamKind::Text, "", 0, 0,
+                      "The cloud family: methane, ammonia, water, clear, alkali, silicate, sulfuric or hydrocarbon. "
+                      "Default: from the temperature.",
+                      true});
+    for (const flow::GiantParam &g : flow::giant_params()) {
+        std::string k = g.key;
+        if (g.ring || k == "radius_km" || k == "rotation_h" || k == "gravity")
+            continue;
+        keys.push_back("giant." + k);
+        double lo = g.wild_low, hi = g.wild_high;
+        if (k == "jets")
+            lo = 0, hi = 10;
+        else if (k == "wave_number")
+            lo = 0, hi = 2;
+        else if (k == "equator_width")
+            hi = 60;   // veiled worlds (Venus, Titan) draw up to 60
+        const char *unit = k == "temperature" ? "K" : k == "jet_speed" ? "m/s" : k == "equator_width" ? "deg"
+                           : k == "hue" ? "deg" : k == "haze_scale" || k == "storm_max" ? "rad" : "";
+        params.push_back({keys.back().c_str(), g.integer ? ParamKind::Integer : ParamKind::Number, unit, lo, hi,
+                          g.effect, true});
+    }
+}
+
+}   // namespace
 
 const std::vector<Param> &world_params()
 {
     using K = ParamKind;
-    static const std::vector<Param> params = {
+    static std::vector<Param> params = {
         {"look", K::Integer, "", 1, 1,
          "The look version the world was made with. A newer Ecumene renders that look, or says it cannot.", true},
         {"seed", K::Integer, "", 0, 4294967295.0,
@@ -17,11 +53,11 @@ const std::vector<Param> &world_params()
 
         {"body.radius_km", K::Number, "km", 200, 120000,
          "Size. Sets the scale of every feature: jet count and storm size on giants, crater sizes on rocky worlds.",
-         false},
+         true},
         {"body.gravity", K::Number, "m/s^2", 0.05, 250,
-         "Surface gravity. Lower gravity gives taller mountains, wider craters and deeper atmospheres.", false},
+         "Surface gravity. Lower gravity gives taller mountains, wider craters and deeper atmospheres.", true},
         {"body.rotation_hours", K::Number, "h", 2, 6000,
-         "Length of a day. Faster rotation gives more, narrower bands and smaller storms.", false},
+         "Length of a day. Faster rotation gives more, narrower bands and smaller storms.", true},
         {"body.obliquity_deg", K::Number, "deg", 0, 180,
          "Axial tilt. Sets the seasons, and with them how far ice caps reach.", false},
         {"body.tidally_locked", K::Boolean, "", 0, 0,
@@ -43,6 +79,8 @@ const std::vector<Param> &world_params()
         {"history.volcanism", K::Number, "", 0, 1, "How much of the surface lava has flooded and built.", false},
         {"history.tectonics", K::Number, "", 0, 1, "How far the crust has been cracked, folded and moved.", false},
     };
+    static const bool giants = (add_giant_params(params), true);
+    (void)giants;
     return params;
 }
 

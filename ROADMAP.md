@@ -83,8 +83,17 @@ here:
 - [x] Relief and normals; veil; blur (`Sim::finish`, `tests/test_finish.cpp`:
       within fluid_advect's own half-texel variation; normals in tangent space,
       the cavity term as occlusion, cast shadows left to the renderer)
-- [ ] Derivation (`new_planet.py`) and `ecumene derive`
-- [ ] `fluid_advect`'s world descriptions (`planets/desc/`) as world files
+- [x] Derivation (`new_planet.py`, `src/flow/giant.*`, a Python-compatible
+      Mersenne Twister): all 75 of fluid_advect's descriptions give
+      `new_planet.py`'s options character for character (`tests/test_giant.cpp`);
+      `ecumene bake` runs the flow for any world with `giant.*` keys
+- [ ] `ecumene derive`: print a world's gasgiant options (debugging aid)
+- [x] `fluid_advect`'s world descriptions (`planets/desc/`, and r303) as world
+      files (`worlds/giants/`, `tools/planet_to_world.py`); rings and moons not
+      lifted yet
+- [x] One planet side by side: Jupiter (`docs/images/jupiter_fluid_advect_vs_ecumene.jpg`;
+      latitude profile correlation 0.995, 1.3/255 apart, against 3.5/255 for
+      fluid_advect's profile shifted two rows)
 - [ ] Each of `fluid_advect`'s gallery planets reproduced, side by side
 - [ ] The two open gas-giant notes: storms that settle instead of reading as
       paint spills, and soft worlds (r302, w403)

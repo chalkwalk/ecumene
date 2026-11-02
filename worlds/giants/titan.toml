@@ -1,0 +1,29 @@
+# titan, from fluid_advect planets/desc/titan.planet (6f601ac).
+# A test of the veiled-world path: a thick orange haze with little showing through.
+look = 1
+seed = 1
+name = "titan"
+
+[body]
+radius_km = 2575.0
+rotation_hours = 382.0
+gravity = 1.35
+
+[giant]
+temperature = 94.0
+family = "hydrocarbon"
+jets = 1
+jet_speed = 40.0
+equator = 1.0
+equator_width = 50.0
+jet_retro = 0.0
+band_contrast = 0.3
+polar_dark = 0.6
+haze = 0.75
+haze_scale = 0.04
+detail = 0.3
+turbulence = 0.5
+activity = 0.1
+vortices = 0
+storms = 0
+cirrus = 0.0

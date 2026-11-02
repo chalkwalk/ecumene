@@ -1,0 +1,22 @@
+# jupiter, from fluid_advect planets/desc/jupiter.planet (6f601ac).
+# A test of the generator, from published numbers. Only these go in.
+look = 1
+seed = 1
+name = "jupiter"
+
+[body]
+radius_km = 71492.0
+rotation_hours = 9.925
+gravity = 24.79
+
+[giant]
+temperature = 165.0
+jet_speed = 110.0
+equator = 0.9
+equator_width = 10.0
+band_contrast = 1.0
+detail = 0.7
+clumping = 0.02
+storms = 1
+storm_chroma = 1.0
+storm_tone = 0.0

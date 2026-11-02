@@ -1,0 +1,21 @@
+# saturn, from fluid_advect planets/desc/saturn.planet (6f601ac).
+# Not yet lifted: rings = 1, ring_spokes = 0.8
+look = 1
+seed = 1
+name = "saturn"
+
+[body]
+radius_km = 60268.0
+rotation_hours = 10.66
+gravity = 10.44
+
+[giant]
+temperature = 135.0
+jet_speed = 100.0
+equator = 4.5
+equator_width = 25.0
+band_contrast = 0.3
+haze = 0.45
+detail = 0.45
+turbulence = 0.4
+storms = 0

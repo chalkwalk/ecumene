@@ -1,0 +1,61 @@
+# r303, from fluid_advect planets/gen/r303.planet (6f601ac).
+# Not yet lifted: rings = 1, ring_tau = 1.443, ring_inner = 1.781, ring_width = 0.9957, ring_ice = -1, ring_age = 1.564, ring_moons = 4, ring_moon_mass = 1.909e-09, ring_fill = 0.9553, ring_count = 15, ring_texture = 0.2269, ring_dust = 0.4735, ring_arcs = 0, ring_spokes = 0.1067, ring_stain = 0.2785
+look = 1
+seed = 303
+name = "r303"
+
+[body]
+radius_km = 23000.0
+rotation_hours = 17.61
+gravity = 10.35
+
+[giant]
+temperature = 87.26
+jets = 0
+jet_speed = 275.4
+equator = -0.7066
+equator_width = 19.36
+jet_retro = 0.439
+jet_decay = 0.4458
+jet_jitter = 0.3369
+asymmetry = 0.3311
+hue = -5.843
+saturation = 0.9802
+band_contrast = 0.7174
+band_variety = 0.4563
+polar_dark = 0.185
+haze = 0.2738
+haze_scale = 0.01706
+patchiness = 0.1246
+detail = 0.7201
+clumping = 0.02024
+turbulence = 0.6121
+eddy_size = 2.291
+eddy_tail = 0.2834
+intermittency = 0.5027
+activity = 0.2942
+plume_bright = 0.7945
+vortices = 58
+oval_white = 0.1985
+storms = 0
+storm_scale = 1.514
+storm_max = 0.1421
+storm_spread = 0.4572
+storm_aspect = 1.552
+storm_life = 112.4
+storm_tint = 0.2971
+storm_tone = 0.4653
+storm_chroma = 0.5982
+ink_fade = 51.06
+storm_spiral = 0.4448
+oval_size = 1.378
+oval_tail = 0.8683
+outbreaks = 0
+dark_spots = 1
+wave_trains = 0
+wave_number = 0
+y_wave = 0.0
+polar_north = 3
+polar_south = 1
+cirrus = 0.2163
+family = "methane"

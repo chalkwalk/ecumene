@@ -4,13 +4,19 @@
 // planets/gen/*.planet, 6f601ac) with the cloud family and the options
 // new_planet.py derived from it. They must match character for character,
 // which also checks the Python-compatible random generator. Then the options
-// must parse into the simulation's parameters.
+// must parse into the simulation's parameters. With a second argument, the
+// world files there (worlds/giants) must give the same options as the
+// descriptions they were made from.
 
 #include <cstdlib>
+#include <filesystem>
 #include <fstream>
+#include <map>
 #include <string>
 
 #include "check.hpp"
+#include "core/bake.hpp"
+#include "core/world.hpp"
 #include "flow/giant.hpp"
 
 using namespace ecumene;
@@ -28,6 +34,7 @@ int main(int argc, char **argv)
     GiantDescription desc;
     std::string family;
     int planets = 0, matched = 0;
+    std::map<std::string, std::string> expected_by_name;
     while (std::getline(in, line)) {
         if (line.rfind("planet ", 0) == 0) {
             name = line.substr(7);
@@ -40,6 +47,7 @@ int main(int argc, char **argv)
         }
         if (line.rfind("options ", 0) == 0) {
             std::string expected = line.substr(8);
+            expected_by_name[name] = expected;
             ++planets;
             GiantOptions got = derive_giant(desc);
             bool ok = got.options == expected && got.family == family;
@@ -75,5 +83,26 @@ int main(int argc, char **argv)
     std::fprintf(stderr, "giant: %d of %d descriptions give new_planet.py's options exactly\n", matched, planets);
     CHECK(planets > 50);
     CHECK(matched == planets);
+    if (argc > 2) {
+        int worlds = 0;
+        for (const auto &e : std::filesystem::directory_iterator(argv[2])) {
+            World w = load_world(e.path().string());
+            for (const std::string &warning : w.warnings)
+                std::fprintf(stderr, "%s: %s\n", w.name.c_str(), warning.c_str());
+            CHECK(w.warnings.empty());
+            CHECK(is_giant(w));
+            auto it = expected_by_name.find(w.name);
+            CHECK(it != expected_by_name.end());
+            if (it != expected_by_name.end()) {
+                bool same = derive_giant(giant_description(w)).options == it->second;
+                if (!same)
+                    std::fprintf(stderr, "%s: the world file's options differ\n", w.name.c_str());
+                CHECK(same);
+            }
+            ++worlds;
+        }
+        std::fprintf(stderr, "giant: %d world files give their descriptions' options\n", worlds);
+        CHECK(worlds > 0);
+    }
     return test_result("giant");
 }

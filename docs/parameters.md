@@ -10,9 +10,9 @@
 | `seed` | integer |  | 0 to 4.29497e+09 | Chooses one world among all those the description allows. |
 | `name` | text |  |  | The world's name, used for output files. Defaults to the file's name. |
 | `preset` | text |  |  | A starting description that every other key overrides. *Not yet used.* |
-| `body.radius_km` | number | km | 200 to 120000 | Size. Sets the scale of every feature: jet count and storm size on giants, crater sizes on rocky worlds. *Not yet used.* |
-| `body.gravity` | number | m/s^2 | 0.05 to 250 | Surface gravity. Lower gravity gives taller mountains, wider craters and deeper atmospheres. *Not yet used.* |
-| `body.rotation_hours` | number | h | 2 to 6000 | Length of a day. Faster rotation gives more, narrower bands and smaller storms. *Not yet used.* |
+| `body.radius_km` | number | km | 200 to 120000 | Size. Sets the scale of every feature: jet count and storm size on giants, crater sizes on rocky worlds. |
+| `body.gravity` | number | m/s^2 | 0.05 to 250 | Surface gravity. Lower gravity gives taller mountains, wider craters and deeper atmospheres. |
+| `body.rotation_hours` | number | h | 2 to 6000 | Length of a day. Faster rotation gives more, narrower bands and smaller storms. |
 | `body.obliquity_deg` | number | deg | 0 to 180 | Axial tilt. Sets the seasons, and with them how far ice caps reach. *Not yet used.* |
 | `body.tidally_locked` | true/false |  |  | One face always toward the star: a day side and a night side instead of bands. *Not yet used.* |
 | `body.age_gyr` | number | Gyr | 0.01 to 13 | Age. Older surfaces carry more craters and more weathering. *Not yet used.* |
@@ -24,3 +24,52 @@
 | `history.crater_density` | number |  | 0 to 1 | 0 a young surface, 1 saturated with craters. *Not yet used.* |
 | `history.volcanism` | number |  | 0 to 1 | How much of the surface lava has flooded and built. *Not yet used.* |
 | `history.tectonics` | number |  | 0 to 1 | How far the crust has been cracked, folded and moved. *Not yet used.* |
+| `giant.family` | text |  |  | The cloud family: methane, ammonia, water, clear, alkali, silicate, sulfuric or hydrocarbon. Default: from the temperature. |
+| `giant.temperature` | number | K | 50 to 2000 | Kelvin at cloud top. Picks the cloud family; warmer gives larger eddies. |
+| `giant.jets` | integer |  | 0 to 10 | Prograde jets per hemisphere off the equator; 0: from the Rhines scale. 1 to 10. |
+| `giant.jet_speed` | number | m/s | 30 to 700 | m/s, off-equator jets. Faster: fewer, stronger jets. |
+| `giant.equator` | number |  | -4 to 5 | Equatorial wind as a multiple of jet_speed; negative is retrograde. |
+| `giant.equator_width` | number | deg | 5 to 60 | Degrees, the equatorial jet's half width. |
+| `giant.jet_retro` | number |  | 0 to 1 | Westward flow between jets, as a fraction of the jet. |
+| `giant.jet_decay` | number |  | 0 to 1 | How much weaker jets are towards the poles. |
+| `giant.jet_jitter` | number |  | 0 to 0.6 | Irregularity of jet spacing and strength. |
+| `giant.asymmetry` | number |  | 0 to 1 | 0: hemispheres alike; 1: unrelated. |
+| `giant.hue` | number | deg | -180 to 180 | Degrees added to the family's hue. |
+| `giant.saturation` | number |  | 0.3 to 2 | Multiplies colour saturation. |
+| `giant.band_contrast` | number |  | 0 to 1 | Zones to belts: 0 one colour, 1 the family's full difference. Realistic draws stay above 0.2, water above 0.35. |
+| `giant.band_variety` | number |  | 0 to 1 | How much bands differ from each other, by seed. |
+| `giant.polar_dark` | number |  | 0 to 1 | How far the poles go to the family's polar colour. |
+| `giant.haze` | number |  | 0 to 0.9 | A veil above the clouds: washes out colour and contrast and hides fine detail. |
+| `giant.haze_scale` | number | rad | 0.004 to 0.1 | Radians. Detail finer than this goes under the haze; set by the haze's height. |
+| `giant.patchiness` | number |  | 0.01 to 0.25 | Large patches in the starting colours. |
+| `giant.detail` | number |  | 0.2 to 1 | Colour variation within a band, at all scales. |
+| `giant.clumping` | number |  | 0 to 0.08 | Colours stay in dense patches rather than mix out. Above 0.03: pepper grain, worse at low --res. |
+| `giant.turbulence` | number |  | 0.2 to 1 | Strength of the forcing that makes eddies. |
+| `giant.eddy_size` | number |  | 0.4 to 4 | Scale of the eddies: above 1 fewer and larger, so a coarser texture everywhere. |
+| `giant.eddy_tail` | number |  | 0 to 1 | Eddies from alike in size to a few big among many small. |
+| `giant.intermittency` | number |  | 0 to 1 | Calm stretches between outbreaks. |
+| `giant.activity` | number |  | 0 to 1 | Strength and rate of convective plumes. |
+| `giant.plume_bright` | number |  | 0 to 1 | Fraction of plumes that are bright. |
+| `giant.vortices` | integer |  | 0 to 100 | Small ovals. |
+| `giant.oval_white` | number |  | 0 to 1 | Ovals from the band's colour to white. |
+| `giant.storms` | integer |  | 0 to 24 | Large storms. Many small ones with a small storm_scale make a swarm. |
+| `giant.storm_scale` | number |  | 0.2 to 3.5 | Storm size, in units of 2.5 deformation radii, capped by the band width and storm_max. |
+| `giant.storm_max` | number | rad | 0.1 to 0.3 | Largest storm half height, radians. |
+| `giant.storm_spread` | number |  | 0 to 1 | How much storms on one planet differ in size. |
+| `giant.storm_aspect` | number |  | 1 to 3.5 | Storms' long axis over short. |
+| `giant.storm_life` | number |  | 15 to 200 | Model time, of 40 run; storms form, fade and reappear. 0: for ever. |
+| `giant.storm_tint` | number |  | 0 to 0.5 | Brightness differences between storms. |
+| `giant.storm_tone` | number |  | -1 to 1 | Storm colour from the planet's own bands: -1 a darker, richer belt, +1 a paler zone. |
+| `giant.storm_chroma` | number |  | 0 to 1 | How far storms go to the cloud family's chromophore colour; less on low-contrast planets. |
+| `giant.ink_fade` | number |  | 10 to 150 | Model time for what storms shed to take the band's colour. Long: ink stains. |
+| `giant.storm_spiral` | number |  | 0 to 0.7 | Contrast of the spiral arms inside storms. |
+| `giant.oval_size` | number |  | 0.4 to 2.5 | Multiplies the small ovals' radii. |
+| `giant.oval_tail` | number |  | 0 to 1 | Ovals from alike in size to a power law. |
+| `giant.outbreaks` | integer |  | 0 to 3 | Bright heads lagging a jet, trailing a wake along it. |
+| `giant.dark_spots` | integer |  | 0 to 3 | Fading dark ovals with a bright companion. |
+| `giant.wave_trains` | integer |  | 0 to 4 | Chevrons or festoons along jets. |
+| `giant.wave_number` | integer |  | 0 to 2 | Waves round the planet in a train; 0: 8 to 24 by seed. 1 or 2 make a planetary Y or C. |
+| `giant.y_wave` | number |  | 0 to 0.5 | A planetary sideways Y of dark absorber, for veiled worlds. Venus shows it in ultraviolet; above 0 is an enhanced view. |
+| `giant.polar_north` | integer |  | 0 to 3 | 0 banded, 1 polygon wave, 2 ring of cyclones, 3 calm cap. |
+| `giant.polar_south` | integer |  | 0 to 3 | As polar_north. |
+| `giant.cirrus` | number |  | 0 to 1 | High white cloud above the deck, thresholded at 4 - 2 x this deviations. |

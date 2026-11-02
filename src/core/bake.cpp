@@ -1,6 +1,13 @@
 #include "core/bake.hpp"
 
+#include <algorithm>
+#include <cmath>
+#include <cstdio>
 #include <stdexcept>
+
+#include "core/cube.hpp"
+#include "flow/giant.hpp"
+#include "flow/sim.hpp"
 
 namespace ecumene {
 
@@ -9,13 +16,32 @@ namespace {
 // The grey of the empty world: the mean albedo of a dusty rock, linear.
 constexpr float EMPTY_GREY = 0.25f;
 
-}   // namespace
+// How fluid_advect's tools/planet.sh runs a generated planet: 500 000
+// particles at 512 texels a face (kept in proportion at other sizes), 4000
+// steps, the surface rebuilt every 500 so respawned particles sample it.
+constexpr int GIANT_PARTICLES_AT_512 = 500000;
+constexpr int GIANT_WARMUP = 4000;
 
-BakedWorld bake_world(Device &device, const World &, int size)
+float srgb_decode(float v)
 {
-    if (size < 8 || size > 8192)
-        throw std::invalid_argument("face size must be 8 to 8192 texels");
+    return v <= 0.04045f ? v / 12.92f : std::pow((v + 0.055f) / 1.055f, 2.4f);
+}
 
+std::vector<float> directions(int size)
+{
+    std::vector<float> d(std::size_t(6) * std::size_t(size) * std::size_t(size) * 4);
+    std::size_t k = 0;
+    for (int f = 0; f < 6; f++)
+        for (int j = 0; j < size; j++)
+            for (int i = 0; i < size; i++, k += 4) {
+                Vec3 v = cube_texel_direction(f, i, j, size);
+                d[k] = float(v.x), d[k + 1] = float(v.y), d[k + 2] = float(v.z), d[k + 3] = 0;
+            }
+    return d;
+}
+
+BakedWorld bake_empty(Device &device, int size)
+{
     Cube albedo(device, size, Format::RGBA32F), normal(device, size, Format::RGBA32F),
         height(device, size, Format::RGBA32F), orm(device, size, Format::RGBA32F),
         direction(device, size, Format::RGBA32F);
@@ -37,6 +63,97 @@ BakedWorld bake_world(Device &device, const World &, int size)
     out.orm = orm.read();
     out.direction = direction.read();
     return out;
+}
+
+BakedWorld bake_giant(Device &device, const World &world, int size)
+{
+    if (size % 2)
+        throw std::invalid_argument("a gas giant's face size must be even");
+    flow::GiantOptions g = flow::derive_giant(giant_description(world));
+    flow::SimParams p;
+    flow::apply_options(g.options, p);
+    p.supersample = 2;
+    p.faceRes = size / 2;
+    double share = double(p.faceRes) / 512.0;
+    p.particles = std::max(1000, int(std::lround(GIANT_PARTICLES_AT_512 * share * share)));
+    std::fprintf(stderr, "%s: %s gas giant, %d jets a hemisphere, %d particles\n", world.name.c_str(),
+                 g.family.c_str(), g.jets, p.particles);
+
+    flow::Sim sim(device, p);
+    for (int done = 0; done < GIANT_WARMUP; done += 10) {
+        sim.step(std::min(10, GIANT_WARMUP - done));
+        if (done % 500 == 0)
+            sim.build_surface();
+    }
+    sim.build_surface();
+    sim.finish();
+
+    std::vector<float> colour = sim.colour().read(), relief = sim.relief().read(), normal = sim.normal().read();
+    BakedWorld out;
+    out.size = size;
+    const std::size_t n = std::size_t(6) * std::size_t(size) * std::size_t(size);
+    out.albedo.resize(n * 4);
+    out.normal.resize(n * 4);
+    out.height.resize(n * 4);
+    out.orm.resize(n * 4);
+    out.height_min_m = 1e30;
+    out.height_max_m = -1e30;
+    for (std::size_t t = 0; t < n; t++) {
+        for (int c = 0; c < 3; c++)
+            out.albedo[t * 4 + std::size_t(c)] = srgb_decode(colour[t * 4 + std::size_t(c)]);
+        out.albedo[t * 4 + 3] = 1;
+        for (int c = 0; c < 3; c++)
+            out.normal[t * 4 + std::size_t(c)] = normal[t * 4 + std::size_t(c)];
+        float h = relief[t] * 1000.0f;   // km to metres
+        out.height[t * 4] = h;
+        out.height_min_m = std::min(out.height_min_m, double(h));
+        out.height_max_m = std::max(out.height_max_m, double(h));
+        out.orm[t * 4] = normal[t * 4 + 3];   // occlusion
+        out.orm[t * 4 + 1] = 1;               // cloud tops: fully rough
+        out.orm[t * 4 + 2] = 0;
+    }
+    out.direction = directions(size);
+    return out;
+}
+
+}   // namespace
+
+bool is_giant(const World &world)
+{
+    for (const auto &[k, v] : world.numbers)
+        if (k.rfind("giant.", 0) == 0)
+            return true;
+    for (const auto &[k, v] : world.texts)
+        if (k.rfind("giant.", 0) == 0)
+            return true;
+    return false;
+}
+
+flow::GiantDescription giant_description(const World &world)
+{
+    flow::GiantDescription d;
+    d.seed = world.seed;
+    for (const auto &[k, v] : world.numbers) {
+        if (k.rfind("giant.", 0) == 0)
+            d.values[k.substr(6)] = v;
+        else if (k == "body.radius_km")
+            d.values["radius_km"] = v;
+        else if (k == "body.rotation_hours")
+            d.values["rotation_h"] = v;
+        else if (k == "body.gravity")
+            d.values["gravity"] = v;
+    }
+    auto f = world.texts.find("giant.family");
+    if (f != world.texts.end())
+        d.family = f->second;
+    return d;
+}
+
+BakedWorld bake_world(Device &device, const World &world, int size)
+{
+    if (size < 8 || size > 8192)
+        throw std::invalid_argument("face size must be 8 to 8192 texels");
+    return is_giant(world) ? bake_giant(device, world, size) : bake_empty(device, size);
 }
 
 }   // namespace ecumene

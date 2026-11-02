@@ -1,0 +1,39 @@
+# venus, from fluid_advect planets/desc/venus.planet (6f601ac).
+# A test of the veiled-world path. rotation_h is the clouds' four days, not the solid
+# planet's 243: the winds are what shape what is seen.
+look = 1
+seed = 1
+name = "venus"
+
+[body]
+radius_km = 6052.0
+rotation_hours = 96.0
+gravity = 8.87
+
+[giant]
+temperature = 230.0
+family = "sulfuric"
+jets = 1
+jet_speed = 100.0
+equator = 1.0
+equator_width = 45.0
+jet_retro = 0.0
+band_contrast = 0.9
+band_variety = 0.6
+polar_dark = 0.3
+haze = 0.4
+haze_scale = 0.02
+detail = 0.7
+turbulence = 0.6
+intermittency = 0.3
+activity = 0.2
+eddy_size = 2.0
+vortices = 0
+storms = 0
+wave_trains = 2
+wave_number = 1
+polar_north = 1
+polar_south = 1
+cirrus = 0.0
+patchiness = 0.2
+y_wave = 0.45

@@ -1,11 +1,13 @@
-// Turning a world file into its maps (DESIGN.md §1, §6). Today only the empty
-// bake: every layer is still to come.
+// Turning a world file into its maps (DESIGN.md §1, §6). A world with
+// `giant.*` keys is a gas giant, baked by the flow (src/flow/); any other is
+// still the empty bake, smooth grey.
 #pragma once
 
 #include <vector>
 
 #include "core/gpu.hpp"
 #include "core/world.hpp"
+#include "flow/giant.hpp"
 
 namespace ecumene {
 
@@ -19,5 +21,10 @@ struct BakedWorld {
 };
 
 BakedWorld bake_world(Device &device, const World &world, int size);
+
+bool is_giant(const World &world);
+// The gas giant a world describes: its `giant.*` keys, the body's size, day
+// and gravity, and the seed.
+flow::GiantDescription giant_description(const World &world);
 
 }   // namespace ecumene

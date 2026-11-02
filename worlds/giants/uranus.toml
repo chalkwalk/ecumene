@@ -1,0 +1,21 @@
+# uranus, from fluid_advect planets/desc/uranus.planet (6f601ac).
+look = 1
+seed = 1
+name = "uranus"
+
+[body]
+radius_km = 25559.0
+rotation_hours = 17.24
+gravity = 8.87
+
+[giant]
+temperature = 76.0
+jet_speed = 240.0
+equator = -0.3
+equator_width = 20.0
+band_contrast = 0.15
+haze = 0.5
+detail = 0.45
+storms = 0
+vortices = 6
+cirrus = 0.3

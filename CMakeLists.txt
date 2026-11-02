@@ -134,7 +134,7 @@ if(BUILD_TESTING)
   add_executable(test_giant tests/test_giant.cpp)
   target_include_directories(test_giant PRIVATE tests)
   target_link_libraries(test_giant PRIVATE ecumene_core ecumene_warnings)
-  add_test(NAME giant COMMAND test_giant "${CMAKE_SOURCE_DIR}/tests/data/giant_reference.txt")
+  add_test(NAME giant COMMAND test_giant "${CMAKE_SOURCE_DIR}/tests/data/giant_reference.txt" "${CMAKE_SOURCE_DIR}/worlds/giants")
   set_tests_properties(finish PROPERTIES SKIP_RETURN_CODE 77)
 
   add_executable(test_solver tests/test_solver.cpp)
