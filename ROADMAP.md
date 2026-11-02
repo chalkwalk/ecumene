@@ -88,6 +88,13 @@ here:
       `new_planet.py`'s options character for character (`tests/test_giant.cpp`);
       `ecumene bake` runs the flow for any world with `giant.*` keys
 - [ ] `ecumene derive`: print a world's gasgiant options (debugging aid)
+- [x] The PBR lab's finish (`src/flow/look.*`): Bond albedo, contrast floor,
+      Y wave, cirrus as a `clouds` map, normal and occlusion strengths, flat
+      veiled worlds; bakes draw from a native generator (Python's kept for the test)
+- [ ] Fast previews: a small bake already looks like the big one downscaled
+      (Jupiter at 256: 32 s against 82 s at 1024, latitude profiles 1.15/255
+      apart), because the flow and solver don't depend on the bake size. The
+      ~30 s floor is the 4000 flow steps; cut it with the speed work
 - [x] `fluid_advect`'s world descriptions (`planets/desc/`, and r303) as world
       files (`worlds/giants/`, `tools/planet_to_world.py`); rings and moons not
       lifted yet

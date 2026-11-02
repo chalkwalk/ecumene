@@ -30,6 +30,7 @@ const MapSpec MAPS[] = {
     {"normal", &BakedWorld::normal, 3, Encoding::Linear8},
     {"height", &BakedWorld::height, 1, Encoding::Linear16},
     {"orm", &BakedWorld::orm, 3, Encoding::Linear8},
+    {"clouds", &BakedWorld::clouds, 4, Encoding::Linear8},   // only if baked
 };
 
 double clamp01(double v) { return std::min(1.0, std::max(0.0, v)); }
@@ -89,14 +90,15 @@ void write_exr_image(const std::string &path, const MapSpec &m, int width, int h
             planes[c][i] = texels[4 * i + c];
 
     // OpenEXR orders channels by name: B, G, R; a single channel is Y.
-    static const char *rgb_names[] = {"B", "G", "R"};
+    static const char *rgb_names[] = {"B", "G", "R"}, *rgba_names[] = {"A", "B", "G", "R"};
     std::vector<float *> ptrs(channels);
     std::vector<EXRChannelInfo> info(channels);
     std::vector<int> pixel_types(channels, TINYEXR_PIXELTYPE_FLOAT), stored_types(channels, TINYEXR_PIXELTYPE_HALF);
     for (int c = 0; c < channels; ++c) {
-        int src = channels == 1 ? 0 : channels - 1 - c;
+        int src = channels == 1 ? 0 : channels == 4 ? (c == 0 ? 3 : 3 - c) : channels - 1 - c;
         ptrs[c] = planes[src].data();
-        std::snprintf(info[c].name, sizeof info[c].name, "%s", channels == 1 ? "Y" : rgb_names[c]);
+        std::snprintf(info[c].name, sizeof info[c].name, "%s",
+                      channels == 1 ? "Y" : channels == 4 ? rgba_names[c] : rgb_names[c]);
     }
 
     EXRImage image;
@@ -193,6 +195,8 @@ std::vector<std::string> write_world(const World &world, const BakedWorld &b, co
 
     for (const MapSpec &m : MAPS) {
         const std::vector<float> &map = b.*(m.data);
+        if (map.empty())
+            continue;
         for (int f = 0; f < CUBE_FACES; ++f) {
             std::string stem = world.name + "_" + m.name + "_" + CUBE_FACE_NAMES[f];
             std::vector<float> face = face_of(map, b.size, f, opt.warped);
@@ -229,7 +233,8 @@ std::vector<std::string> write_world(const World &world, const BakedWorld &b, co
          "\"convention\": \"opengl\"},\n"
       << "    \"height\": {\"encoding\": \"linear\", \"bits\": 16, \"min_m\": " << b.height_min_m
       << ", \"max_m\": " << b.height_max_m << "},\n"
-      << "    \"orm\": {\"encoding\": \"linear\", \"channels\": \"occlusion,roughness,metallic\"}\n"
+      << "    \"orm\": {\"encoding\": \"linear\", \"channels\": \"occlusion,roughness,metallic\"}"
+      << (b.clouds.empty() ? "" : ",\n    \"clouds\": {\"encoding\": \"linear\", \"channels\": \"rgb,cover\"}") << "\n"
       << "  }\n"
       << "}\n";
     files.push_back(path_of(world.name + "_world.json"));

@@ -49,7 +49,7 @@ int main(int argc, char **argv)
             std::string expected = line.substr(8);
             expected_by_name[name] = expected;
             ++planets;
-            GiantOptions got = derive_giant(desc);
+            GiantOptions got = derive_giant(desc, GiantRandom::Python);
             bool ok = got.options == expected && got.family == family;
             if (ok)
                 ++matched;
@@ -66,6 +66,12 @@ int main(int argc, char **argv)
             apply_options(got.options, p);
             CHECK(p.solver);
             CHECK(!p.flow.jetStops.empty() && p.flow.paletteStops.size() == 181);
+            // Ecumene's own generator: the same planet's structure, other draws.
+            GiantOptions native = derive_giant(desc);
+            CHECK(native.family == got.family && native.jets == got.jets);
+            CHECK(native.options != got.options);
+            SimParams q;
+            apply_options(native.options, q);
             continue;
         }
         std::size_t eq = line.find('=');
@@ -94,7 +100,7 @@ int main(int argc, char **argv)
             auto it = expected_by_name.find(w.name);
             CHECK(it != expected_by_name.end());
             if (it != expected_by_name.end()) {
-                bool same = derive_giant(giant_description(w)).options == it->second;
+                bool same = derive_giant(giant_description(w), GiantRandom::Python).options == it->second;
                 if (!same)
                     std::fprintf(stderr, "%s: the world file's options differ\n", w.name.c_str());
                 CHECK(same);

@@ -7,6 +7,7 @@
 
 #include "core/cube.hpp"
 #include "flow/giant.hpp"
+#include "flow/look.hpp"
 #include "flow/sim.hpp"
 
 namespace ecumene {
@@ -112,6 +113,7 @@ BakedWorld bake_giant(Device &device, const World &world, int size)
         out.orm[t * 4 + 1] = 1;               // cloud tops: fully rough
         out.orm[t * 4 + 2] = 0;
     }
+    flow::apply_look(out, g.look);
     out.direction = directions(size);
     return out;
 }

@@ -92,9 +92,48 @@ const std::vector<GiantParam> &giant_params()
 
 namespace {
 
-// Python's random.Random: MT19937, seeded by init_by_array, with Python's
-// random(), uniform(), randint() and choice().
-class PyRandom {
+// What the derivation draws: Python's random(), uniform(), randint() and
+// choice(), over a generator's random() and below(n).
+class Random {
+  public:
+    virtual ~Random() = default;
+    virtual double random() = 0;
+    virtual uint32_t below(uint32_t n) = 0;   // in [0, n)
+    double uniform(double a, double b) { return a + (b - a) * random(); }
+    long randint(long a, long b) { return a + below(uint32_t(b - a + 1)); }
+    template <class T> T choice(const std::vector<T> &v) { return v[below(uint32_t(v.size()))]; }
+};
+
+// SplitMix64: small, fast and well mixed; Ecumene's own.
+class NativeRandom : public Random {
+  public:
+    explicit NativeRandom(uint32_t seed) : state_(0x45637563756d656eULL ^ seed) {}
+    double random() override { return double(next() >> 11) * (1.0 / 9007199254740992.0); }
+    uint32_t below(uint32_t n) override
+    {
+        if (n <= 1)
+            return 0;
+        uint32_t limit = UINT32_MAX - UINT32_MAX % n;
+        uint32_t r;
+        do
+            r = uint32_t(next() >> 32);
+        while (r >= limit);
+        return r % n;
+    }
+
+  private:
+    uint64_t next()
+    {
+        uint64_t z = (state_ += 0x9e3779b97f4a7c15ULL);
+        z = (z ^ (z >> 30)) * 0xbf58476d1ce4e5b9ULL;
+        z = (z ^ (z >> 27)) * 0x94d049bb133111ebULL;
+        return z ^ (z >> 31);
+    }
+    uint64_t state_;
+};
+
+// Python's random.Random: MT19937, seeded by init_by_array.
+class PyRandom : public Random {
   public:
     explicit PyRandom(uint32_t seed)
     {
@@ -122,14 +161,24 @@ class PyRandom {
         mti_ = N;
     }
 
-    double random()
+    double random() override
     {
         uint32_t a = genrand() >> 5, b = genrand() >> 6;
         return (a * 67108864.0 + b) * (1.0 / 9007199254740992.0);
     }
-    double uniform(double a, double b) { return a + (b - a) * random(); }
-    long randint(long a, long b) { return a + below(uint32_t(b - a + 1)); }
-    template <class T> T choice(const std::vector<T> &v) { return v[below(uint32_t(v.size()))]; }
+
+    // _randbelow_with_getrandbits
+    uint32_t below(uint32_t n) override
+    {
+        int k = 0;
+        while (k < 32 && (n >> k))
+            k++;
+        auto bits = [&]() { return k == 0 ? 0U : genrand() >> (32 - k); };
+        uint32_t r = bits();
+        while (r >= n)
+            r = bits();
+        return r;
+    }
 
   private:
     static constexpr uint32_t N = 624, M = 397;
@@ -156,19 +205,6 @@ class PyRandom {
         y ^= (y << 15) & 0xefc60000U;
         y ^= y >> 18;
         return y;
-    }
-
-    // _randbelow_with_getrandbits
-    uint32_t below(uint32_t n)
-    {
-        int k = 0;
-        while (k < 32 && (n >> k))
-            k++;
-        auto bits = [&]() { return k == 0 ? 0U : genrand() >> (32 - k); };
-        uint32_t r = bits();
-        while (r >= n)
-            r = bits();
-        return r;
     }
 
     uint32_t mt_[N];
@@ -246,16 +282,17 @@ struct Family {
     const char *name;
     double top;
     const char *zone, *belt, *pole, *storm;
+    double bond;
 };
 const Family FAMILIES[] = {
-    {"methane", 100, "a4d4dc", "6fa6c8", "8fbfd4", "2a4f8f"},
-    {"ammonia", 200, "e6dcc6", "a87f58", "8f8a80", "b8603c"},
-    {"water", 350, "e6e4dc", "a9a49a", "c0c0bc", "8a8078"},
-    {"clear", 900, "5a86c8", "2f4f98", "3a5aa0", "1c2f70"},
-    {"alkali", 1400, "6a5a50", "2e2622", "3a3230", "c86a30"},
-    {"silicate", 99999, "c8b890", "8a6a48", "706858", "e0a060"},
-    {"sulfuric", -1, "f0e4c8", "b89c68", "e2d8c4", "b8a070"},
-    {"hydrocarbon", -1, "d89a4c", "a8702f", "b9843e", "8a5a28"},
+    {"methane", 100, "a4d4dc", "6fa6c8", "8fbfd4", "2a4f8f", 0.30},
+    {"ammonia", 200, "e6dcc6", "a87f58", "8f8a80", "b8603c", 0.42},
+    {"water", 350, "e6e4dc", "a9a49a", "c0c0bc", "8a8078", 0.60},
+    {"clear", 900, "5a86c8", "2f4f98", "3a5aa0", "1c2f70", 0.12},
+    {"alkali", 1400, "6a5a50", "2e2622", "3a3230", "c86a30", 0.05},
+    {"silicate", 99999, "c8b890", "8a6a48", "706858", "e0a060", 0.45},
+    {"sulfuric", -1, "f0e4c8", "b89c68", "e2d8c4", "b8a070", 0.76},
+    {"hydrocarbon", -1, "d89a4c", "a8702f", "b9843e", "8a5a28", 0.22},
 };
 
 using RGB = std::array<double, 3>;
@@ -343,7 +380,7 @@ using Stop = std::pair<double, double>;
 
 class Derivation {
   public:
-    explicit Derivation(const GiantDescription &desc) : rng_(desc.seed)
+    Derivation(const GiantDescription &desc, Random &rng) : rng_(rng)
     {
         for (const GiantParam &p : giant_params())
             d_[p.key] = {p.value, p.integer_default};
@@ -421,7 +458,7 @@ class Derivation {
     }
 
     std::map<std::string, Value> d_;
-    PyRandom rng_;
+    Random &rng_;
     uint32_t seed_;
     std::string family_;
     std::vector<int> lats_;
@@ -696,6 +733,11 @@ GiantOptions Derivation::run()
         out.options += " --" + k + " " + v;
     out.jets = n;
     out.deformation = deformation();
+    // new_planet.py's NAME.lab
+    out.look.bond = std::min(0.72, fam->bond * (1 + 0.4 * haze));
+    out.look.veiled = fam->top < 0;
+    out.look.y_wave = d("y_wave");
+    out.look.cirrus = d("cirrus") > 0.02 ? 4 - 2 * d("cirrus") : 0.0;
     return out;
 }
 
@@ -732,9 +774,14 @@ void parse_hex(const std::string &h, float rgb[3])
 
 }   // namespace
 
-GiantOptions derive_giant(const GiantDescription &d)
+GiantOptions derive_giant(const GiantDescription &d, GiantRandom random)
 {
-    return Derivation(d).run();
+    if (random == GiantRandom::Python) {
+        PyRandom rng(d.seed);
+        return Derivation(d, rng).run();
+    }
+    NativeRandom rng(d.seed);
+    return Derivation(d, rng).run();
 }
 
 void apply_options(const std::string &options, SimParams &p)

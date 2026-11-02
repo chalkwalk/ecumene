@@ -5,13 +5,13 @@
 // weather, as the options of fluid_advect's gasgiant binary, and from those the
 // simulation's parameters.
 //
-// The derivation draws from Python's own random generator (Mersenne Twister,
-// seeded and used exactly as Python does), so a description gives the same
-// options here as in new_planet.py, character for character; tests/test_giant
-// checks that against new_planet.py's output for fluid_advect's planets.
+// Bakes draw from a native generator (SplitMix64). The derivation can also
+// draw from Python's own (Mersenne Twister, seeded and used exactly as Python
+// does), and then a description gives the same options as new_planet.py,
+// character for character: tests/test_giant checks the logic that way
+// against new_planet.py's output for fluid_advect's planets.
 //
-// Not lifted: --random (drawing a description), rings and moons, and the PBR
-// lab's options (Bond albedo, cirrus, the Y wave); they come with their layers.
+// Not lifted: --random (drawing a description), rings and moons.
 #pragma once
 
 #include <cstdint>
@@ -44,14 +44,27 @@ struct GiantDescription {
     uint32_t seed = 1;
 };
 
+// What fluid_advect's PBR lab did to the maps (tools/pbr_maps.py), with the
+// settings new_planet.py wrote for it (NAME.lab).
+struct GiantLook {
+    double bond = 0.34;          // mean albedo, by solid angle
+    double contrast_floor = 0.05;   // rms luminance contrast a nearly blank planet is stretched to
+    bool veiled = false;         // the deck is under haze: flat normals, no occlusion
+    double y_wave = 0;           // strength of a planetary Y of dark absorber (0: none)
+    double cirrus = 0;           // cirrus threshold, in mean deviations above the latitude (0: none)
+};
+
 struct GiantOptions {
     std::string family;          // the cloud family used
     std::string options;         // gasgiant's options, as new_planet.py writes them
     int jets = 0;                // prograde jets a hemisphere
     double deformation = 0;      // radians
+    GiantLook look;
 };
 
-GiantOptions derive_giant(const GiantDescription &d);
+enum class GiantRandom { Native, Python };
+
+GiantOptions derive_giant(const GiantDescription &d, GiantRandom random = GiantRandom::Native);
 
 // Applies gasgiant options ("--solver --seed 1 --jets ...") to `p`, as
 // fluid_advect's main.cpp parses them. Only the options derive_giant writes,

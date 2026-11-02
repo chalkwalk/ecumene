@@ -77,6 +77,7 @@ add_library(ecumene_core STATIC
   src/flow/surface.cpp
   src/flow/solver.cpp
   src/flow/giant.cpp
+  src/flow/look.cpp
   "${ECUMENE_SHADER_CPP}")
 target_include_directories(ecumene_core PUBLIC src)
 # Lifted from fluid_advect as it was, so tests can hold it to fluid_advect bit for bit.

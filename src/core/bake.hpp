@@ -16,6 +16,7 @@ namespace ecumene {
 struct BakedWorld {
     int size = 0;
     std::vector<float> albedo, normal, height, orm;
+    std::vector<float> clouds;      // optional: white high cloud, cover in alpha (empty: none)
     std::vector<float> direction;   // each texel's direction, for tests
     double height_min_m = 0, height_max_m = 0;
 };

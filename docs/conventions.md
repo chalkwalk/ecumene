@@ -67,6 +67,7 @@ and for engines that want it; the cube faces are the primary output.
 | `normal` | 8-bit RGB, `n * 0.5 + 0.5` | linear XYZ in [-1, 1] | Tangent space, see below |
 | `height` | 16-bit grey | linear Y, metres | PNG: `min_m + v / 65535 * (max_m - min_m)`, the range in `_world.json` |
 | `orm` | 8-bit linear RGB | linear RGB | R occlusion, G roughness, B metallic |
+| `clouds` | 8-bit linear RGBA | linear RGBA | Optional, only where a world has high cloud: RGB its colour (not premultiplied), A its cover, drawn above the surface |
 
 **Normals** are in a tangent space tied to the globe, not to faces, so they are
 the same in every layout: X east, Y north, Z up (out of the surface). This is the
