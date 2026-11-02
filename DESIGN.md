@@ -1,0 +1,374 @@
+# Ecumene -- Design
+
+> **Draft, 2026-11-02.** Architecture and the reasoning behind it. `PRINCIPLES.md`
+> says what this project believes; this file says how those beliefs are built.
+> Sections are cited as `DESIGN.md §N`.
+>
+> Where a decision was made against a plausible alternative, the alternative is
+> recorded with it. Decisions still open are collected in §14.
+>
+> **Status.** Nothing is built. The models it starts from exist in `fluid_advect`
+> (`/home/programming/fluid_advect`, branch `storm-variety`): a GPU flow simulation
+> in C++ and OpenGL compute, and Python prototypes of the rest (§12).
+
+## 1. Vision
+
+A seed and a physical description go in; a world's maps come out, ready for a
+physically based renderer: albedo, normal, height, ORM, emission where something
+glows, a cloud layer, detail tiles, a ring texture, and the atmosphere's
+parameters for the game's own shader.
+
+The workflow is StarCanopy's ladder of resolutions over one pipeline
+(`PRINCIPLES §8`):
+
+| Stage | Size per face | What you do |
+|---|---|---|
+| Explore | 128 | A grid of small worlds from one description. **Reroll** for new seeds; **Vary** to scatter the macros. Pick one. |
+| Steer | 256 | Turn it in the viewer; change the description and macros; every change re-bakes. |
+| Approve | 1024 | Look again, close up, at a size that shows detail honestly. |
+| Export | 2048 or chosen | The full bake, in the chosen formats and export profile. |
+
+## 2. Architecture
+
+As StarCanopy, three layers, so the command line and the interface cannot drift
+apart:
+
+- **The core** (`src/core/`), C++17: world files, derivation, the layers, the
+  bake and the writers. It takes a world file and gives a set of maps. It owns a
+  GPU device but no window.
+- **The command line** (`ecumene`): `ecumene bake world.toml`, `ecumene view`,
+  `ecumene sheet` (a review sheet, §10), `ecumene derive` (prints what the
+  description implies, §5). Headless.
+- **The interface**: SDL3 for window and input, Dear ImGui over it. The grid, the
+  viewer, the description and the macros.
+- **The viewer** (`src/view/`): a world shown as a physically based engine would
+  draw it (§9). A library, so the interface, the command line and the review tools
+  draw the same frame.
+
+**The GPU API: SDL3's GPU API** (Vulkan, Metal, D3D12), decided 2026-11-02. The
+flow solver, erosion and most layers are compute work, and SDL3 GPU gives compute
+on every desktop platform, macOS included. `jupiter` already uses it, and Dear
+ImGui has a backend for it. Shaders are written once and cross-compiled to SPIR-V,
+MSL and DXIL with SDL_shadercross. Headless bakes create the device with no
+window. The core still keeps the API behind a small layer of its own (buffers,
+images, dispatch, readback), so layers never call SDL directly.
+
+*Against OpenGL 4.3 compute*, which StarCanopy's GL 3.3 core could grow into:
+`fluid_advect`'s shaders would port almost unchanged, but Apple's OpenGL stops at
+4.1, with no compute, so macOS would be lost for good. Porting the shaders once
+costs less than that.
+
+**Why the GPU.** The flow needs thousands of steps on a cube sphere at export
+size; erosion and climate need many passes over the whole surface. On a CPU,
+one world at export size is tens of minutes to hours; the Python prototypes
+already strain at modest sizes.
+
+## 3. The sphere
+
+Worlds live on a **cube sphere**: six square faces, each a grid, with an
+equal-area warp so texels are close to the same size everywhere. Every layer reads
+and writes cube maps.
+
+*Against an equirectangular grid*, which `fluid_advect` uses: it crowds texels at
+the poles and stretches them at the equator, so polar detail is wasted and polar
+features smear -- and its maps had to be resampled to a game's cube faces in the
+end anyway.
+
+*Against a geodesic (icosahedral) grid*, which `jupiter` uses: it is the best grid
+for a fluid solver, but every output is a cube map, so it costs a resample on
+export and makes every image-space pass (blur, jump flooding, detail synthesis)
+harder to write. Kept as an option for the flow layer alone, if the cube's corners
+ever show in the flow.
+
+Neighbours across face edges are handled once, in the core, so no layer writes its
+own seam code.
+
+## 4. The world description
+
+A world is a TOML file:
+
+```toml
+look = 1
+seed = 4127
+preset = "rocky.dusty"          # a starting description (§11); every key below overrides it
+
+[body]
+radius_km = 3390
+gravity = 3.71                  # m/s^2
+rotation_hours = 24.6
+obliquity_deg = 25.2
+tidally_locked = false
+age_gyr = 4.5
+
+[star]
+insolation = 0.43               # relative to Earth's
+spectral_type = "G2"            # sets the light's colour, and with it vegetation colour
+
+[composition]
+water = 0.002                   # global equivalent layer, km
+atmosphere_bar = 0.006
+atmosphere = "co2"
+volatiles = ["co2_ice", "water_ice"]
+
+[history]
+crater_density = 0.6            # 0 young surface, 1 saturated
+volcanism = 0.7
+tectonics = 0.1
+
+[macros]
+dustier = 0.3
+```
+
+Each key has a unit, a range and a documented effect (`PRINCIPLES §4`), listed in
+`docs/parameters.md` and checked on load. A value outside its range is accepted
+with a warning, because out-there worlds are welcome, but it is reported.
+
+## 5. Derivation
+
+Before any layer runs, the description is turned into the quantities the layers
+use, and `ecumene derive` prints them:
+
+| Derived | From | Used by |
+|---|---|---|
+| World class: surface or cloud tops | atmosphere pressure, composition | which layers run |
+| Equilibrium temperature | insolation, albedo | clouds, ice lines, climate |
+| Cloud species (Sudarsky class for giants) | temperature | flow palette, albedo |
+| Jet count and width (Rhines scale) | rotation, radius, wind speed | flow |
+| Storm size (deformation radius) | rotation, stratification | flow |
+| Sea level | water budget, hypsometry | water |
+| Ice lines and caps | temperature by latitude, obliquity | climate |
+| Ring extent (Roche limit), ice fraction | density, temperature | rings |
+| Moon kinds | tidal heating | moons |
+
+Derivation is `fluid_advect`'s `new_planet.py` and `rings.py`, generalised.
+
+## 6. Layers
+
+Each layer is a set of GPU passes over the cube sphere. A world runs the layers
+its class needs, in this order.
+
+### 6.1 Surface history
+
+The surface is built in the order it formed (`PRINCIPLES §3`): crust and
+large-scale relief, ancient impact basins, lava flooding the low ground, younger
+craters with rays that fade with age, then volcanoes, canyons and tectonic cracks,
+erosion, dust and ice.
+
+- **Craters** follow a power-law size distribution up to saturation, with
+  depth-to-diameter ratios, central peaks and rings by size, as
+  `rocky_planet.py` and the asteroid generator's `geology.py` already do.
+- **Volcanism**: shields, calderas and plume deposits (Io); flood lavas.
+- **Ice shells**: crack networks and chaos terrain (Europa); convection cells in
+  nitrogen ice (Pluto's Sputnik Planitia).
+- **Erosion**: real hydraulic erosion with flow accumulation, so rivers and
+  valleys come from the terrain and the rain; aeolian smoothing and dune fields;
+  glacial carving where there is ice. Decided 2026-11-02: this is the real
+  simulation, built as its own planned step (`ROADMAP.md`, *Erosion*). Until then,
+  wet worlds use terrain without it and are marked as waiting for it.
+
+Outputs: height, and material fractions (fresh rock, weathered rock, regolith,
+lava, sand, ice, salt) that the materials layer reads (§6.7).
+
+### 6.2 Water and climate
+
+- **Sea level** from the water budget over the terrain's hypsometry: a world can
+  be dry, have lakes, seas, or a global ocean.
+- **Climate**: a simple energy-balance model by latitude, with obliquity, albedo
+  feedback (ice spreads where it is cold enough, and cools further), and for
+  tidally locked worlds, a day side and a night side -- an eyeball world's open sea
+  under its star.
+- **Rain and biomes**: circulation cells set where rain falls; rain and
+  temperature set biomes; biomes set surface colour, with vegetation's colour
+  following the star's light.
+
+### 6.3 Atmospheric flow
+
+`fluid_advect`'s solver: an incompressible flow on the sphere, with zonal jets, a
+population of vortices, outbreaks and wave trains, carrying tracers that become
+cloud colour and optical depth.
+
+- For **giants** it is the visible surface: the bands and storms.
+- For **terrestrial worlds** it draws the cloud layer and dust storms, carried
+  along winds set by the climate layer.
+- For **hot, tidally locked giants**, the flow is day-to-night rather than banded.
+
+Every feature is placed early and spun up, and the flow runs on until it has
+settled (`PRINCIPLES §5`).
+
+### 6.4 Haze and veil
+
+High haze over cloud tops: Titan's orange, Venus's sulfuric veil, a sub-Neptune's
+murk. A haze that is both strong and wide is limited, as in `fluid_advect` (one
+world went entirely blurry without the limit). Venus's ultraviolet Y is an
+optional enhanced view, not the visible-light default.
+
+### 6.5 Rings
+
+`rings.py` generalised: ring extent inside the Roche limit, gaps carved by moons
+at their resonances, ringlets, density waves, arcs, and spokes near the
+synchronous orbit when it falls inside the ring. Output: a radial ring texture
+(colour, optical depth, forward scattering) and its radii.
+
+### 6.6 Moons
+
+A ring's moons and a planet's large moons are worlds in their own right: each gets
+a description from its orbit and tidal heating (`moons.py`), and Ecumene can bake
+it as its own world. Moons too small to be round are handed to the asteroid
+generator (`fence #6`).
+
+### 6.7 Materials
+
+Turns the layers into PBR maps: albedo by material and its weathering, roughness
+by material (a sea is rough as its waves: 0.45), metallic for exposed metal,
+occlusion from relief, emission for lava and hot giants. Physical albedos are
+anchored to measured values per material (sea about 0.05, land 0.1 to 0.35, fresh
+ice about 0.6), each cited in `docs/references/SOURCES.md`.
+
+## 7. Outputs and conventions
+
+One conventions document, `docs/conventions.md`, shared across the triad (§13),
+so a game loads every asset the same way:
+
+| Map | Encoding | Notes |
+|---|---|---|
+| albedo | sRGB (PNG), linear (EXR) | no lighting or occlusion baked in |
+| normal | linear | tangent space, OpenGL (+Y), relative to the sphere |
+| height | 16-bit | scale and offset in the metadata |
+| ORM | linear | R occlusion, G roughness, B metallic |
+| emission | linear HDR | lava, hot giants' night sides |
+| clouds | RGBA | colour and cover; a separate layer that casts shadows |
+| detail tiles | linear | per material; §8 |
+| ring | RGBA strip | radial; radii in the metadata |
+| `world.json` | | look version, seed, derived values, scales, mean albedo, atmosphere parameters |
+
+**Layouts**: six cube faces (native), equirectangular, cross. **Formats**:
+OpenEXR, KTX2, PNG.
+
+**Export profiles** adapt the full set of maps to a target renderer, without the
+model knowing about any target. A profile is a small data file that says:
+
+- names, face order and layout
+- which maps the target supports
+
+What a target doesn't support is **folded into what it does**, not dropped:
+
+- no height or displacement: height is baked into the normal map, combined with
+  the surface normals
+- no separate cloud layer: clouds are composited over the albedo
+- no emission map: the glow is left out and listed in the metadata
+
+So Ecumene always bakes everything, and a target that later gains a feature only
+needs its profile updated. A game's profile lives with Ecumene as an example, or
+with the game; it never shapes the model.
+
+## 8. Detail tiles
+
+From the asteroid generator: a base map spread over a whole world runs out of
+resolution up close. Each world also writes small tileable tiles per material,
+continuing the same models a few octaves below the base map's texel, and a mask in
+the base layout saying which material is where. A game samples the tiles at a
+multiple of the base coordinates, blends them by the mask, and fades them with
+distance. The blend is a few lines in any engine, given in `docs/conventions.md`.
+
+## 9. The viewer
+
+Every review is a render in the viewer (`PRINCIPLES §1`), so the viewer is
+built early. It is written for Ecumene from published methods, with exactly what
+reviewing a world needs and nothing more. No code is ported from other
+renderers, decided 2026-11-02. Any engine can give a second opinion by loading
+the same maps through an export profile (§7).
+
+What it draws:
+
+- atmospheres that light what is under them, scattering more than once
+  (Hillaire 2020), with Earth's measured air and ozone as the reference
+- a cloud layer with relief, casting shadows on the ground
+- limb darkening for giants (Minnaert)
+- regolith shading for airless worlds (Lommel-Seeliger with an opposition surge),
+  as the asteroid generator documents
+- optionally, a StarCanopy sky behind and asteroid-generator meshes beside (§13)
+- rings at their true radii, with shadows both ways
+- a camera balanced to the star's light, and physically dark night sides
+
+Its job is to show the maps as a game would; it never changes them.
+
+## 10. Review tools
+
+`fluid_advect`'s review workflow, built in:
+
+- `ecumene sheet`: two discs at two phases, a close-up, both poles and the map,
+  in one image
+- contact sheets of many worlds, and the **greyscale test** (`PRINCIPLES §7`)
+- metrics: RMS contrast, fine-texture spectrum slope, feature counts
+- blind rounds written in the format `/home/programming/blindweb` serves
+
+## 11. Worlds
+
+A preset is a starting description. The first set, by the layers they use:
+
+| Family | Presets | Layers that matter |
+|---|---|---|
+| Giants | Sudarsky I-V (ammonia, water, clear, alkali, silicate), ice giants, sub-Neptunes, hot Jupiters, brown dwarfs | flow, haze, rings |
+| Veiled | Venus-like, Titan-like, steam worlds | flow, haze |
+| Airless | Moon, Mercury, Callisto-like, iron worlds, carbon worlds | surface history |
+| Dusty | Mars-like, desert worlds | surface, flow (dust and cloud) |
+| Wet | Earth-like, ocean worlds, hycean, eyeball, snowball | surface, water and climate, flow |
+| Icy | Europa, Enceladus, Pluto, Ceres, Eris, Makemake, Haumea (ellipsoid) | surface history |
+| Volcanic | Io-like, lava worlds (molten day side, emission) | surface, materials |
+
+The real worlds among these are world files under `worlds/`: tests, not defaults
+(`PRINCIPLES §6`).
+
+## 12. Starting from `fluid_advect`
+
+`fluid_advect` stays as it is, as the reference. What moves:
+
+| From | To | How it is checked |
+|---|---|---|
+| Flow solver, advection, relief, veil (C++, GLSL compute) | §6.3, §6.4 | Renders `fluid_advect`'s planets to within float noise on one machine, before anything changes |
+| `new_planet.py`, `rings.py`, `moons.py` | §5, §6.5, §6.6 | Same derived values for every world file in `planets/desc/` |
+| `rocky_planet.py` (numpy) | §6.1 on the GPU | Side by side with the Python output for the same seeds, judged as alike in the viewer |
+| `pbr_maps.py` | §6.7, §7 | Same maps for the same inputs |
+| `lab_review.py`, `grey_pass.py`, `image_stats.py`, `make_blind_round.py` | §10 | Same sheets |
+
+The viewer is not on this list: it is written fresh (§9).
+
+## 13. The triad
+
+Ecumene is one of three tools that together make a universe for a space game:
+
+| Tool | Makes | Built as |
+|---|---|---|
+| **StarCanopy** | The sky: nebulae, the galaxy, the stars | C++, OpenGL 3.3, baked cube maps |
+| **Ecumene** | Round worlds: planets, large moons, dwarf planets, rings | C++, SDL3 GPU, baked cube maps |
+| **asteroid-generator** | Small bodies: asteroids, small moons, ring moonlets | Python in Blender, meshes and baked maps |
+
+Each stays a separate program with its own principles, stack and release, and each
+is useful alone. They work together through things that are cheap to agree on, not
+through shared code:
+
+- **Conventions.** One document of map conventions -- encodings, normal
+  convention, ORM packing, height scale, the metadata file -- that all three
+  write to, so a game loads every asset the same way (§7).
+- **Hand-offs.** Ecumene hands moons too small to be round to the asteroid
+  generator as a description (size, kind, albedo, crater density) it can bake
+  (§6.6). A world's star and its light colour can come from the same place in the
+  galaxy StarCanopy's sky is seen from.
+- **Context.** Ecumene's viewer shows a world against a StarCanopy sky, lit by a
+  stand-in sun, and can place asteroid-generator meshes beside it, so each tool's
+  work is judged in the company it will be seen in. It reads their outputs; it
+  never bakes them (`fence #7`).
+
+A shared system description -- a star, its worlds, their moons and rings, the sky
+it is seen against -- that drives all three is a possible later step, recorded
+here so the conventions leave room for it. It is not planned yet.
+
+## 14. Open questions
+
+None at present. What a particular game supports is that game's concern, met by
+its export profile (§7), not an open question here.
+
+Settled 2026-11-02: the GPU API (SDL3 GPU, §2), the licence (GPLv3), erosion
+(real, as its own planned step, §6.1), and the viewer (written fresh, nothing
+ported from other renderers, §9), and export profiles that fold unsupported maps
+into supported ones (§7).
