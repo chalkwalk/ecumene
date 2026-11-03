@@ -22,7 +22,7 @@ void add_giant_params(std::vector<Param> &params)
                       true});
     for (const flow::GiantParam &g : flow::giant_params()) {
         std::string k = g.key;
-        if (g.ring || k == "radius_km" || k == "rotation_h" || k == "gravity")
+        if (k == "radius_km" || k == "rotation_h" || k == "gravity")
             continue;
         keys.push_back("giant." + k);
         double lo = g.wild_low, hi = g.wild_high;
@@ -32,6 +32,8 @@ void add_giant_params(std::vector<Param> &params)
             lo = 0, hi = 2;
         else if (k == "equator_width")
             hi = 60;   // veiled worlds (Venus, Titan) draw up to 60
+        else if (k == "ring_ice")
+            lo = -1, hi = 1;   // -1: from the temperature
         const char *unit = k == "temperature" ? "K" : k == "jet_speed" ? "m/s" : k == "equator_width" ? "deg"
                            : k == "hue" ? "deg" : k == "haze_scale" || k == "storm_max" ? "rad" : "";
         params.push_back({keys.back().c_str(), g.integer ? ParamKind::Integer : ParamKind::Number, unit, lo, hi,

@@ -12,7 +12,8 @@
 
 - `NAME` is the world's name (`name` in its world file, or the file's name)
 - `MAP` is `albedo`, `normal`, `height`, `orm`, and where a world has them
-  `clouds` and `emission`; later `detail_*` and `ring`
+  `clouds` and `emission`; later `detail_*`. A ringed world also has
+  `NAME_ring.png`, one image (no faces)
 - `FACE` is `px`, `nx`, `py`, `ny`, `pz` or `nz`, or `equirect` for the
   equirectangular view
 - `EXT` is `png` (always) or `exr` (linear half float, on by default)
@@ -69,6 +70,7 @@ and for engines that want it; the cube faces are the primary output.
 | `orm` | 8-bit linear RGB | linear RGB | R occlusion, G roughness, B metallic |
 | `clouds` | 8-bit linear RGBA | linear RGBA | Optional, only where a world has high cloud: RGB its colour (not premultiplied), A its cover, drawn above the surface |
 | `emission` | 8-bit sRGB RGB, over `scale` | linear RGB | Optional, only where something glows (lava, hot giants): radiance in units of a white surface lit face-on by the Sun at Earth, so add it to the lit colour as it is. The PNG holds it divided by `scale` in `_world.json`; rock under ~900 K is left out |
+| `ring` | 8-bit sRGB RGB, cover in A | 512 x 512, radius across, azimuth down | Optional, a ringed world's: particle albedo in RGB, cover 1 - exp(-tau) in A. Columns run from `inner_r` to `outer_r` planet radii (`_world.json`), rows round the ring from -pi; the ring's own edges, its Roche limit and ice fraction are there too. Every row alike but for arcs and spokes |
 
 **Normals** are in a tangent space tied to the globe, not to faces, so they are
 the same in every layout: X east, Y north, Z up (out of the surface). This is the

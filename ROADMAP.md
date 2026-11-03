@@ -190,8 +190,12 @@ The real simulation, as its own step after wet worlds first work (`DESIGN.md
 
 ### Rings
 
-- [ ] `rings.py` ported: Roche limit, moon gaps, ringlets, arcs, spokes
-- [ ] The ring texture and its radii in every export layout
+- [x] `rings.py` ported: Roche limit, moon gaps, ringlets, arcs, spokes
+      (`src/flow/rings.cpp`, Python's random stream in `pyrandom.hpp`; the
+      texture byte for byte and the radii exactly as rings.py gives them for
+      every ringed fluid_advect description, `tests/test_rings.cpp`)
+- [~] The ring texture and its radii in every export layout (`NAME_ring.png` and
+      `_world.json` radii; not yet ring_atlas.py's game rows)
 
 ## The triad
 

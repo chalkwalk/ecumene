@@ -10,6 +10,7 @@
 #include "core/gpu.hpp"
 #include "core/world.hpp"
 #include "flow/giant.hpp"
+#include "flow/rings.hpp"
 
 namespace ecumene {
 
@@ -21,6 +22,7 @@ struct BakedWorld {
     std::vector<float> clouds;      // optional: white high cloud, cover in alpha (empty: none)
     std::vector<float> emission;    // optional: glow, linear RGB (A unused), in units of a white
                                     // surface under the Sun at Earth (src/core/glow.hpp); empty: none
+    flow::Ring ring;                // optional: a giant's ring (giant.rings = 1); size 0: none
     std::vector<float> direction;   // each texel's direction, for tests
     double height_min_m = 0, height_max_m = 0;
     double emission_max = 0;        // the brightest emission channel (a PNG stores emission over it)

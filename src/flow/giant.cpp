@@ -10,6 +10,8 @@
 #include <sstream>
 #include <stdexcept>
 
+#include "flow/pyrandom.hpp"
+
 // Compiled with -ffp-contract=off (CMakeLists.txt): every operation rounds as
 // Python's does, so the options match new_planet.py's to the last digit.
 
@@ -132,83 +134,15 @@ class NativeRandom : public Random {
     uint64_t state_;
 };
 
-// Python's random.Random: MT19937, seeded by init_by_array.
-class PyRandom : public Random {
+// Python's random.Random (pyrandom.hpp), as a Random.
+class PythonRandom : public Random {
   public:
-    explicit PyRandom(uint32_t seed)
-    {
-        init_genrand(19650218U);
-        // init_by_array with the key [seed]
-        uint32_t i = 1, j = 0;
-        for (int k = N; k; k--) {
-            mt_[i] = (mt_[i] ^ ((mt_[i - 1] ^ (mt_[i - 1] >> 30)) * 1664525U)) + seed + j;
-            i++;
-            j = 0;
-            if (i >= N) {
-                mt_[0] = mt_[N - 1];
-                i = 1;
-            }
-        }
-        for (int k = N - 1; k; k--) {
-            mt_[i] = (mt_[i] ^ ((mt_[i - 1] ^ (mt_[i - 1] >> 30)) * 1566083941U)) - i;
-            i++;
-            if (i >= N) {
-                mt_[0] = mt_[N - 1];
-                i = 1;
-            }
-        }
-        mt_[0] = 0x80000000U;
-        mti_ = N;
-    }
-
-    double random() override
-    {
-        uint32_t a = genrand() >> 5, b = genrand() >> 6;
-        return (a * 67108864.0 + b) * (1.0 / 9007199254740992.0);
-    }
-
-    // _randbelow_with_getrandbits
-    uint32_t below(uint32_t n) override
-    {
-        int k = 0;
-        while (k < 32 && (n >> k))
-            k++;
-        auto bits = [&]() { return k == 0 ? 0U : genrand() >> (32 - k); };
-        uint32_t r = bits();
-        while (r >= n)
-            r = bits();
-        return r;
-    }
+    explicit PythonRandom(uint32_t seed) : py_(seed) {}
+    double random() override { return py_.random(); }
+    uint32_t below(uint32_t n) override { return py_.below(n); }
 
   private:
-    static constexpr uint32_t N = 624, M = 397;
-
-    void init_genrand(uint32_t s)
-    {
-        mt_[0] = s;
-        for (uint32_t i = 1; i < N; i++)
-            mt_[i] = 1812433253U * (mt_[i - 1] ^ (mt_[i - 1] >> 30)) + i;
-    }
-
-    uint32_t genrand()
-    {
-        if (mti_ >= N) {
-            for (uint32_t k = 0; k < N; k++) {
-                uint32_t y = (mt_[k] & 0x80000000U) | (mt_[(k + 1) % N] & 0x7fffffffU);
-                mt_[k] = mt_[(k + M) % N] ^ (y >> 1) ^ ((y & 1U) ? 0x9908b0dfU : 0U);
-            }
-            mti_ = 0;
-        }
-        uint32_t y = mt_[mti_++];
-        y ^= y >> 11;
-        y ^= (y << 7) & 0x9d2c5680U;
-        y ^= (y << 15) & 0xefc60000U;
-        y ^= y >> 18;
-        return y;
-    }
-
-    uint32_t mt_[N];
-    uint32_t mti_ = N + 1;
+    PyRandom py_;
 };
 
 // Python's repr() of a float.
@@ -886,7 +820,7 @@ void parse_hex(const std::string &h, float rgb[3])
 GiantOptions derive_giant(const GiantDescription &d, GiantRandom random)
 {
     if (random == GiantRandom::Python) {
-        PyRandom rng(d.seed);
+        PythonRandom rng(d.seed);
         return Derivation(d, {&rng, &rng, &rng, &rng, &rng}, true).run();
     }
     NativeRandom jets(d.seed), poles(d.seed + 0x9e3779b9U), bands(d.seed + 0x3c6ef372U),

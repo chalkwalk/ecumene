@@ -221,6 +221,11 @@ std::vector<std::string> write_world(const World &world, const BakedWorld &b, co
         }
     }
 
+    if (b.ring.size > 0) {
+        files.push_back(path_of(world.name + "_ring.png"));
+        write_png8(files.back(), b.ring.size, b.ring.size, 4, b.ring.rgba);
+    }
+
     std::ostringstream j;
     j << std::setprecision(9);
     j << "{\n"
@@ -245,8 +250,15 @@ std::vector<std::string> write_world(const World &world, const BakedWorld &b, co
       << (b.emission.empty()
               ? std::string()
               : ",\n    \"emission\": {\"encoding\": \"srgb\", \"channels\": \"rgb\", \"scale\": " +
-                    std::to_string(emission_scale(b)) + ", \"unit\": \"white surface under the Sun at Earth\"}")
-      << "\n"
+                    std::to_string(emission_scale(b)) + ", \"unit\": \"white surface under the Sun at Earth\"}");
+    if (b.ring.size > 0)
+        j << ",\n    \"ring\": {\"encoding\": \"srgb\", \"channels\": \"rgb,cover\", "
+             "\"layout\": \"radius across, azimuth down from -pi\", \"size\": " << b.ring.size
+          << ", \"inner_r\": " << b.ring.window_inner << ", \"outer_r\": " << b.ring.window_outer
+          << ", \"ring_inner_r\": " << b.ring.inner << ", \"ring_outer_r\": " << b.ring.outer
+          << ", \"roche_r\": " << b.ring.roche << ", \"ice\": " << b.ring.ice
+          << ", \"unit\": \"planet radii\"}";
+    j << "\n"
       << "  }\n"
       << "}\n";
     files.push_back(path_of(world.name + "_world.json"));

@@ -30,7 +30,7 @@ struct GiantParam {
     double low, high;           // the realistic range
     double wild_low, wild_high;
     bool integer;               // a count
-    bool ring;                  // a ring parameter (accepted, not yet used)
+    bool ring;                  // a ring parameter (src/flow/rings.cpp)
     const char *effect;
 };
 

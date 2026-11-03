@@ -16,10 +16,11 @@
 | `body.obliquity_deg` | number | deg | 0 to 180 | Axial tilt. Sets the seasons, and with them how far ice caps reach. *Not yet used.* |
 | `body.tidally_locked` | true/false |  |  | One face always toward the star: a day side and a night side instead of bands. *Not yet used.* |
 | `body.age_gyr` | number | Gyr | 0.01 to 13 | Age. Older surfaces carry more craters and more weathering. *Not yet used.* |
-| `star.insolation` | number | Earth = 1 | 0.0001 to 5000 | Light received. Sets temperature, and through it clouds, ice and seas. *Not yet used.* |
+| `star.insolation` | number | Earth = 1 | 0.0001 to 5000 | Light received. Sets temperature, and through it clouds, ice and seas. |
 | `star.spectral_type` | text |  |  | The star's type ("G2"). Sets the light's colour. *Not yet used.* |
-| `composition.water` | number | km | 0 to 500 | Water as a global layer. From dry, through lakes and seas, to an ocean world. *Not yet used.* |
-| `composition.atmosphere_bar` | number | bar | 0 to 1000 | Surface pressure. Above about 10 bar the surface is hidden and the cloud tops are what is seen. *Not yet used.* |
+| `composition.water` | number | km | 0 to 500 | Water as a global layer. From dry, through lakes and seas, to an ocean world. |
+| `composition.atmosphere_bar` | number | bar | 0 to 1000 | Surface pressure. The air veils a rocky surface by its optical depth: Earth's a little, above about 10 bar entirely, so the cloud tops (the `giant.*` deck, or a plain veil) are what is seen. It also warms the surface by a greenhouse: airless 255 K at Earth's sunlight, Earth 288 K at 1 bar, Venus ~745 K. |
+| `composition.haze` | number | per bar | 0 to 20 | Haze, as optical depth per bar beyond the clear gas's 0.1: photochemical smog such as Titan's (about 4). It veils the surface and turns a plain veil from blue to orange. |
 | `composition.atmosphere` | text |  |  | The main gas: "co2", "n2", "h2", ... *Not yet used.* |
 | `history.crater_density` | number |  | 0 to 1 | 0 a young surface, 1 saturated with craters. *Not yet used.* |
 | `history.volcanism` | number |  | 0 to 1 | How much of the surface lava has flooded and built. *Not yet used.* |
@@ -73,3 +74,49 @@
 | `giant.polar_north` | integer |  | 0 to 3 | 0 banded, 1 polygon wave, 2 ring of cyclones, 3 calm cap. |
 | `giant.polar_south` | integer |  | 0 to 3 | As polar_north. |
 | `giant.cirrus` | number |  | 0 to 1 | High white cloud above the deck, thresholded at 4 - 2 x this deviations. |
+| `giant.rings` | integer |  | 0 to 1 | 1: this planet has a ring. Drawn with chance 0.4. |
+| `giant.ring_tau` | number |  | 0.01 to 5 | Typical optical depth: 0.01 a ghost, 1 half hides what is behind it, 3 opaque. |
+| `giant.ring_inner` | number |  | 1.05 to 2.8 | Inner edge, planet radii. In the lab anything inside 1.54 is cut. |
+| `giant.ring_width` | number |  | 0.1 to 1 | Outer edge, as a share of the way from the inner edge to the Roche limit. |
+| `giant.ring_ice` | number |  | -1 to 1 | Ice fraction, 0 to 1; sets colour and density, so the Roche limit. -1: from temperature. |
+| `giant.ring_age` | number |  | 0.01 to 8 | Gyr. Older is darker and redder or greyer, most where thin. |
+| `giant.ring_moons` | integer |  | 0 to 9 | Moons near the ring. Each cuts gaps; moonlets inside the ring cut lanes. |
+| `giant.ring_moon_mass` | number |  | 1e-10 to 1e-05 | Largest moon over the planet, by mass. Heavier cuts wider. |
+| `giant.ring_fill` | number |  | 0 to 1 | 1: a broad sheet with gaps; 0: separate narrow ringlets. |
+| `giant.ring_count` | integer |  | 1 to 60 | Ringlets, where ring_fill is low; regions of the sheet, where high. |
+| `giant.ring_texture` | number |  | 0 to 1 | Fine irregular structure of a dense sheet (viscous instabilities). |
+| `giant.ring_dust` | number |  | 0 to 1 | Strength of faint dust rings beyond the sheet. |
+| `giant.ring_arcs` | integer |  | 0 to 6 | Ringlets broken into clumped arcs. Needs the patched lab. |
+| `giant.ring_spokes` | number |  | 0 to 1 | Dark radial spokes at synchronous orbit, if that lies in the ring. Needs the patched lab. |
+| `giant.ring_stain` | number |  | -1 to 1 | What darkens it: -1 grey carbon, +1 red organics. |
+| `rock.albedo` | number |  | 0.03 to 0.7 | Mean albedo. |
+| `rock.craters` | number |  | 0 to 1 | Crater cover: 1 saturated, an ancient surface; low, a young one. |
+| `rock.crater_slope` | number |  | 1.6 to 2.6 | Size distribution, N(>D) ~ D^-this. Higher: more small craters. |
+| `rock.largest_basin` | number | km | 100 to 4000 | km across. Capped at a little over the radius. |
+| `rock.degradation` | number |  | 0 to 1 | How far age softens old craters. |
+| `rock.roughness` | number | km | 0.05 to 2.5 | Crust relief beneath the craters, km. |
+| `rock.volcanism` | number |  | 0 to 0.6 | Share of the world that lava fills. |
+| `rock.flood_time` | number |  | 0.1 to 0.95 | When, from 0 to 1 of the crater record. Late: lava with few craters on it. |
+| `rock.mare_dark` | number |  | 0 to 0.8 | How much darker lava is than the highlands. |
+| `rock.rays` | number |  | 0 to 0.5 | Share of the record young enough to have rays and bright floors. |
+| `rock.iron` | number |  | 0 to 1 | Rock from grey to warm. |
+| `rock.ice` | number |  | 0 to 0.8 | Ice in the crust: craters dig up bright ice through a dark lag. |
+| `rock.dichotomy` | number |  | 0 to 1 | Low smooth plains over one hemisphere, km of drop / 4. |
+| `rock.shields` | integer |  | 0 to 8 | Giant shield volcanoes. |
+| `rock.rift` | number |  | 0 to 1 | A canyon system. |
+| `rock.dust` | number |  | 0 to 1 | Bright dust on the heights and dark rock between; fills small craters. |
+| `rock.rust` | number |  | 0 to 1 | Oxidised dust, grey to red. |
+| `rock.caps` | number | deg | 0 to 90 | Latitude of the polar caps; 0 none. |
+| `rock.atmosphere` | number |  | 0 to 1 | Brightness of a thin air in the lab; 0 airless. *Not yet used.* |
+| `rock.valleys` | number |  | 0 to 1 | Old river networks carved downhill through the highlands. |
+| `rock.clouds` | number |  | 0 to 1 | Thin ice cloud: streaks, polar hoods, and plumes behind tall volcanoes. |
+| `rock.dust_storms` | integer |  | 0 to 4 | Regional dust storms, a tan cloud deck over part of the world. |
+| `rock.sulfur` | number |  | 0 to 1 | A tidally heated volcanic surface: yellow, white and orange sulfur compounds. |
+| `rock.paterae` | integer |  | 0 to 200 | Dark volcanic calderas; some ringed by red plume fall. |
+| `rock.lineae` | integer |  | 0 to 600 | Cracks in an ice shell over an ocean: long ridges and scalloped cycloids. |
+| `rock.chaos` | number |  | 0 to 1 | Mottled regions where the shell broke up. |
+| `rock.nitrogen` | number |  | 0 to 0.5 | Share of the world under a young, convecting nitrogen-ice sheet in the deepest basin (Pluto's Sputnik Planitia). |
+| `rock.cell_km` | number |  | 5 to 200 | Size of the nitrogen sheet's convection cells, km. |
+| `rock.tholins` | number |  | 0 to 1 | Dark red-brown haze fallout over the low latitudes (Pluto's Cthulhu); fresh ice stays clean. |
+| `rock.continents` | number |  | 0 to 1.5 | Continental crust: plateaus about 5 km above the ocean floors, with mountain ranges (plate tectonics). |
+| `rock.erosion` | number |  | 0 to 3 | Rivers cutting valleys down to the sea, with rain gathered along the drainage (needs water). |

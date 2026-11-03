@@ -1,5 +1,4 @@
 # saturn, from fluid_advect planets/desc/saturn.planet (6f601ac).
-# Not yet lifted: rings = 1, ring_spokes = 0.8
 look = 1
 seed = 1
 name = "saturn"
@@ -22,3 +21,5 @@ haze = 0.45
 detail = 0.45
 turbulence = 0.4
 storms = 0
+rings = 1
+ring_spokes = 0.8

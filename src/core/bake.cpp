@@ -325,6 +325,16 @@ flow::GiantDescription giant_description(const World &world)
     return d;
 }
 
+// A ring, for a world with giant.rings = 1 (fluid_advect's rings.py).
+static void add_ring(const World &world, BakedWorld &out)
+{
+    if (number(world, "giant.rings", 0) < 1)
+        return;
+    out.ring = flow::make_ring(giant_description(world));
+    std::fprintf(stderr, "%s: ring %.2f to %.2f planet radii, Roche limit %.2f, ice %.2f\n", world.name.c_str(),
+                 out.ring.inner, out.ring.outer, out.ring.roche, out.ring.ice);
+}
+
 BakedWorld bake_world(Device &device, const World &world, int size, const BakeOptions &options)
 {
     if (size < 8 || size > 8192)
@@ -360,11 +370,13 @@ BakedWorld bake_world(Device &device, const World &world, int size, const BakeOp
         }
         out.direction = directions(size);
         settle_emission(out);
+        add_ring(world, out);
         return out;
     }
     if (is_giant(world)) {
         BakedWorld out = bake_giant(device, world, size, options);
         settle_emission(out);
+        add_ring(world, out);
         return out;
     }
     return bake_empty(device, size);
