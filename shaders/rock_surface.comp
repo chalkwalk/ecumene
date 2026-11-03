@@ -239,6 +239,10 @@ void main()
     imageStore(uAlbedo, t.xy, vec4(albedo(d, i), 1.0));
     imageStore(uNormal, t.xy, vec4(tangent, 0.0));
     imageStore(uHeight, t.xy, vec4(h_out * 1000.0, 0.0, 0.0, 0.0));
-    imageStore(uOrm, t.xy, vec4(1.0, mix(1.0, 0.12, wet), 0.0, 0.0));
+    // Open sea is glossy at a planet's scale too: its waves' slopes (Cox and
+    // Munk: ~0.2 rms in a moderate wind) give a roughness of ~0.4, a broad
+    // glint; sea ice is rough.
+    float open_sea = wet * (1.0 - smooth01((268.0 - temperature(d, height[i]) - climate[i].x) / 8.0));
+    imageStore(uOrm, t.xy, vec4(1.0, mix(1.0, 0.4, open_sea), 0.0, 0.0));
     imageStore(uEmission, t.xy, vec4(glow(d, i), 0.0));   // occlusion (set on the CPU), roughness, not metal
 }

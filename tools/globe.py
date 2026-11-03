@@ -2,6 +2,9 @@
 # Lit globes from an Ecumene bake's equirects: albedo with relief from the
 # normal map, clouds over it, and emission added (tone-mapped, so a lava
 # world's glow saturates gently). One light, one exposure for every world.
+# Physically based where the bake says so: Lambert diffuse times the
+# occlusion, and GGX specular (Smith masking, Schlick Fresnel) from the ORM
+# map's roughness, so a sea shows the sun's glint and rough land none.
 import json, os
 import numpy as np
 from PIL import Image
@@ -27,6 +30,20 @@ def sample(img, lat, lon):
     x1 = (x0 + 1) % w; x0 %= w
     return (img[y0, x0] * (1 - ax) + img[y0, x1] * ax) * (1 - ay) + (img[y0 + 1, x0] * (1 - ax) + img[y0 + 1, x1] * ax) * ay
 
+def specular(N, L, rough, f0=0.02):
+    # GGX: the light reflected toward the viewer (+z) for unit sun, times N.L.
+    V = np.array([0.0, 0.0, 1.0])
+    H = (L + V) / np.linalg.norm(L + V)
+    nl = np.clip((N * L).sum(-1, keepdims=True), 0, 1)
+    nv = np.clip(N[..., 2:3], 1e-4, 1)
+    nh = np.clip((N * H).sum(-1, keepdims=True), 0, 1)
+    a2 = np.maximum(rough * rough, 1e-3) ** 2
+    D = a2 / (np.pi * (nh * nh * (a2 - 1) + 1) ** 2)
+    k = a2 ** 0.5 / 2
+    G = nl / (nl * (1 - k) + k) * nv / (nv * (1 - k) + k)
+    F = f0 + (1 - f0) * (1 - float(np.clip(V @ H, 0, 1))) ** 5
+    return D * G * F / (4 * nv) * np.ones(3)
+
 def globe(bake_dir, name, n=480, lon0=0.0, relief=1.0, night=False, glow_exposure=2.2, tilt=0.0):
     # night: the side away from the star, lit only by its own glow (at glow_exposure);
     # tilt: the north pole leans toward the viewer by this many radians
@@ -34,6 +51,7 @@ def globe(bake_dir, name, n=480, lon0=0.0, relief=1.0, night=False, glow_exposur
     meta = json.load(open(f'{bake_dir}/{name}_world.json'))
     albedo = load(p('albedo'), True)
     normal = load(p('normal'), False)
+    orm = load(p('orm'), False) if os.path.exists(p('orm')) else None
     clouds = load(p('clouds'), False) if os.path.exists(p('clouds')) else None
     emission = None
     if 'emission' in meta['maps'] and os.path.exists(p('emission')):   # a stale file has no entry
@@ -59,7 +77,13 @@ def globe(bake_dir, name, n=480, lon0=0.0, relief=1.0, night=False, glow_exposur
     geo = np.clip((up * L).sum(-1), 0, 1)[..., None]
     lit = lit * np.clip(geo * 8, 0, 1)   # no relief light past the terminator
     a = sample(albedo, lat, lon)[..., :3]
-    col = a * lit * 2.2 + a * 0.015
+    occ = 1.0
+    if orm is not None:
+        o = sample(orm, lat, lon)
+        occ = o[..., 0:1]
+    col = a * lit * occ * 2.2 + a * 0.015
+    if orm is not None:
+        col = col + specular(N, L, o[..., 1:2]) * np.clip(geo * 8, 0, 1) * 2.2
     if night:
         col = a * 0.0
         geo = geo * 0.0
