@@ -94,7 +94,9 @@ std::vector<SweepStep> sweep(Device &device, const World &world, const SweepOpti
     auto bake_at = [&](double v, std::string *note, std::vector<float> *img) {
         World wd = world;
         wd.numbers[o.key] = v;
-        BakedWorld b = bake_world(device, wd, o.size, o.bake);
+        BakeOptions one = o.bake;
+        one.bake_down = true;   // the look as seen: the air composed over the surface
+        BakedWorld b = bake_world(device, wd, o.size, one);
         if (note)
             *note = b.note;
         std::vector<float> im = equirect(b, w);

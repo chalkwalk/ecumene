@@ -108,6 +108,29 @@ def globe(bake_dir, name, n=480, lon0=0.0, relief=1.0, night=False, glow_exposur
         c = sample(clouds, lat, lon)
         cover = c[..., 3:4]
         col = col * (1 - cover) + c[..., :3] * geo * 2.2 * cover
+    air = meta['maps'].get('air')
+    if air is not None:
+        # The air as its own layer over the surface and its clouds (the
+        # bake's layers): seen by its cover, lit by its own normal.
+        q = lambda m: f'{bake_dir}/{name}_air_{m}_equirect.png'
+        ca = air['cover']
+        aa = sample(load(q('albedo'), True), lat, lon)[..., :3]
+        an = sample(load(q('normal'), False), lat, lon)[..., :3] * 2 - 1
+        AN = an[..., 0:1] * east + an[..., 1:2] * north + an[..., 2:3] * up
+        AN /= np.linalg.norm(AN, axis=-1, keepdims=True) + 1e-9
+        alit = np.clip((AN * L).sum(-1), 0, 1)[..., None] * np.clip(geo * 8, 0, 1)
+        acol = aa * alit * 2.2 + aa * 0.015
+        if 'clouds' in air['maps']:
+            ac = sample(load(q('clouds'), False), lat, lon)
+            acol = acol * (1 - ac[..., 3:4]) + ac[..., :3] * geo * 2.2 * ac[..., 3:4]
+        if night:
+            acol = acol * 0.0
+        col = col * (1 - ca) + acol * ca
+        if emission is not None:
+            emission = emission * (1 - ca)
+        if 'emission' in air['maps']:
+            ae = load(q('emission'), True)[..., :3] * air['emission_scale'] * ca
+            emission = ae if emission is None else emission + ae
     if emission is not None:
         e = sample(emission, lat, lon) * (1 - 0.7 * cover)
         m = e.max(-1, keepdims=True)   # tone-map by the brightest channel: the glow keeps its colour

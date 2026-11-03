@@ -161,10 +161,12 @@ int main()
 
     // Under an atmosphere: the surface fades into a plain veil as the
     // pressure rises, smoothly, and the height stays the surface's.
-    auto at = [&](double bar) {
+    auto at = [&](double bar, bool down = true) {
         std::string toml = "look = 1\nseed = 3\n[body]\nradius_km = 1737\ngravity = 1.62\n[rock]\ncraters = 1\n"
                            "[composition]\natmosphere_bar = " + std::to_string(bar) + "\n";
-        return bake_world(*device, parse_world(toml, "veiled"), 32);
+        BakeOptions o;
+        o.bake_down = down;
+        return bake_world(*device, parse_world(toml, "veiled"), 32, o);
     };
     auto spread = [](const BakedWorld &w) {   // rms deviation of the albedo's green channel
         double m = 0, v = 0;
@@ -181,6 +183,21 @@ int main()
     std::fprintf(stderr, "rocky: albedo spread under 0, 1, 4, 100 bar: %.4f %.4f %.4f %.4f\n", s0, s1, s2, s3);
     CHECK(s0 > s1 && s1 > s2 && s2 > s3 && s3 < 1e-4);
     CHECK(thick.height == clear.height);
+    // As layers: the surface is the airless one's, the air a layer over it
+    // that composes to the baked-down maps.
+    BakedWorld layered = at(4, false);
+    CHECK(layered.air != nullptr && clear.air == nullptr);
+    CHECK(layered.albedo == clear.albedo && layered.height == clear.height);
+    double worst_compose = 0;
+    if (layered.air) {
+        const float c = float(layered.air_cover);
+        for (std::size_t t = 0; t < mid.albedo.size(); t++)
+            worst_compose = std::max(worst_compose, double(std::abs(
+                mid.albedo[t] - ((1 - c) * layered.albedo[t] + c * layered.air->albedo[t]))));
+        std::fprintf(stderr, "rocky: 4 bar as layers: air cover %.3f, composes to the baked-down albedo within %.1e\n",
+                     layered.air_cover, worst_compose);
+    }
+    CHECK(worst_compose < 1e-5);
 
     // Water and climate: an Earth-like world repeats, its sea covers about
     // what Earth's does, and the sea is flat (no height below its level).
@@ -317,6 +334,7 @@ int main()
         few.particles = 3000;   // the deck's detail does not matter here; its speed does
         few.warmup = 100;
         few.solver_res = 32;
+        few.bake_down = true;   // the world as seen, air and all
         return bake_world(*device, parse_world(toml, "sized"), 32, few);
     };
     BakedWorld neptune_rock = sized(20000, true), neptune_gas = sized(20000, false);

@@ -200,26 +200,32 @@ std::vector<std::string> write_world(const World &world, const BakedWorld &b, co
     std::vector<std::string> files;
     auto path_of = [&](const std::string &leaf) { return (fs::path(opt.dir) / leaf).string(); };
 
-    for (const MapSpec &m : MAPS) {
-        const std::vector<float> &map = b.*(m.data);
-        if (map.empty())
-            continue;
-        for (int f = 0; f < CUBE_FACES; ++f) {
-            std::string stem = world.name + "_" + m.name + "_" + CUBE_FACE_NAMES[f];
-            std::vector<float> face = face_of(map, b.size, f, opt.warped);
-            files.push_back(path_of(stem + ".png"));
-            write_png_image(files.back(), m, b, b.size, b.size, face);
-            if (opt.exr) {
-                files.push_back(path_of(stem + ".exr"));
-                write_exr_image(files.back(), m, b.size, b.size, face);
+    // A layer's maps: NAME_[prefix]MAP_FACE.png (and .exr), and equirects.
+    auto write_maps = [&](const BakedWorld &w, const std::string &prefix) {
+        for (const MapSpec &m : MAPS) {
+            const std::vector<float> &map = w.*(m.data);
+            if (map.empty())
+                continue;
+            for (int f = 0; f < CUBE_FACES; ++f) {
+                std::string stem = world.name + "_" + prefix + m.name + "_" + CUBE_FACE_NAMES[f];
+                std::vector<float> face = face_of(map, w.size, f, opt.warped);
+                files.push_back(path_of(stem + ".png"));
+                write_png_image(files.back(), m, w, w.size, w.size, face);
+                if (opt.exr) {
+                    files.push_back(path_of(stem + ".exr"));
+                    write_exr_image(files.back(), m, w.size, w.size, face);
+                }
+            }
+            if (opt.equirect) {
+                const int wd = 4 * w.size, ht = 2 * w.size;
+                files.push_back(path_of(world.name + "_" + prefix + m.name + "_equirect.png"));
+                write_png_image(files.back(), m, w, wd, ht, equirect_of(map, w.size, wd, ht));
             }
         }
-        if (opt.equirect) {
-            const int w = 4 * b.size, h = 2 * b.size;
-            files.push_back(path_of(world.name + "_" + m.name + "_equirect.png"));
-            write_png_image(files.back(), m, b, w, h, equirect_of(map, b.size, w, h));
-        }
-    }
+    };
+    write_maps(b, "");
+    if (b.air)
+        write_maps(*b.air, "air_");
 
     if (b.ring.size > 0) {
         files.push_back(path_of(world.name + "_ring.png"));
@@ -258,6 +264,18 @@ std::vector<std::string> write_world(const World &world, const BakedWorld &b, co
           << ", \"ring_inner_r\": " << b.ring.inner << ", \"ring_outer_r\": " << b.ring.outer
           << ", \"roche_r\": " << b.ring.roche << ", \"ice\": " << b.ring.ice
           << ", \"unit\": \"planet radii\"}";
+    if (b.air) {
+        const BakedWorld &air = *b.air;
+        j << ",\n    \"air\": {\"layer\": \"over the surface\", \"cover\": " << b.air_cover
+          << ", \"files\": \"NAME_air_MAP_FACE\", \"maps\": [\"albedo\", \"normal\", \"orm\""
+          << (air.height.empty() ? "" : ", \"height\"") << (air.clouds.empty() ? "" : ", \"clouds\"")
+          << (air.emission.empty() ? "" : ", \"emission\"") << "]";
+        if (!air.height.empty())
+            j << ", \"height_min_m\": " << air.height_min_m << ", \"height_max_m\": " << air.height_max_m;
+        if (!air.emission.empty())
+            j << ", \"emission_scale\": " << emission_scale(air);
+        j << ", \"compose\": \"surface * (1 - cover) + air * cover; the surface's clouds thin by 1 - cover\"}";
+    }
     j << "\n"
       << "  }\n"
       << "}\n";

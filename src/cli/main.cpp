@@ -20,8 +20,10 @@ namespace {
 const char *USAGE =
     "usage:\n"
     "  ecumene bake WORLD.toml [-o DIR] [--size N] [--particles N|auto] [--no-exr] [--no-equirect] [--warped]\n"
-    "               [--solver-res N] [--driver NAME]\n"
+    "               [--solver-res N] [--bake-down] [--driver NAME]\n"
     "      Bake a world's maps into DIR (default: out/NAME). N texels a face (default 256).\n"
+    "      The air over a rocky surface is its own layer (NAME_air_*); --bake-down composes it into\n"
+    "      the surface maps instead, for a renderer without layers.\n"
     "      --particles: a gas giant's particle count; auto keeps one density at every size.\n"
     "      --solver-res: the giant flow's storm solver, cells a face edge (default 256); 128 bakes a\n"
     "      giant in about half the time, with a coarser storm field.\n"
@@ -74,6 +76,8 @@ int cmd_bake(int argc, char **argv)
             bake.particles = v == "auto" ? 0 : std::stoi(v);
         } else if (a == "--solver-res")
             bake.solver_res = std::stoi(next());
+        else if (a == "--bake-down")
+            bake.bake_down = true;
         else if (a == "--no-exr")
             opt.exr = false;
         else if (a == "--no-equirect")

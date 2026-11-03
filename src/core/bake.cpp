@@ -362,9 +362,16 @@ BakedWorld bake_world(Device &device, const World &world, int size, const BakeOp
             bool flow = (is_giant(world) || env > 0) && visible < DECK_SKIPPED_ABOVE;
             BakedWorld deck = flow ? bake_giant(device, world, size, options)
                                    : plain_veil(size, vis.haze_share);
-            compose(out, deck, visible);
-            if (env > 0 && !deck.height.empty())
-                shape_to_deck(out, deck, env);
+            if (options.bake_down) {
+                compose(out, deck, visible);
+                if (env > 0 && !deck.height.empty())
+                    shape_to_deck(out, deck, env);
+            } else {
+                // The surface stays as it is; the air is a layer over it.
+                settle_emission(deck);
+                out.air = std::make_shared<BakedWorld>(std::move(deck));
+                out.air_cover = 1 - visible;
+            }
             char buf[80];
             std::snprintf(buf, sizeof buf, ", surface %.0f%% seen through %s", 100 * visible,
                           flow ? "the cloud deck" : "a veil");

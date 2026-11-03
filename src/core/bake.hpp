@@ -4,6 +4,7 @@
 // smooth grey.
 #pragma once
 
+#include <memory>
 #include <string>
 #include <vector>
 
@@ -27,6 +28,12 @@ struct BakedWorld {
     double height_min_m = 0, height_max_m = 0;
     double emission_max = 0;        // the brightest emission channel (a PNG stores emission over it)
     std::string note;               // what the derivation chose, in a few words (for logs and sweeps)
+    // The air over a rocky surface as a layer of its own (a veil, or a giant's
+    // deck over a sub-Neptune): its maps, and how much of it is seen over the
+    // surface, 1 - the surface's visibility. Null when the bake composed it
+    // into the surface maps (BakeOptions::bake_down) or there is no air to see.
+    std::shared_ptr<BakedWorld> air;
+    double air_cover = 0;
 };
 
 struct BakeOptions {
@@ -37,6 +44,9 @@ struct BakeOptions {
     // solver at 256 (memory-bound on an iGPU): 128 halves a bake, for
     // previews and sweeps, at a coarser storm field.
     int solver_res = 0;
+    // true: the air composed into the surface maps, one layer (as a renderer
+    // without layers wants); false: the surface clean, the air its own layer.
+    bool bake_down = false;
 };
 
 BakedWorld bake_world(Device &device, const World &world, int size, const BakeOptions &options = {});
