@@ -11,6 +11,7 @@
 #include "core/bake.hpp"
 #include "core/outputs.hpp"
 #include "core/params.hpp"
+#include "core/snis.hpp"
 #include "core/sweep.hpp"
 #include "core/derive.hpp"
 #include "core/world.hpp"
@@ -20,10 +21,11 @@ namespace {
 const char *USAGE =
     "usage:\n"
     "  ecumene bake WORLD.toml [-o DIR] [--size N] [--particles N|auto] [--no-exr] [--no-equirect] [--warped]\n"
-    "               [--solver-res N] [--bake-down] [--driver NAME]\n"
+    "               [--solver-res N] [--bake-down] [--snis] [--driver NAME]\n"
     "      Bake a world's maps into DIR (default: out/NAME). N texels a face (default 256).\n"
     "      The air over a rocky surface is its own layer (NAME_air_*); --bake-down composes it into\n"
     "      the surface maps instead, for a renderer without layers.\n"
+    "      --snis also writes DIR/snis/NAME-*N.png and NAME-planet.txt for SNIS's pbr_lab (--planet-maps).\n"
     "      --particles: a gas giant's particle count; auto keeps one density at every size.\n"
     "      --solver-res: the giant flow's storm solver, cells a face edge (default 256); 128 bakes a\n"
     "      giant in about half the time, with a coarser storm field.\n"
@@ -60,6 +62,7 @@ int cmd_bake(int argc, char **argv)
     int size = 256;
     ecumene::BakeOptions bake;
     ecumene::OutputOptions opt;
+    bool snis = false;
     for (int i = 0; i < argc; ++i) {
         std::string a = argv[i];
         auto next = [&]() -> std::string {
@@ -78,6 +81,8 @@ int cmd_bake(int argc, char **argv)
             bake.solver_res = std::stoi(next());
         else if (a == "--bake-down")
             bake.bake_down = true;
+        else if (a == "--snis")
+            snis = true;
         else if (a == "--no-exr")
             opt.exr = false;
         else if (a == "--no-equirect")
@@ -105,6 +110,11 @@ int cmd_bake(int argc, char **argv)
     ecumene::BakedWorld baked = ecumene::bake_world(*device, world, size, bake);
     auto files = ecumene::write_world(world, baked, opt);
     std::fprintf(stderr, "%s: %zu files in %s\n", world.name.c_str(), files.size(), opt.dir.c_str());
+    if (snis) {
+        auto lab = ecumene::write_snis(world, baked, opt.dir + "/snis", size);
+        std::fprintf(stderr, "%s: %zu files for SNIS's pbr_lab in %s/snis\n", world.name.c_str(), lab.size(),
+                     opt.dir.c_str());
+    }
     return 0;
 }
 
