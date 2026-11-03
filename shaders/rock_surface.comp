@@ -57,6 +57,13 @@ float temperature(vec3 d, float h)
 // the weather's own unevenness ragged-edges every belt. Within a belt the
 // ground varies: sand, red earth, pale salt flats and dark rock in the
 // deserts; steppe, savanna and grassland; boreal, temperate and rain forest.
+// Roughness by material, as SNIS's PBR lab measures its planets
+// (make_planet_maps.py): sea 0.45 (its waves, seen from space), ice and
+// snow 0.5, plants 0.8, rock and sand 0.9. climate_colour sets it.
+float g_rough = 0.9;
+
+float ridge_reef(vec3 d) { return 1.0 - abs(fbm(d, 18.0, 3, 0.5)); }
+
 vec3 climate_colour(vec3 d, uint i, float grain)
 {
     float h = height[i];
@@ -89,12 +96,27 @@ vec3 climate_colour(vec3 d, uint i, float grain)
     vec3 plants = mix(grass, forest, smooth01((wet - 0.45) / 0.25));
     float veg = smooth01((T - 254.0) / 10.0) * smooth01(wet * 2.6 - 0.25);   // tundra to about -20 C
     vec3 land = mix(bare, plants, veg) * (0.8 + 0.4 * grain);
-    land = mix(land, vec3(0.90, 0.92, 0.95), smooth01((255.0 - T) / 6.0));
+    float snow = smooth01((255.0 - T) / 6.0);
+    land = mix(land, vec3(0.90, 0.92, 0.95), snow);
+    float rough_land = mix(mix(0.9, 0.8, veg), 0.5, snow);
     land = mix(land, vec3(0.03, 0.07, 0.10), 0.75 * smooth01((river - 0.5) / 0.5));   // the river's water
     float depth = uSea - h;
-    vec3 ocean = mix(vec3(0.035, 0.17, 0.21), vec3(0.005, 0.03, 0.13), smooth01(depth / 0.3));
-    ocean = mix(ocean, vec3(0.85, 0.88, 0.92), smooth01((268.0 - T_sea) / 8.0));
-    return mix(land, ocean, smooth01(depth / 0.02));
+    // The sea: deep blue offshore; over the shelves the floor shows through,
+    // pale turquoise over the carbonate sand and reefs of warm shallows,
+    // dull green where the water is cold; silt clouds it near the coast.
+    float shelf = 1.0 - smooth01(depth / 0.35);
+    float tropic = smooth01((T_sea - 288.0) / 8.0);
+    vec3 shallow = mix(vec3(0.025, 0.11, 0.12), vec3(0.07, 0.30, 0.31), tropic);
+    float silt = shelf * shelf * smooth01(0.3 + 1.2 * fbm(d + vec3(1.7), 5.0, 4, 0.55)) * (0.3 + 0.7 * flood[i].x);
+    shallow = mix(shallow, vec3(0.09, 0.13, 0.09), 0.5 * silt);
+    float reef = tropic * smooth01((ridge_reef(d) - 0.82) / 0.06) * smooth01(1.0 - abs(depth - 0.12) / 0.1);
+    shallow = mix(shallow, vec3(0.16, 0.38, 0.34), 0.6 * reef);
+    vec3 ocean = mix(vec3(0.005, 0.03, 0.13), shallow, shelf * shelf);
+    float sea_ice = smooth01((268.0 - T_sea) / 8.0);
+    ocean = mix(ocean, vec3(0.85, 0.88, 0.92), sea_ice);
+    float sea = smooth01(depth / 0.02);
+    g_rough = mix(rough_land, mix(0.45, 0.5, sea_ice), sea);
+    return mix(land, ocean, sea);
 }
 
 float melt(vec3 d, uint i);
@@ -236,13 +258,10 @@ void main()
     float wet = uClimate * smooth01((uSea - height[i]) / 0.02);
     tangent = normalize(mix(tangent, vec3(0.0, 0.0, 1.0), max(wet, 0.8 * melt(d, i))));   // seas and lava lie flat
     float h_out = mix(height[i], max(height[i], uSea), uClimate);
-    imageStore(uAlbedo, t.xy, vec4(albedo(d, i), 1.0));
+    vec3 surface_albedo = albedo(d, i);   // sets g_rough where there is a climate
+    imageStore(uAlbedo, t.xy, vec4(surface_albedo, 1.0));
     imageStore(uNormal, t.xy, vec4(tangent, 0.0));
     imageStore(uHeight, t.xy, vec4(h_out * 1000.0, 0.0, 0.0, 0.0));
-    // Open sea is glossy at a planet's scale too: its waves' slopes (Cox and
-    // Munk: ~0.2 rms in a moderate wind) give a roughness of ~0.4, a broad
-    // glint; sea ice is rough.
-    float open_sea = wet * (1.0 - smooth01((268.0 - temperature(d, height[i]) - climate[i].x) / 8.0));
-    imageStore(uOrm, t.xy, vec4(1.0, mix(1.0, 0.4, open_sea), 0.0, 0.0));
+    imageStore(uOrm, t.xy, vec4(1.0, mix(0.9, g_rough, uClimate), 0.0, 0.0));
     imageStore(uEmission, t.xy, vec4(glow(d, i), 0.0));   // occlusion (set on the CPU), roughness, not metal
 }
