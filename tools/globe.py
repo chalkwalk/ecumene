@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # Lit globes from an Ecumene bake's equirects: albedo with relief from the
-# normal map, clouds over it, and emission added (tone-mapped, so a lava
-# world's glow saturates gently). One light, one exposure for every world.
+# normal map, clouds over it, and emission added (tone-mapped compressively,
+# so a lava world's hot and cooler melt both read). One light, one exposure for every world.
 # Physically based where the bake says so: Lambert diffuse times the
 # occlusion, and GGX specular (Smith masking, Schlick Fresnel) from the ORM
 # map's roughness, so a sea shows the sun's glint and rough land none.
@@ -103,7 +103,9 @@ def globe(bake_dir, name, n=480, lon0=0.0, relief=1.0, night=False, glow_exposur
     if emission is not None:
         e = sample(emission, lat, lon) * (1 - 0.7 * cover)
         m = e.max(-1, keepdims=True)   # tone-map by the brightest channel: the glow keeps its colour
-        col = col + e / np.maximum(m, 1e-9) * (1 - np.exp(-glow_exposure * m))
+        # A compressive curve (exposure times glow, to the 0.7): lava at 900 K
+        # is ~1/30 as bright as at 1400 K, and both should read.
+        col = col + e / np.maximum(m, 1e-9) * (1 - np.exp(-(glow_exposure * m) ** 0.7))
     out = np.zeros((n, n, 4)); out[..., :3] = srgb(col)
     out[..., 3] = np.clip((1 - np.sqrt(r2)) * n / 2, 0, 1)
     return Image.fromarray((out * 255 + 0.5).astype(np.uint8), 'RGBA')
