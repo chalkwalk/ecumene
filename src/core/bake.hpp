@@ -30,6 +30,11 @@ struct BakedWorld {
 struct BakeOptions {
     int particles = 0;   // a gas giant's particles; 0: auto, the same density at every size
     int warmup = 0;      // a gas giant's flow steps before baking; 0: the default (tests use fewer)
+    // The vorticity solver's cells a face edge, a power of two from 32 to
+    // 512; 0: the default, 256. Three quarters of a giant's bake time is the
+    // solver at 256 (memory-bound on an iGPU): 128 halves a bake, for
+    // previews and sweeps, at a coarser storm field.
+    int solver_res = 0;
 };
 
 BakedWorld bake_world(Device &device, const World &world, int size, const BakeOptions &options = {});

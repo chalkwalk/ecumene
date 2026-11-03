@@ -256,6 +256,7 @@ int main()
         BakeOptions few;
         few.particles = 3000;   // the deck's detail does not matter here; its speed does
         few.warmup = 100;
+        few.solver_res = 32;
         return bake_world(*device, parse_world(toml, "sized"), 32, few);
     };
     BakedWorld neptune_rock = sized(20000, true), neptune_gas = sized(20000, false);
@@ -268,6 +269,15 @@ int main()
                  worst_height);
     CHECK(worst_albedo < 1e-6 && worst_height < 1e-3);
     BakedWorld rocky_small = sized(6000, true);
+    bool refused = false;
+    try {
+        BakeOptions odd;
+        odd.solver_res = 100;   // not a power of two
+        bake_world(*device, parse_world("look = 1\n[giant]\ntemperature = 70\n", "odd"), 16, odd);
+    } catch (const std::invalid_argument &) {
+        refused = true;
+    }
+    CHECK(refused);
     CHECK(rocky_small.note.find("seen through") == std::string::npos);
 
     return test_result("rocky");

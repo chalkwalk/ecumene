@@ -20,11 +20,14 @@ namespace {
 const char *USAGE =
     "usage:\n"
     "  ecumene bake WORLD.toml [-o DIR] [--size N] [--particles N|auto] [--no-exr] [--no-equirect] [--warped]\n"
-    "               [--driver NAME]\n"
+    "               [--solver-res N] [--driver NAME]\n"
     "      Bake a world's maps into DIR (default: out/NAME). N texels a face (default 256).\n"
     "      --particles: a gas giant's particle count; auto keeps one density at every size.\n"
+    "      --solver-res: the giant flow's storm solver, cells a face edge (default 256); 128 bakes a\n"
+    "      giant in about half the time, with a coarser storm field.\n"
     "      --warped writes faces in Ecumene's own equi-angular layout, not as cube maps.\n"
-    "  ecumene sweep WORLD.toml KEY FROM TO [--steps N] [--log] [--size N] [-o STRIP.png] [--driver NAME]\n"
+    "  ecumene sweep WORLD.toml KEY FROM TO [--steps N] [--log] [--size N] [-o STRIP.png] [--solver-res N]\n"
+    "                [--driver NAME]\n"
     "      Bake the world at N values of KEY (default 8, size 128) and report how much its look\n"
     "      changes between neighbours; a step that changes far more than the rest is baked again at its\n"
     "      midpoint, and flagged as a seam if one half still holds nearly all of the change.\n"
@@ -69,7 +72,9 @@ int cmd_bake(int argc, char **argv)
         else if (a == "--particles") {
             std::string v = next();
             bake.particles = v == "auto" ? 0 : std::stoi(v);
-        } else if (a == "--no-exr")
+        } else if (a == "--solver-res")
+            bake.solver_res = std::stoi(next());
+        else if (a == "--no-exr")
             opt.exr = false;
         else if (a == "--no-equirect")
             opt.equirect = false;
@@ -149,6 +154,8 @@ int cmd_sweep(int argc, char **argv)
             o.size = std::stoi(next());
         else if (a == "-o")
             o.strip = next();
+        else if (a == "--solver-res")
+            o.bake.solver_res = std::stoi(next());
         else if (a == "--driver")
             driver = next();
         else if (a.size() > 1 && a[0] == '-' && !(a[1] >= '0' && a[1] <= '9') && a[1] != '.')

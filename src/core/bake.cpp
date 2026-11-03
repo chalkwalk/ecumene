@@ -95,6 +95,12 @@ BakedWorld bake_giant(Device &device, const World &world, int size, const BakeOp
     double share = double(p.faceRes) / 512.0;
     p.particles = options.particles > 0 ? options.particles
                                         : std::max(1000, int(std::lround(GIANT_PARTICLES_AT_512 * share * share)));
+    if (options.solver_res > 0) {
+        const int r = options.solver_res;
+        if (r < 32 || r > 512 || (r & (r - 1)) != 0)
+            throw std::invalid_argument("solver resolution must be a power of two from 32 to 512");
+        p.solverParams.res = r;
+    }
     std::fprintf(stderr, "%s: %s gas giant, %d jets a hemisphere, %d particles\n", world.name.c_str(),
                  g.family.c_str(), g.jets, p.particles);
 
