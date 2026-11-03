@@ -3,6 +3,7 @@
 // still the empty bake, smooth grey.
 #pragma once
 
+#include <string>
 #include <vector>
 
 #include "core/gpu.hpp"
@@ -19,6 +20,7 @@ struct BakedWorld {
     std::vector<float> clouds;      // optional: white high cloud, cover in alpha (empty: none)
     std::vector<float> direction;   // each texel's direction, for tests
     double height_min_m = 0, height_max_m = 0;
+    std::string note;               // what the derivation chose, in a few words (for logs and sweeps)
 };
 
 struct BakeOptions {

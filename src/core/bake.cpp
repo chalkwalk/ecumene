@@ -115,6 +115,7 @@ BakedWorld bake_giant(Device &device, const World &world, int size, const BakeOp
         out.orm[t * 4 + 2] = 0;
     }
     flow::apply_look(out, g.look);
+    out.note = g.family + ", " + std::to_string(g.jets) + " jets";
     out.direction = directions(size);
     return out;
 }

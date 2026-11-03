@@ -8,6 +8,8 @@
 // world files there (worlds/giants) must give the same options as the
 // descriptions they were made from.
 
+#include <algorithm>
+#include <cmath>
 #include <cstdlib>
 #include <filesystem>
 #include <fstream>
@@ -21,6 +23,98 @@
 
 using namespace ecumene;
 using namespace ecumene::flow;
+
+// The largest colour step allowed between planets 0.5% apart in temperature.
+// The largest palette channel step allowed between neighbouring planets along
+// a sweep: 0.5% of temperature, or 1/400 of any other key's realistic range.
+constexpr int MAX_PALETTE_STEP = 8;
+
+namespace {
+
+// The band palette a derivation gives: 181 rgb triples, 0..255.
+std::vector<int> palette_of(const GiantOptions &g)
+{
+    std::vector<int> out;
+    std::size_t at = g.options.find("--palette ");
+    std::size_t end = g.options.find(' ', at + 10);
+    std::string pal = g.options.substr(at + 10, end - at - 10);
+    std::size_t i = 0;
+    while (i < pal.size()) {
+        std::size_t c = pal.find(':', i);
+        for (int k = 0; k < 3; k++)
+            out.push_back(std::stoi(pal.substr(c + 1 + std::size_t(2 * k), 2), nullptr, 16));
+        i = pal.find(',', c);
+        if (i == std::string::npos)
+            break;
+        ++i;
+    }
+    return out;
+}
+
+// The largest change of any band colour channel between neighbouring planets
+// along a sweep of cloud-top temperature, 50 to 2000 K in steps of 0.5%.
+int temperature_seam(GiantRandom random, double *at_k)
+{
+    int worst = 0;
+    std::vector<int> prev;
+    for (double t = 50; t <= 2000; t *= 1.005) {
+        GiantDescription d;
+        d.values["temperature"] = t;
+        std::vector<int> pal = palette_of(derive_giant(d, random));
+        if (!prev.empty())
+            for (std::size_t i = 0; i < pal.size() && i < prev.size(); i++)
+                if (std::abs(pal[i] - prev[i]) > worst)
+                    worst = std::abs(pal[i] - prev[i]), *at_k = t;
+        prev = pal;
+    }
+    return worst;
+}
+
+// For each giant key, the largest palette step along 400 steps of its
+// realistic range, the rest at their defaults (GIANT_SEAMS=1: a report).
+// Returns the worst over the continuous keys; counts and styles (integer
+// keys, such as the polar style) step by design.
+int seam_report(std::string *worst_key)
+{
+    int worst_continuous = 0;
+    std::vector<std::pair<int, std::string>> rows;
+    for (const GiantParam &g : giant_params()) {
+        if (g.ring || g.high <= g.low)
+            continue;
+        int worst = 0, njets = -1, jet_changes = 0;
+        double at = 0;
+        std::vector<int> prev;
+        const int n = std::getenv("GIANT_SEAMS_N") ? std::atoi(std::getenv("GIANT_SEAMS_N")) : 400;
+        for (int i = 0; i <= n; i++) {
+            double v = g.low + (g.high - g.low) * i / double(n);
+            GiantDescription d;
+            d.values[g.key] = g.integer ? std::round(v) : v;
+            GiantOptions o = derive_giant(d);
+            if (njets >= 0 && o.jets != njets)
+                ++jet_changes;
+            njets = o.jets;
+            std::vector<int> pal = palette_of(o);
+            if (!prev.empty())
+                for (std::size_t k = 0; k < pal.size() && k < prev.size(); k++)
+                    if (std::abs(pal[k] - prev[k]) > worst)
+                        worst = std::abs(pal[k] - prev[k]), at = v;
+            prev = pal;
+        }
+        char buf[200];
+        std::snprintf(buf, sizeof buf, "%-16s worst palette step %3d/255 at %-10.4g jet count changes %d", g.key, worst, at,
+                      jet_changes);
+        rows.push_back({worst, buf});
+        if (!g.integer && worst > worst_continuous)
+            worst_continuous = worst, *worst_key = g.key;
+    }
+    std::sort(rows.rbegin(), rows.rend());
+    if (std::getenv("GIANT_SEAMS"))
+        for (const auto &r : rows)
+            std::fprintf(stderr, "seams: %s\n", r.second.c_str());
+    return worst_continuous;
+}
+
+}   // namespace
 
 int main(int argc, char **argv)
 {
@@ -68,7 +162,12 @@ int main(int argc, char **argv)
             CHECK(!p.flow.jetStops.empty() && p.flow.paletteStops.size() == 181);
             // Ecumene's own generator: the same planet's structure, other draws.
             GiantOptions native = derive_giant(desc);
-            CHECK(native.family == got.family && native.jets == got.jets);
+            // Native jets are fractional (a jet grows in from the pole) and
+            // families blend near their boundaries: close, not equal.
+            CHECK(std::abs(native.jets - got.jets) <= 1);
+            if (native.family != got.family)
+                std::fprintf(stderr, "%s: native family %s, new_planet.py's %s\n", name.c_str(), native.family.c_str(),
+                             got.family.c_str());
             CHECK(native.options != got.options);
             SimParams q;
             apply_options(native.options, q);
@@ -87,6 +186,23 @@ int main(int argc, char **argv)
             desc.values[k] = std::strtod(v.c_str(), nullptr);
     }
     std::fprintf(stderr, "giant: %d of %d descriptions give new_planet.py's options exactly\n", matched, planets);
+    std::string seam_key;
+    int seam = seam_report(&seam_key);
+    std::fprintf(stderr, "giant: every continuous key, largest palette step over 1/400 of its range: %d/255 (%s)\n", seam,
+                 seam_key.c_str());
+    CHECK(seam <= MAX_PALETTE_STEP);
+    {
+        // Continuity in temperature: new_planet.py switches cloud family at
+        // 100, 200, 350, 900 and 1400 K; Ecumene blends across each.
+        double at_before = 0, at_after = 0;
+        int before = temperature_seam(GiantRandom::Python, &at_before);
+        int after = temperature_seam(GiantRandom::Native, &at_after);
+        std::fprintf(stderr,
+                     "giant: temperature sweep, largest colour step between neighbours (0.5%% apart): "
+                     "%d/255 at %.0f K in new_planet.py's way, %d/255 at %.0f K blended\n",
+                     before, at_before, after, at_after);
+        CHECK(after <= MAX_PALETTE_STEP);
+    }
     CHECK(planets > 50);
     CHECK(matched == planets);
     if (argc > 2) {

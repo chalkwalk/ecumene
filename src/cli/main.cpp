@@ -6,10 +6,12 @@
 #include <exception>
 #include <stdexcept>
 #include <string>
+#include <vector>
 
 #include "core/bake.hpp"
 #include "core/outputs.hpp"
 #include "core/params.hpp"
+#include "core/sweep.hpp"
 #include "core/world.hpp"
 
 namespace {
@@ -21,6 +23,9 @@ const char *USAGE =
     "      Bake a world's maps into DIR (default: out/NAME). N texels a face (default 256).\n"
     "      --particles: a gas giant's particle count; auto keeps one density at every size.\n"
     "      --warped writes faces in Ecumene's own equi-angular layout, not as cube maps.\n"
+    "  ecumene sweep WORLD.toml KEY FROM TO [--steps N] [--log] [--size N] [-o STRIP.png] [--driver NAME]\n"
+    "      Bake the world at N values of KEY (default 8, size 128) and report how much its look\n"
+    "      changes between neighbours; steps that change far more than the rest are flagged as seams.\n"
     "  ecumene check WORLD.toml\n"
     "      Read a world file and report what is wrong or doubtful in it.\n"
     "  ecumene params [--markdown]\n"
@@ -100,6 +105,58 @@ int cmd_check(int argc, char **argv)
     return 0;
 }
 
+void sweep_progress(const ecumene::SweepStep &s, int i, int n)
+{
+    std::fprintf(stderr, "step %2d/%d  %-14g change %6.2f/255  %s\n", i + 1, n, s.value, s.change, s.note.c_str());
+}
+
+int cmd_sweep(int argc, char **argv)
+{
+    std::vector<std::string> pos;
+    std::string driver;
+    ecumene::SweepOptions o;
+    for (int i = 0; i < argc; ++i) {
+        std::string a = argv[i];
+        auto next = [&]() -> std::string {
+            if (i + 1 >= argc)
+                throw std::invalid_argument(a + " needs a value");
+            return argv[++i];
+        };
+        if (a == "--steps")
+            o.steps = std::stoi(next());
+        else if (a == "--log")
+            o.log = true;
+        else if (a == "--size")
+            o.size = std::stoi(next());
+        else if (a == "-o")
+            o.strip = next();
+        else if (a == "--driver")
+            driver = next();
+        else if (a.size() > 1 && a[0] == '-' && !(a[1] >= '0' && a[1] <= '9') && a[1] != '.')
+            return usage_error("unknown option " + a);
+        else
+            pos.push_back(a);
+    }
+    if (pos.size() != 4)
+        return usage_error("sweep needs a world file, a key and two values");
+    o.key = pos[1];
+    o.from = std::stod(pos[2]);
+    o.to = std::stod(pos[3]);
+    ecumene::World world = ecumene::load_world(pos[0]);
+    report_warnings(world);
+    auto device = ecumene::Device::create_headless(driver);
+    auto steps = ecumene::sweep(*device, world, o, sweep_progress);
+    auto seams = ecumene::sweep_seams(steps);
+    if (seams.empty())
+        std::fprintf(stderr, "no seams: no step changes the world much more than the others\n");
+    for (int k : seams)
+        std::fprintf(stderr, "seam between %g and %g: change %.2f/255\n", steps[std::size_t(k - 1)].value,
+                     steps[std::size_t(k)].value, steps[std::size_t(k)].change);
+    if (!o.strip.empty())
+        std::fprintf(stderr, "strip: %s\n", o.strip.c_str());
+    return 0;
+}
+
 int cmd_params(int argc, char **argv)
 {
     if (argc == 1 && std::strcmp(argv[0], "--markdown") == 0) {
@@ -123,6 +180,8 @@ int main(int argc, char **argv)
     try {
         if (cmd == "bake")
             return cmd_bake(argc - 2, argv + 2);
+        if (cmd == "sweep")
+            return cmd_sweep(argc - 2, argv + 2);
         if (cmd == "check")
             return cmd_check(argc - 2, argv + 2);
         if (cmd == "params")

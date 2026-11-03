@@ -310,6 +310,59 @@ RGB mix(const RGB &a, const RGB &b, double t)
     return {a[0] * (1 - t) + b[0] * t, a[1] * (1 - t) + b[1] * t, a[2] * (1 - t) + b[2] * t};
 }
 
+// A cloud family's colours (sRGB, before the hue and saturation adjustment)
+// and Bond albedo: one family's, or a blend of two across a boundary.
+struct Palette {
+    RGB zone, belt, pole, storm;
+    double bond = 0;
+    std::string name;   // the family, or the one with the larger share of a blend
+    bool veiled = false;
+};
+
+RGB rgb(const char *hex);
+
+Palette family_palette(const Family &f)
+{
+    return {rgb(f.zone), rgb(f.belt), rgb(f.pole), rgb(f.storm), f.bond, f.name, f.top < 0};
+}
+
+// Ecumene's own choice of family by temperature: each boundary is crossed
+// over a band of +-FAMILY_BLEND in log temperature (about +-10%), so the
+// colours change smoothly where new_planet.py switches.
+constexpr double FAMILY_BLEND = 0.1;
+constexpr double EQUATOR_BAND = 0.5;
+
+Palette blended_palette(double temperature)
+{
+    const int n = 6;   // the families temperature picks, coolest first
+    Palette p = family_palette(FAMILIES[0]);
+    double best = 0, share_prev = 1;
+    int best_k = 0;
+    for (int k = 0; k + 1 < n; k++) {
+        double x = std::log(temperature / FAMILIES[k].top) / FAMILY_BLEND;
+        double t = std::clamp((x + 1) / 2, 0.0, 1.0);
+        t = t * t * (3 - 2 * t);
+        Palette a = family_palette(FAMILIES[k]), b = family_palette(FAMILIES[k + 1]);
+        for (int c = 0; c < 3; c++) {
+            std::size_t i = std::size_t(c);
+            p.zone[i] += t * (b.zone[i] - a.zone[i]);
+            p.belt[i] += t * (b.belt[i] - a.belt[i]);
+            p.pole[i] += t * (b.pole[i] - a.pole[i]);
+            p.storm[i] += t * (b.storm[i] - a.storm[i]);
+        }
+        p.bond += t * (b.bond - a.bond);
+        // the share of family k is (previous t) - t
+        double share = share_prev - t;
+        if (share > best)
+            best = share, best_k = k;
+        share_prev = t;
+    }
+    if (share_prev > best)
+        best_k = n - 1;
+    p.name = FAMILIES[best_k].name;
+    return p;
+}
+
 std::string hex(const RGB &c)
 {
     char buf[8];
@@ -380,7 +433,13 @@ using Stop = std::pair<double, double>;
 
 class Derivation {
   public:
-    Derivation(const GiantDescription &desc, Random &rng) : rng_(rng)
+    // The draws, by purpose. new_planet.py draws everything from one stream
+    // (pass the same generator for all, and compat); Ecumene gives each
+    // purpose its own, so that a change in one (another jet, another band)
+    // does not reshuffle the others.
+    enum Stream { JETS, POLES, BANDS, WEATHER, PALETTE, STREAMS };
+    Derivation(const GiantDescription &desc, std::array<Random *, STREAMS> rng, bool compat)
+        : rng_(rng), compat_(compat)
     {
         for (const GiantParam &p : giant_params())
             d_[p.key] = {p.value, p.integer_default};
@@ -399,13 +458,17 @@ class Derivation {
     double d(const char *k) const { return d_.at(k).v; }
     std::string s(const char *k) const { return d_.at(k).str(); }
 
-    int rhines_jets() const
+    // Jets per hemisphere from the Rhines scale: rounded in new_planet.py's
+    // way, a real number in native mode (a new jet grows in from the pole).
+    double rhines_jets() const
     {
         double omega = 2 * M_PI / (d("rotation_h") * 3600);
         double r = d("radius_km") * 1000;
         double beta = 2 * omega * std::cos(45 * DEG) / r;
-        double x = std::nearbyint(M_PI / 2 * r / (M_PI * std::sqrt(2 * d("jet_speed") / beta)));
-        return int(std::max(1.0, std::min(10.0, x)));
+        double x = M_PI / 2 * r / (M_PI * std::sqrt(2 * d("jet_speed") / beta));
+        if (compat_)
+            x = std::nearbyint(x);
+        return std::max(1.0, std::min(10.0, x));
     }
 
     double deformation() const
@@ -416,15 +479,18 @@ class Derivation {
                                                 (d("radius_km") * 1000)));
     }
 
-    std::vector<Stop> hemisphere(int n, const std::vector<RGB> &base, std::optional<double> polar) const
+    // n jets, possibly fractional: jet k has strength min(1, n - k), and the
+    // spacing makes a jet born at n = k sit at 88 degrees, beyond the profile.
+    std::vector<Stop> hemisphere(double n, const std::vector<RGB> &base, std::optional<double> polar) const
     {
         double w = d("equator_width"), u = d("jet_speed");
         double step = (88 - w) / (n + 0.5);
         double jitter = d("jet_jitter"), retro = d("jet_retro");
-        std::vector<Stop> stops = {{w * 1.0, d("equator") > 0 ? -retro * u * 0.6 : 0.0}};
+        double pro = prograde();
+        std::vector<Stop> stops = {{w * 1.0, pro > 0 ? -retro * u * 0.6 * pro : 0.0}};
         for (int k = 0; k < n; k++) {
-            double decay = 1 - d("jet_decay") * k / std::max(n, 1);
-            double a = 1 + jitter * base[std::size_t(k)][0];
+            double decay = 1 - d("jet_decay") * k / std::max(n, 1.0);
+            double a = (1 + jitter * base[std::size_t(k)][0]) * std::min(1.0, n - k);
             double lat_p = w + step * (k + 0.5) + jitter * step * 0.5 * base[std::size_t(k)][1];
             double lat_t = w + step * (k + 1.0) + jitter * step * 0.3 * base[std::size_t(k)][2];
             stops.push_back({lat_p, u * decay * a});
@@ -447,8 +513,8 @@ class Derivation {
         return out;
     }
 
-    std::string palette(const Family &fam, const std::vector<double> &band);
-    std::string storm_colour(const Family &fam) const;
+    std::string palette(const Palette &fam, const std::vector<double> &band);
+    std::string storm_colour(const Palette &fam) const;
 
     RGB adjust(const RGB &c) const
     {
@@ -458,16 +524,29 @@ class Derivation {
     }
 
     std::map<std::string, Value> d_;
-    Random &rng_;
+    std::array<Random *, STREAMS> rng_;
+    bool compat_;
+
+    // How prograde the equatorial wind is: new_planet.py switches at 0; in
+    // native mode it blends over |equator| < EQUATOR_BAND.
+    double prograde() const
+    {
+        double e = d("equator");
+        if (compat_)
+            return e > 0 ? 1.0 : 0.0;
+        double t = std::clamp(e / EQUATOR_BAND * 0.5 + 0.5, 0.0, 1.0);
+        return t * t * (3 - 2 * t);
+    }
+    Random &rng(Stream s) const { return *rng_[std::size_t(s)]; }
     uint32_t seed_;
     std::string family_;
     std::vector<int> lats_;
     std::optional<double> pole_[2];   // north, south: a polygon pole's jet latitude
 };
 
-std::string Derivation::palette(const Family &fam, const std::vector<double> &band)
+std::string Derivation::palette(const Palette &fam, const std::vector<double> &band)
 {
-    RGB zone = adjust(rgb(fam.zone)), belt = adjust(rgb(fam.belt)), polar = adjust(rgb(fam.pole));
+    RGB zone = adjust(fam.zone), belt = adjust(fam.belt), polar = adjust(fam.pole);
     RGB mid = mix(zone, belt, 0.5);
     RGB veil = mix(mix(zone, {1, 1, 1}, 0.3), mid, 0.4);
     std::string out;
@@ -482,7 +561,7 @@ std::string Derivation::palette(const Family &fam, const std::vector<double> &ba
             c = mix(c, polar, 0.8);
         c = mix(c, veil, d("haze") * 0.8);
         for (double &x : c)
-            x = std::min(1.0, x * (1 + 0.04 * rng_.uniform(-1, 1)));
+            x = std::min(1.0, x * (1 + 0.04 * rng(PALETTE).uniform(-1, 1)));
         if (!out.empty())
             out += ",";
         out += std::to_string(la) + ":" + hex(c);
@@ -490,9 +569,9 @@ std::string Derivation::palette(const Family &fam, const std::vector<double> &ba
     return out;
 }
 
-std::string Derivation::storm_colour(const Family &fam) const
+std::string Derivation::storm_colour(const Palette &fam) const
 {
-    RGB zone = adjust(rgb(fam.zone)), belt = adjust(rgb(fam.belt));
+    RGB zone = adjust(fam.zone), belt = adjust(fam.belt);
     double t = d("storm_tone");
     RGB c;
     if (t < 0) {
@@ -501,39 +580,48 @@ std::string Derivation::storm_colour(const Family &fam) const
     } else {
         c = mix(zone, {1, 1, 1}, 0.5 * t);
     }
-    c = mix(c, adjust(rgb(fam.storm)), d("storm_chroma") * (0.4 + 0.6 * d("band_contrast")));
+    c = mix(c, adjust(fam.storm), d("storm_chroma") * (0.4 + 0.6 * d("band_contrast")));
     return hex(c);
 }
 
 GiantOptions Derivation::run()
 {
-    const Family *fam = nullptr;
-    for (const Family &f : FAMILIES)
-        if (family_.empty() ? d("temperature") < f.top : family_ == f.name) {
-            fam = &f;
-            break;
-        }
-    if (!fam)
-        throw std::invalid_argument("unknown cloud family " + family_);
+    Palette fam_palette;
+    if (family_.empty() && !compat_) {
+        fam_palette = blended_palette(d("temperature"));
+    } else {
+        const Family *found = nullptr;
+        for (const Family &f : FAMILIES)
+            if (family_.empty() ? d("temperature") < f.top : family_ == f.name) {
+                found = &f;
+                break;
+            }
+        if (!found)
+            throw std::invalid_argument("unknown cloud family " + family_);
+        fam_palette = family_palette(*found);
+    }
+    const Palette *fam = &fam_palette;
 
     // winds()
-    int n = int(d("jets")) ? int(d("jets")) : rhines_jets();
-    std::vector<RGB> shared(static_cast<std::size_t>(n));
+    double n = int(d("jets")) ? int(d("jets")) : rhines_jets();
+    // Native mode draws rows for the most jets there can be, so the count
+    // changes no other draw.
+    std::vector<RGB> shared(static_cast<std::size_t>(compat_ ? n : 10));
     for (RGB &row : shared)
         for (double &x : row)
-            x = rng_.uniform(-1, 1);
+            x = rng(JETS).uniform(-1, 1);
     auto draw = [&]() {
         std::vector<RGB> rows = shared;
         double asym = d("asymmetry");
         for (RGB &row : rows)
             for (double &x : row)
-                x = (1 - asym) * x + asym * rng_.uniform(-1, 1);
+                x = (1 - asym) * x + asym * rng(JETS).uniform(-1, 1);
         return rows;
     };
     const char *pole_keys[2] = {"polar_north", "polar_south"};
     for (int h = 0; h < 2; h++)
         if (d(pole_keys[h]) == 1)
-            pole_[h] = rng_.uniform(68, 80);
+            pole_[h] = rng(POLES).uniform(68, 80);
     std::vector<Stop> north = hemisphere(n, draw(), pole_[0]);
     std::vector<Stop> south = hemisphere(n, draw(), pole_[1]);
     std::vector<Stop> stops;
@@ -569,14 +657,35 @@ GiantOptions Derivation::run()
     std::vector<double> z, band;
     for (double x : a)
         z.push_back(std::tanh(2.5 * x / peak));
-    double strength = rng_.uniform(0.6, 1.3);
+    double strength = rng(BANDS).uniform(0.6, 1.3);
+    // new_planet.py draws each band's strength as the band starts, so a band
+    // appearing shifts every later draw. Native mode reads it from a smooth
+    // random field of latitude at the band's edge: a fixed number of draws.
+    std::array<double, 19> knots{};
+    if (!compat_)
+        for (double &k : knots)
+            k = rng(BANDS).uniform(-1, 1);
+    auto field = [&](double la) {
+        double x = std::clamp((la + 90) / 10, 0.0, 18.0);
+        int k = std::min(int(x), 17);
+        double t = (1 - std::cos(M_PI * (x - k))) / 2;
+        return knots[std::size_t(k)] * (1 - t) + knots[std::size_t(k + 1)] * t;
+    };
     for (std::size_t i = 0; i < z.size(); i++) {
         if (i && (z[i] > 0) != (z[i - 1] > 0))
-            strength = 1 + d("band_variety") * rng_.uniform(-1, 1);
+            strength = 1 + d("band_variety") *
+                               (compat_ ? rng(BANDS).uniform(-1, 1) : field(lats_[std::min(i, lats_.size() - 1)]));
         band.push_back(z[i] * strength);
     }
     double w = d("equator_width");
-    double bright = d("equator") > 0 ? rng_.uniform(0.3, 1) : rng_.uniform(-0.2, 0.5);
+    // A prograde equator is a bright zone, a retrograde one dimmer.
+    double bright;
+    if (compat_) {
+        bright = d("equator") > 0 ? rng(BANDS).uniform(0.3, 1) : rng(BANDS).uniform(-0.2, 0.5);
+    } else {
+        double pro = prograde(), u01 = rng(BANDS).uniform(0, 1);
+        bright = pro * (0.3 + 0.7 * u01) + (1 - pro) * (-0.2 + 0.7 * u01);
+    }
     band.resize(std::min(band.size(), lats_.size()));
     for (std::size_t i = 0; i < band.size(); i++)
         band[i] = std::max(-1.0, std::min(1.0, band[i] + bright * std::exp(-std::pow(lats_[i] / w, 2.0))));
@@ -600,21 +709,21 @@ GiantOptions Derivation::run()
     for (int i = 0; i < int(d("wave_trains")); i++) {
         if (d("wave_number") != 0) {
             std::array<double, 6> t;
-            t[0] = i == 0 ? 0.0 : py_round(rng_.uniform(-30, 30), 1);
+            t[0] = i == 0 ? 0.0 : py_round(rng(WEATHER).uniform(-30, 30), 1);
             t[1] = double(int(d("wave_number")));
-            t[2] = py_round(rng_.uniform(0.3, 0.6), 3);
-            t[3] = py_round(rng_.uniform(25, 40), 1);
-            t[4] = py_round(rng_.uniform(20, 35), 1);
+            t[2] = py_round(rng(WEATHER).uniform(0.3, 0.6), 3);
+            t[3] = py_round(rng(WEATHER).uniform(25, 40), 1);
+            t[4] = py_round(rng(WEATHER).uniform(20, 35), 1);
             t[5] = 0.5;
             trains.push_back(t);
         } else if (!peaks.empty()) {
             std::array<double, 6> t;
-            t[0] = rng_.choice(peaks);
-            t[1] = double(rng_.randint(8, 24));
-            t[2] = py_round(rng_.uniform(0.15, 0.4), 3);
-            double on = double(rng_.choice(std::vector<int>{0, 1}));
-            t[3] = py_round(on * rng_.uniform(10, 35), 1);
-            t[4] = py_round(rng_.uniform(4, 9), 1);
+            t[0] = rng(WEATHER).choice(peaks);
+            t[1] = double(rng(WEATHER).randint(8, 24));
+            t[2] = py_round(rng(WEATHER).uniform(0.15, 0.4), 3);
+            double on = double(rng(WEATHER).choice(std::vector<int>{0, 1}));
+            t[3] = py_round(on * rng(WEATHER).uniform(10, 35), 1);
+            t[4] = py_round(rng(WEATHER).uniform(4, 9), 1);
             t[5] = 0.5;
             trains.push_back(t);
         }
@@ -623,9 +732,9 @@ GiantOptions Derivation::run()
     if (int(d("outbreaks")) && !peaks.empty()) {
         std::string v;
         for (int i = 0; i < int(d("outbreaks")); i++) {
-            double lat = rng_.choice(peaks);
-            double size = rng_.uniform(0.03, 0.07);
-            double drift = rng_.uniform(0.2, 0.6);
+            double lat = rng(WEATHER).choice(peaks);
+            double size = rng(WEATHER).uniform(0.03, 0.07);
+            double drift = rng(WEATHER).uniform(0.2, 0.6);
             v += (i ? "," : "") + fmt("%.1f", lat) + ":" + fmt("%.3f", size) + ":" + fmt("%.2f", drift);
         }
         extra.push_back({"outbreaks", v});
@@ -633,9 +742,9 @@ GiantOptions Derivation::run()
     if (int(d("dark_spots"))) {
         std::string v;
         for (int i = 0; i < int(d("dark_spots")); i++) {
-            double sgn = double(rng_.choice(std::vector<int>{-1, 1}));
-            double lat = sgn * rng_.uniform(15, 45);
-            double life = rng_.uniform(30, 90);
+            double sgn = double(rng(WEATHER).choice(std::vector<int>{-1, 1}));
+            double lat = sgn * rng(WEATHER).uniform(15, 45);
+            double life = rng(WEATHER).uniform(30, 90);
             v += (i ? "," : "") + fmt("%.1f", lat) + ":" + fmt("%.3f", std::min(radius, 0.12)) + ":" +
                  fmt("%.0f", life);
         }
@@ -648,11 +757,11 @@ GiantOptions Derivation::run()
         double sgn = h == 0 ? 1 : -1;
         if (d(pole_keys[h]) == 1) {
             double lat = sgn * *pole_[h];
-            double m = double(rng_.randint(5, 8));
+            double m = double(rng(WEATHER).randint(5, 8));
             trains.push_back({lat, m, 0.7, 0, 4, 0});
         } else if (d(pole_keys[h]) == 2) {
-            double lat = rng_.uniform(78, 84);
-            long k = rng_.randint(4, 8);
+            double lat = rng(WEATHER).uniform(78, 84);
+            long k = rng(WEATHER).randint(4, 8);
             double size = 0.3 * 2 * M_PI * std::cos(lat * DEG) / double(k);
             rings.push_back(std::to_string(int(sgn)) + ":" + std::to_string(k) + ":" + fmt("%.1f", lat) + ":" +
                             fmt("%.3f", size));
@@ -731,11 +840,11 @@ GiantOptions Derivation::run()
     out.options = "--solver";
     for (const auto &[k, v] : conf)
         out.options += " --" + k + " " + v;
-    out.jets = n;
+    out.jets = int(std::ceil(n - 1e-9));
     out.deformation = deformation();
     // new_planet.py's NAME.lab
     out.look.bond = std::min(0.72, fam->bond * (1 + 0.4 * haze));
-    out.look.veiled = fam->top < 0;
+    out.look.veiled = fam->veiled;
     out.look.y_wave = d("y_wave");
     out.look.cirrus = d("cirrus") > 0.02 ? 4 - 2 * d("cirrus") : 0.0;
     return out;
@@ -778,10 +887,11 @@ GiantOptions derive_giant(const GiantDescription &d, GiantRandom random)
 {
     if (random == GiantRandom::Python) {
         PyRandom rng(d.seed);
-        return Derivation(d, rng).run();
+        return Derivation(d, {&rng, &rng, &rng, &rng, &rng}, true).run();
     }
-    NativeRandom rng(d.seed);
-    return Derivation(d, rng).run();
+    NativeRandom jets(d.seed), poles(d.seed + 0x9e3779b9U), bands(d.seed + 0x3c6ef372U),
+        weather(d.seed + 0xdaa66d2bU), palette(d.seed + 0x78dde6e4U);
+    return Derivation(d, {&jets, &poles, &bands, &weather, &palette}, false).run();
 }
 
 void apply_options(const std::string &options, SimParams &p)
