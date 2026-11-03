@@ -222,6 +222,9 @@ std::vector<std::string> write_snis(const World &world, const BakedWorld &b, con
     t << "# " << world.name << ", for SNIS pbr_lab (--planet-maps " << world.name << "): written by ecumene\n";
     t << "kind " << kind << "\n";
     t << "radius_km " << radius << "\n";
+    // The pole's tilt from the orbit's axis, degrees: the lab leans the game's z
+    // (the pole) this far off its scene's up.
+    t << "obliquity_deg " << number(world, "body.obliquity_deg", giant ? 3.1 : 23.44) << "\n";
     t << "air_density " << column * (1 - deck) << "\n";
     t << "air_haze " << (dust > 0 && bar > 0 ? std::max(haze, 0.3 * dust) : haze) << "\n";
     t << "air_whiten " << (dust > 0 ? 0.7 : 0.0) << "\n";

@@ -10,6 +10,7 @@ insolation = 1      # Earth = 1 (1 AU)
 [body]
 radius_km = 1737.0
 gravity = 1.62
+obliquity_deg = 1.54   # to the ecliptic
 
 [rock]
 albedo = 0.12
