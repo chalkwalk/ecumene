@@ -149,6 +149,8 @@ double dot(const Vec3 &a, const Vec3 &b) { return a.x * b.x + a.y * b.y + a.z * 
 // (rock_surface.comp darkens from 500 K, melts from 1150 K locally).
 constexpr double HEAT_FROM_K = 450;
 constexpr double LAVA_CRUST_ALBEDO = 0.035;   // fresh basaltic glass
+constexpr double LAPSE_K_KM = 6.5;            // Earth's mean lapse rate
+constexpr double LAPSE_FULL_BAR = 0.3;        // air from which it holds in full (thin air: radiative, little)
 
 // An albedo cube's mean luminance by solid angle (flow::apply_look's).
 double mean_luminance(const std::vector<float> &rgba, int n)
@@ -744,6 +746,23 @@ BakedWorld bake_rocky(Device &device, const RockyDescription &desc, int size, Ro
     }
 
     // The maps.
+    // Colder with height, 6.5 K a km under air like Earth's (none airless),
+    // about the world's mean surface (the sea's surface over the sea), so
+    // the mean temperature stays tmean however much water there is.
+    const double lapse = LAPSE_K_KM * smooth01(d("atmosphere_bar") / LAPSE_FULL_BAR);
+    double surface_km = 0;
+    {
+        std::vector<float> h = height.read<float>();
+        double sum = 0, solid = 0;
+        for (int f = 0, t = 0; f < 6; f++)
+            for (int j = 0; j < n; j++)
+                for (int i = 0; i < n; i++, t++) {
+                    const double a = cube_texel_solid_angle(i, j, n);
+                    sum += a * std::max(double(h[std::size_t(t)]), sea);
+                    solid += a;
+                }
+        surface_km = sum / solid;
+    }
     double heat_share = 1;   // the heated ground's mean albedo over the unheated's
     Cube albedo(device, n, Format::RGBA32F), normal(device, n, Format::RGBA32F), hcube(device, n, Format::RGBA32F),
         orm(device, n, Format::RGBA32F), emission(device, n, Format::RGBA32F);
@@ -753,11 +772,11 @@ BakedWorld bake_rocky(Device &device, const RockyDescription &desc, int size, Ro
             float dust, rust, sulfur, lineae;
             float chaos, caps, tholins, rivers;
             float sea, climate, tmean, hadley;
-            float heat_on, crust, pad[2];
+            float heat_on, crust, lapse, surface_km;
         } u = {float(R), float(d("iron")), float(d("mare_dark")), float(d("ice")), float(d("dust")), float(d("rust")),
                float(d("sulfur")), float(d("lineae")), float(d("chaos")), float(d("caps")), float(d("tholins")),
                float(d("erosion") > 0 && climate > 0 ? 1 : 0),
-               float(sea), float(climate), float(tmean), float(hadley), 1, 0, {0, 0}};   // crust: set once the scale is known
+               float(sea), float(climate), float(tmean), float(hadley), 1, 0, float(lapse), float(surface_km)};   // crust: set once the scale is known
         Kernel::Layout layout;
         layout.read_buffers = 5;
         layout.written = 5;

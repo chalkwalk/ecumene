@@ -33,7 +33,8 @@ layout(set = 2, binding = 1) uniform Surface {
     float uHadley;     // the Hadley cell's edge, degrees of latitude (30 on Earth)
     float uHeatOn;     // 0: the albedo of the same ground unheated, to set the mean albedo by (rocky.cpp)
     float uCrust;      // the lava crust's albedo in this kernel's units (scaled to ~0.035 after)
-    float uPad1, uPad2;
+    float uLapse;      // K a km of height: 6.5 under air like Earth's, none airless
+    float uSurfaceKm;  // the world's mean surface height (sea surface over the sea), where T is uTmean's
 };
 
 // Mean annual temperature: warm equator, cold poles (40 K apart on Earth;
@@ -43,7 +44,7 @@ layout(set = 2, binding = 1) uniform Surface {
 float temperature(vec3 d, float h)
 {
     float contrast = 40.0 * clamp(sqrt(30.0 / uHadley), 0.5, 1.6);
-    float lapse = uSea > -1e8 ? 6.5 * max(h - uSea, 0.0) : 0.0;   // no sea: no lapse rate to speak of
+    float lapse = uLapse * (max(h, uSea) - uSurfaceKm);
     return uTmean * (1.0 + contrast / 288.0 * (1.0 / 3.0 - d.y * d.y)) - lapse;
 }
 
