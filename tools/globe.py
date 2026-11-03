@@ -44,9 +44,12 @@ def specular(N, L, rough, f0=0.02):
     F = f0 + (1 - f0) * (1 - float(np.clip(V @ H, 0, 1))) ** 5
     return D * G * F / (4 * nv) * np.ones(3)
 
-def globe(bake_dir, name, n=480, lon0=0.0, relief=1.0, night=False, glow_exposure=2.2, tilt=0.0):
+def globe(bake_dir, name, n=480, lon0=0.0, relief=1.0, night=False, glow_exposure=2.2, tilt=0.0, regolith=False, minnaert=0.0):
     # night: the side away from the star, lit only by its own glow (at glow_exposure);
     # tilt: the north pole leans toward the viewer by this many radians
+    # regolith: an airless world's dust (SNIS's pbr_lit): Lommel-Seeliger blended
+    # with Lambert, so the disc barely darkens toward its limb
+    # minnaert: a giant's limb darkening exponent (Minnaert 1941), ~1.1; 0 Lambert
     p = lambda m: f'{bake_dir}/{name}_{m}_equirect.png'
     meta = json.load(open(f'{bake_dir}/{name}_world.json'))
     albedo = load(p('albedo'), True)
@@ -74,6 +77,11 @@ def globe(bake_dir, name, n=480, lon0=0.0, relief=1.0, night=False, glow_exposur
     N /= np.linalg.norm(N, axis=-1, keepdims=True) + 1e-9
     L = LIGHT
     lit = np.clip((N * L).sum(-1), 0, 1)[..., None]
+    nv = np.clip(N[..., 2:3], 1e-3, 1)
+    if regolith:
+        lit = 0.4 * lit + 0.6 * 2 * lit / np.maximum(lit + nv, 1e-4)
+    elif minnaert > 0:
+        lit = lit ** minnaert * nv ** (minnaert - 1)
     geo = np.clip((up * L).sum(-1), 0, 1)[..., None]
     lit = lit * np.clip(geo * 8, 0, 1)   # no relief light past the terminator
     a = sample(albedo, lat, lon)[..., :3]
