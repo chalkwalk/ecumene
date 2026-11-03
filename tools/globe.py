@@ -6,6 +6,8 @@ import json, os
 import numpy as np
 from PIL import Image
 
+LIGHT = np.array([-0.55, 0.35, 0.76]) / np.linalg.norm([-0.55, 0.35, 0.76])
+
 def lin(c): return np.where(c <= 0.04045, c / 12.92, ((c + 0.055) / 1.055) ** 2.4)
 def srgb(c):
     c = np.clip(c, 0, 1); return np.where(c <= 0.0031308, c * 12.92, 1.055 * c ** (1 / 2.4) - 0.055)
@@ -25,8 +27,9 @@ def sample(img, lat, lon):
     x1 = (x0 + 1) % w; x0 %= w
     return (img[y0, x0] * (1 - ax) + img[y0, x1] * ax) * (1 - ay) + (img[y0 + 1, x0] * (1 - ax) + img[y0 + 1, x1] * ax) * ay
 
-def globe(bake_dir, name, n=480, lon0=0.0, relief=1.0, night=False, glow_exposure=2.2):
-    # night: the side away from the star, lit only by its own glow (at glow_exposure)
+def globe(bake_dir, name, n=480, lon0=0.0, relief=1.0, night=False, glow_exposure=2.2, tilt=0.0):
+    # night: the side away from the star, lit only by its own glow (at glow_exposure);
+    # tilt: the north pole leans toward the viewer by this many radians
     p = lambda m: f'{bake_dir}/{name}_{m}_equirect.png'
     meta = json.load(open(f'{bake_dir}/{name}_world.json'))
     albedo = load(p('albedo'), True)
@@ -39,16 +42,19 @@ def globe(bake_dir, name, n=480, lon0=0.0, relief=1.0, night=False, glow_exposur
     x, y = np.meshgrid(u, -u)
     r2 = x * x + y * y
     z = np.sqrt(np.clip(1 - r2, 0, 1))
-    lat = np.arcsin(np.clip(y, -1, 1)); lon = np.arctan2(x, z) + lon0
+    ct, st = np.cos(tilt), np.sin(tilt)
+    py_, pz_ = y * ct - z * st, y * st + z * ct          # the view turned into the planet's frame
+    lat = np.arcsin(np.clip(py_, -1, 1)); lon = np.arctan2(x, pz_) + lon0
     up = np.stack([x, y, z], -1)
-    # east and north at each point, in view space (the globe turns about y)
-    east = np.stack([np.cos(lon - lon0), np.zeros_like(x), -np.sin(lon - lon0)], -1)
+    # east and north at each point, in view space (the globe turns about its axis)
+    ce, se = np.cos(lon - lon0), -np.sin(lon - lon0)
+    east = np.stack([ce, se * st, se * ct], -1)
     north = np.cross(up, east)
     tn = sample(normal, lat, lon)[..., :3] * 2 - 1
     tn[..., :2] *= relief
     N = tn[..., 0:1] * east + tn[..., 1:2] * north + tn[..., 2:3] * up
     N /= np.linalg.norm(N, axis=-1, keepdims=True) + 1e-9
-    L = np.array([-0.55, 0.35, 0.76]); L /= np.linalg.norm(L)
+    L = LIGHT
     lit = np.clip((N * L).sum(-1), 0, 1)[..., None]
     geo = np.clip((up * L).sum(-1), 0, 1)[..., None]
     lit = lit * np.clip(geo * 8, 0, 1)   # no relief light past the terminator
@@ -71,6 +77,56 @@ def globe(bake_dir, name, n=480, lon0=0.0, relief=1.0, night=False, glow_exposur
     return Image.fromarray((out * 255 + 0.5).astype(np.uint8), 'RGBA')
 
 
+
+def ringed(bake_dir, name, n=480, tilt=0.45, **kw):
+    """The globe with its ring (NAME_ring.png), seen tilted, the ring in the planet's
+    equatorial plane: in front of the globe below it, behind above it, and in the
+    planet's shadow where the globe hides the star. The image spans the ring."""
+    meta = json.load(open(f'{bake_dir}/{name}_world.json'))
+    info = meta['maps']['ring']
+    ring = np.asarray(Image.open(f'{bake_dir}/{name}_ring.png').convert('RGBA'), float) / 255
+    a0, a1 = info['inner_r'], info['outer_r']
+    cover = ring[..., 3].max(0)
+    seen = np.nonzero(cover > 0.02)[0]
+    extent = 1.04 * (a0 + (a1 - a0) * (seen[-1] + 1) / ring.shape[1] if seen.size else info['ring_outer_r'])
+    m = int(round(n / extent)) // 2 * 2                   # the globe's diameter, pixels
+    g = np.asarray(globe(bake_dir, name, n=m, tilt=tilt, **kw), float) / 255
+    u = ((np.arange(n) + 0.5) / n * 2 - 1) * extent
+    x, y = np.meshgrid(u, -u)
+    ct, st = np.cos(tilt), np.sin(tilt)
+    z = -y * ct / st                                      # where the view ray meets the ring plane
+    P = np.stack([x, y, z], -1)
+    r = np.linalg.norm(P, axis=-1)
+    py_, pz_ = y * ct - z * st, y * st + z * ct
+    phi = np.arctan2(x, pz_)
+    col = np.clip((r - a0) / (a1 - a0) * ring.shape[1], 0, ring.shape[1] - 1).astype(int)
+    row = np.clip(((phi + np.pi) / (2 * np.pi) * ring.shape[0]).astype(int), 0, ring.shape[0] - 1)
+    tex = ring[row, col]
+    alpha = tex[..., 3] * ((r >= a0) & (r <= a1))
+    axis = np.array([0, ct, st])
+    b = (P * LIGHT).sum(-1); c = r * r - 1
+    shadow = (b < 0) & (b * b > c)
+    light = 2.2 * max(abs(float(axis @ LIGHT)), 0.15)
+    rgb = lin(tex[..., :3]) * light * np.where(shadow, 0.03, 1)[..., None]
+    out = np.zeros((n, n, 4))
+    out[..., :3] = srgb(rgb); out[..., 3] = alpha
+    # the globe, centred
+    canvas = np.zeros((n, n, 4)); o = (n - m) // 2
+    canvas[o:o + m, o:o + m] = g
+    disc = x * x + y * y < 1
+    front = z > np.sqrt(np.clip(1 - x * x - y * y, 0, 1))
+    behind = alpha * ~(disc & ~front)                     # hidden where the globe is in front
+    ga = canvas[..., 3:4]
+    def over(top, ta, bottom, ba):
+        oa = ta + ba * (1 - ta)
+        return (top * ta + bottom * ba * (1 - ta)) / np.maximum(oa, 1e-9), oa
+    c1, a1_ = over(canvas[..., :3], ga, out[..., :3], (behind * ~front)[..., None])
+    fa = (alpha * front)[..., None]
+    c2, a2 = over(out[..., :3], fa, c1, a1_)
+    res = np.concatenate([c2, a2], -1)
+    return Image.fromarray((np.clip(res, 0, 1) * 255 + 0.5).astype(np.uint8), 'RGBA')
+
+
 if __name__ == '__main__':
     import argparse
     ap = argparse.ArgumentParser(description='Render a lit globe from an Ecumene bake directory (equirects).')
@@ -81,5 +137,12 @@ if __name__ == '__main__':
     ap.add_argument('--lon', type=float, default=0.0, help='longitude at the centre, radians')
     ap.add_argument('--night', action='store_true', help='the side away from the star, by its own glow')
     ap.add_argument('--glow-exposure', type=float, default=2.2)
+    ap.add_argument('--tilt', type=float, default=None, help='pole toward the viewer, radians (default 0, or 0.45 with a ring)')
+    ap.add_argument('--no-ring', action='store_true')
     a = ap.parse_args()
-    globe(a.bake_dir, a.name, n=a.size, lon0=a.lon, night=a.night, glow_exposure=a.glow_exposure).save(a.out)
+    kw = dict(lon0=a.lon, night=a.night, glow_exposure=a.glow_exposure)
+    meta = json.load(open(f'{a.bake_dir}/{a.name}_world.json'))
+    if 'ring' in meta['maps'] and not a.no_ring:
+        ringed(a.bake_dir, a.name, n=a.size, tilt=0.45 if a.tilt is None else a.tilt, **kw).save(a.out)
+    else:
+        globe(a.bake_dir, a.name, n=a.size, tilt=a.tilt or 0.0, **kw).save(a.out)
