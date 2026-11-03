@@ -25,7 +25,8 @@ void main()
     if (any(greaterThanEqual(t.xy, ivec2(size))))
         return;
     vec3 d = grid_dir(t, size);
-    float ice = smooth01(fbm(d * vec3(1.0, 3.5, 1.0), 1.6, 5, 0.6) * 0.6 + uClouds - 1.1) * 0.5;
+    float ice = smooth01(fbm(d * vec3(1.0, 3.5, 1.0), 1.6, 5, 0.6) * 0.6 + uClouds - 1.1) * 0.5 *
+                smooth01(uClouds * 5.0);   // none at all without cloud
     float lat = abs(degrees(asin(clamp(d.y, -1.0, 1.0))));
     if (uCaps > 0.0)
         ice = max(ice, 0.5 * smooth01((lat - uCaps + 18.0) / 10.0) * uClouds * (0.6 + 0.4 * tanh(fbm(d, 5.0, 3, 0.5))));
@@ -46,6 +47,7 @@ void main()
         float x = angle_between(d, uStorm[k].xyz) / uStorm[k].w + 0.5 * fbm(d, 2.5, 4, 0.5);
         tan_ = max(tan_, smooth01((1.0 - x) / 0.25) * (0.7 + 0.3 * tanh(fbm(d, 9.0, 4, 0.6))));
     }
-    vec3 rgb = mix(vec3(0.95, 0.96, 1.0), vec3(0.80, 0.58, 0.40), tan_);
+    float dusty = 0.92 * tan_ / max(ice + 0.92 * tan_, 1e-4);   // the colour of whichever cloud is there
+    vec3 rgb = mix(vec3(0.95, 0.96, 1.0), vec3(0.46, 0.26, 0.16), dusty);   // dust storms: the dust's own red and albedo (linear)
     imageStore(uCloudsOut, t.xy, vec4(rgb, max(ice, 0.92 * tan_)));
 }
