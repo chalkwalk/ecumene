@@ -11,6 +11,7 @@
 #include <stdexcept>
 
 #include "core/cube.hpp"
+#include "core/derive.hpp"
 #include "flow/giant.hpp"
 #include "flow/look.hpp"
 #include "rock/erosion.hpp"
@@ -57,12 +58,6 @@ constexpr double CRATER_REACH = 3.5;     // crater radii a crater can change (x 
 constexpr uint32_t CRATER_THREADS = 64;  // shaders/rock_crater.comp
 constexpr uint32_t MAX_GROUPS = 65535;   // workgroups in one dispatch
 constexpr int RAY_WAVES = 14;
-// Water and climate: the climate layer's weight reaches 1 at this much water
-// (km over the whole world; Earth has 2.7); the mean surface temperature at
-// Earth's sunlight, with Earth's greenhouse (scaled as insolation^1/4).
-constexpr double CLIMATE_WATER_KM = 0.2;
-constexpr double DEEPEST_CRATER_KM = 12;   // at the Moon's gravity; scales as g^0.7
-constexpr double EARTH_MEAN_K = 288;
 
 // rocky_planet.py's PARAMS (6f601ac): default, realistic and wild ranges.
 const std::vector<RockParam> PARAMS = {
@@ -109,15 +104,6 @@ const std::vector<RockParam> PARAMS = {
     {"insolation", 1, 0.3, 3, 0.0001, 5000, true, false, true, "star.insolation"},
     {"rotation_h", 24, 10, 100, 2, 6000, true, false, true, "body.rotation_hours"},
 };
-
-// The edge of the Hadley cell, in degrees of latitude: 30 on Earth; nearer
-// the equator on a faster-spinning world, out to the poles on a slow one
-// (Venus), a little wider with more sunlight (after Held and Hou's scaling,
-// softened: their exponent is 1 in the day's length).
-double hadley_edge_deg(double rotation_h, double insolation)
-{
-    return std::clamp(30.0 * std::pow(rotation_h / 24.0, 0.35) * std::pow(insolation, 0.1), 10.0, 85.0);
-}
 
 // SplitMix64, with a stream for each purpose.
 class Rng {
@@ -500,8 +486,8 @@ BakedWorld bake_rocky(Device &device, const RockyDescription &desc, int size, Ro
         float R, Dc, degrade;
         int32_t n;
         float deepest, pad;
-    } cu = {0, 0, float(R), float(20 * 1.62 / d("gravity")), float(d("degradation")), n,
-            float(DEEPEST_CRATER_KM * std::pow(d("gravity") / 1.62, 0.7)), 0};
+    } cu = {0, 0, float(R), float(crater_transition_km(d("gravity"))), float(d("degradation")), n,
+            float(deepest_crater_km(d("gravity"))), 0};
     Bindings cb;
     cb.read_buffers = {&crater_buf, &order_buf, &more};
     cb.buffers = {&height, &marks};
@@ -665,8 +651,8 @@ BakedWorld bake_rocky(Device &device, const RockyDescription &desc, int size, Ro
     // climate's weight grows with the water, so dry worlds are unchanged.
     // Seas boil away as the world warms past ~340 K (mean): the climate's
     // weight falls with them, gone by ~380 K.
-    const double tmean = EARTH_MEAN_K * std::pow(d("insolation"), 0.25);
-    const double climate = smooth01(d("water_km") / CLIMATE_WATER_KM) * (1 - smooth01((tmean - 340) / 40));
+    const double tmean = mean_surface_k(d("insolation"));
+    const double climate = climate_weight(d("water_km"), tmean);
     const double hadley = hadley_edge_deg(d("rotation_h"), d("insolation"));
     double sea = -1e9;
     if (climate > 0) {

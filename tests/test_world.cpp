@@ -1,10 +1,12 @@
 // World files: reading, checking, and the parameter table they are checked
 // against.
 
+#include <cmath>
 #include <filesystem>
 #include <string>
 
 #include "check.hpp"
+#include "core/derive.hpp"
 #include "core/params.hpp"
 #include "core/world.hpp"
 
@@ -64,12 +66,36 @@ void shipped_worlds(const char *dir)
     CHECK(n > 0);
 }
 
+// The derived values: Earth's at Earth's keys, and each smooth and within
+// its range across the whole space (docs/unified_space.md).
+void derived()
+{
+    auto near = [](double a, double b) { return std::abs(a - b) < 1e-9 * std::max(1.0, std::abs(b)); };
+    CHECK(near(mean_surface_k(1), 288));
+    CHECK(near(hadley_edge_deg(24, 1), 30));
+    CHECK(near(climate_weight(2.7, 288), 1));
+    CHECK(climate_weight(0, 288) == 0 && climate_weight(2.7, 400) == 0);
+    CHECK(envelope_share(6371) == 0 && envelope_share(71492) == 1);
+    CHECK(giant_top_k(1e6) == 2000 && giant_top_k(1e-9) == 50);
+    double last = 0;
+    for (double r = 8000; r <= 16000; r += 50) {   // no jumps across the radius valley
+        double e = envelope_share(r);
+        CHECK(e >= last && e - last < 0.02);
+        last = e;
+    }
+    World w = parse_world("look = 1\n[body]\nradius_km = 6371\n[composition]\natmosphere_bar = 1\nhaze = 0.1\n", "t");
+    Visibility v = surface_visibility(w);
+    CHECK(near(v.tau, 0.2) && near(v.haze_share, 0.5) && near(v.visible, std::exp(-0.4)));
+    CHECK(derive_report(w).find("surface seen") == std::string::npos);   // no rock.*: not rocky
+}
+
 }   // namespace
 
 int main(int argc, char **argv)
 {
     basics();
     table();
+    derived();
     if (argc > 1)
         shipped_worlds(argv[1]);
     return test_result("world");

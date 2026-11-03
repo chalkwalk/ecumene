@@ -12,6 +12,7 @@
 #include "core/outputs.hpp"
 #include "core/params.hpp"
 #include "core/sweep.hpp"
+#include "core/derive.hpp"
 #include "core/world.hpp"
 
 namespace {
@@ -29,6 +30,9 @@ const char *USAGE =
     "      midpoint, and flagged as a seam if one half still holds nearly all of the change.\n"
     "  ecumene check WORLD.toml\n"
     "      Read a world file and report what is wrong or doubtful in it.\n"
+    "  ecumene derive WORLD.toml\n"
+    "      Print what the world's keys imply before any layer runs: its kind, how much surface shows,\n"
+    "      temperatures, climate, craters, glow, and a giant's cloud family and jets.\n"
     "  ecumene params [--markdown]\n"
     "      Every world file key, with its unit, range and effect.\n"
     "  ecumene --version\n";
@@ -103,6 +107,16 @@ int cmd_check(int argc, char **argv)
     report_warnings(world);
     std::printf("%s: look %d, seed %u, %s\n", world.name.c_str(), world.look, world.seed,
                 world.warnings.empty() ? "no problems" : "see warnings");
+    return 0;
+}
+
+int cmd_derive(int argc, char **argv)
+{
+    if (argc != 1)
+        return usage_error("derive takes one world file");
+    ecumene::World world = ecumene::load_world(argv[0]);
+    report_warnings(world);
+    std::fputs(ecumene::derive_report(world).c_str(), stdout);
     return 0;
 }
 
@@ -189,6 +203,8 @@ int main(int argc, char **argv)
             return cmd_sweep(argc - 2, argv + 2);
         if (cmd == "check")
             return cmd_check(argc - 2, argv + 2);
+        if (cmd == "derive")
+            return cmd_derive(argc - 2, argv + 2);
         if (cmd == "params")
             return cmd_params(argc - 2, argv + 2);
         if (cmd == "--version") {

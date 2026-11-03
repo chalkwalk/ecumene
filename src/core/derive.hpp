@@ -1,0 +1,45 @@
+// What a world's description implies, before any layer runs (DESIGN.md §5):
+// the physical formulas the bakes share, in one place, and `ecumene derive`,
+// which prints them. Each is a smooth function of the world's keys, so the
+// space of worlds has no seams (docs/unified_space.md).
+#pragma once
+
+#include <string>
+
+#include "core/world.hpp"
+
+namespace ecumene {
+
+// Mean surface temperature without greenhouse, K: 288 x insolation^(1/4).
+double mean_surface_k(double insolation);
+// A giant's cloud-top temperature from its light, K (internal heat in the
+// constant): 375 x insolation^(1/4), within 50 to 2000.
+double giant_top_k(double insolation);
+// The Hadley cell's edge, degrees of latitude: 30 on Earth, nearer the
+// equator for a faster spin, out to the poles for a slow one.
+double hadley_edge_deg(double rotation_h, double insolation);
+// The weight of the water-and-climate layer: grows with water over the first
+// 0.2 km, falls as seas boil away from ~340 to ~380 K mean.
+double climate_weight(double water_km, double mean_k);
+// The share of a hydrogen envelope a world of this radius keeps, 0 to 1
+// (~1.5 to ~2.3 Earth radii).
+double envelope_share(double radius_km);
+// Craters: the simple-to-complex diameter, and the depth large basins
+// relax toward, km.
+double crater_transition_km(double gravity);
+double deepest_crater_km(double gravity);
+
+// How much of the surface shows through the air: the air's optical depth
+// (tau = bar x (0.1 + haze)), and the share seen, exp(-2 tau) x (1 - envelope).
+struct Visibility {
+    double tau = 0;
+    double envelope = 0;
+    double visible = 1;
+    double haze_share = 0;   // of tau
+};
+Visibility surface_visibility(const World &world);
+
+// Everything above for one world, as text, one quantity a line.
+std::string derive_report(const World &world);
+
+}   // namespace ecumene

@@ -87,7 +87,9 @@ here:
       Mersenne Twister): all 75 of fluid_advect's descriptions give
       `new_planet.py`'s options character for character (`tests/test_giant.cpp`);
       `ecumene bake` runs the flow for any world with `giant.*` keys
-- [ ] `ecumene derive`: print a world's gasgiant options (debugging aid)
+- [x] `ecumene derive`: what a world's keys imply before any layer runs (kind, visibility,
+      temperatures, climate, craters, glow, a giant's family, jets and options); the shared
+      formulas live in `src/core/derive.cpp`
 - [x] The PBR lab's finish (`src/flow/look.*`): Bond albedo, contrast floor,
       Y wave, cirrus as a `clouds` map, normal and occlusion strengths, flat
       veiled worlds; bakes draw from a native generator (Python's kept for the test)
