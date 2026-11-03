@@ -23,3 +23,16 @@ activity = 0.8
 cirrus = 0.8
 vortices = 10
 storms = 1
+# Faint, dusty rings, reddened, the outer one clumped into arcs (Adams).
+rings = 1
+ring_fill = 0.0
+ring_count = 5
+ring_arcs = 3
+ring_tau = 0.02
+ring_ice = 0.05
+ring_age = 8.0
+ring_stain = 0.3
+ring_inner = 1.7
+ring_width = 0.6
+ring_dust = 0.5
+ring_spokes = 0

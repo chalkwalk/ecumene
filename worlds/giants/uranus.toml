@@ -22,3 +22,15 @@ detail = 0.45
 storms = 0
 vortices = 6
 cirrus = 0.3
+# Thirteen narrow, dark rings of carbon-grey rock and dust (Voyager 2).
+rings = 1
+ring_fill = 0.05
+ring_count = 13
+ring_tau = 0.15
+ring_ice = 0.05
+ring_age = 8.0
+ring_stain = -1
+ring_inner = 1.6
+ring_width = 0.45
+ring_dust = 0.2
+ring_spokes = 0
