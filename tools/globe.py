@@ -89,6 +89,14 @@ def globe(bake_dir, name, n=480, lon0=0.0, relief=1.0, night=False, glow_exposur
         geo = geo * 0.0
     cover = 0
     if clouds is not None:
+        # The cloud's shadow (SNIS's pbr_lit): the cover where the ray to the
+        # sun crosses the cloud layer, ~0.003 radii up; at most half the light.
+        mu = np.clip((up * L).sum(-1, keepdims=True), 0.05, 1)
+        q = up + L * (0.003 / mu)
+        q /= np.linalg.norm(q, axis=-1, keepdims=True)
+        qy, qz = q[..., 1] * ct - q[..., 2] * st, q[..., 1] * st + q[..., 2] * ct
+        shade = sample(clouds, np.arcsin(np.clip(qy, -1, 1)), np.arctan2(q[..., 0], qz) + lon0)[..., 3:4]
+        col = col * (1 - 0.5 * shade)
         c = sample(clouds, lat, lon)
         cover = c[..., 3:4]
         col = col * (1 - cover) + c[..., :3] * geo * 2.2 * cover
