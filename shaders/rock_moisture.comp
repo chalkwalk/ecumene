@@ -1,20 +1,39 @@
 #version 450
-// How wet the air is over each place: the share of sea around it, weighted
-// toward what is near, out to about 15 degrees (rings of directions, so it
-// does not stop at face edges and does not depend on the bake size).
+// How wet the air is over each place. Two parts: the share of sea around it
+// (rings of directions, out to about 15 degrees, weighted toward what is
+// near), and the sea upwind, the air's fetch, which the prevailing wind
+// brings in: easterly trades inside the Hadley cell (and toward the
+// equator), westerlies beyond it, polar easterlies past twice its edge. A
+// mountain range upwind wrings the air out (a rain shadow); ground rising
+// into the wind is wetter (the air is lifted). Built on directions, so it
+// does not stop at face edges and does not depend on the bake size.
 #extension GL_GOOGLE_include_directive : require
 #include "cube.glsl"
 #include "face.glsl"
 #include "grid.glsl"
+#include "rock_cap.glsl"
 
 layout(local_size_x = 8, local_size_y = 8) in;
 layout(std430, set = 0, binding = 0) readonly buffer Height { float height[]; };   // km
 layout(std430, set = 1, binding = 0) buffer Flood { vec4 flood[]; };               // x: moisture (out)
 layout(set = 2, binding = 1) uniform Moisture {
-    float uSea;   // sea level, km
+    float uSea;      // sea level, km
+    float uHadley;   // the Hadley cell's edge, degrees of latitude
 };
 
-float sea_at(vec3 d) { return height[grid_index(grid_texel(d, size), size)] < uSea ? 1.0 : 0.0; }
+float h_at(vec3 d) { return height[grid_index(grid_texel(d, size), size)]; }
+float sea_at(vec3 d) { return h_at(d) < uSea ? 1.0 : 0.0; }
+
+// Where the wind comes from, as a tangent direction: east and north parts.
+vec2 upwind(float lat)
+{
+    float a = abs(lat), hemi = lat < 0.0 ? -1.0 : 1.0;
+    // +1 easterly (from the east), -1 westerly; smooth across the cells' edges.
+    float zonal = 1.0 - 2.0 * smooth01((a - uHadley + 4.0) / 8.0) + 2.0 * smooth01((a - 2.0 * uHadley + 4.0) / 8.0);
+    // The trades blow in toward the equator, from the pole's side.
+    float meridional = 0.5 * hemi * (1.0 - smooth01((a - uHadley + 4.0) / 8.0)) * smooth01(a / 6.0);
+    return vec2(zonal, meridional);
+}
 
 void main()
 {
@@ -35,5 +54,33 @@ void main()
             weight += w;
         }
     }
-    flood[grid_index(t, size)].x = clamp(1.6 * sum / weight + 0.2, 0.0, 1.0);
+    float around = sum / weight;
+
+    // Upwind: the fetch over the sea, and the highest ground the air crossed.
+    float lat = degrees(asin(clamp(d.y, -1.0, 1.0)));
+    float cl = sqrt(max(1.0 - d.y * d.y, 0.0));
+    vec3 east = cl > 1e-4 ? normalize(cross(vec3(0.0, 1.0, 0.0), d)) : vec3(1.0, 0.0, 0.0);
+    vec3 north = cross(d, east);
+    vec2 w = upwind(lat);
+    float speed = length(w);
+    vec3 from = speed > 1e-3 ? normalize(w.x * east + w.y * north) : east;
+    float here = max(h_at(d) - uSea, 0.0);
+    float fetch = 0.0, fetch_weight = 0.0, barrier = 0.0, near = here;
+    for (int k = 1; k <= 32; k++) {
+        vec3 q = normalize(d + 0.01 * float(k) * from);
+        float h = h_at(q);
+        float wk = exp(-float(k) / 15.0);
+        fetch += wk * (h < uSea ? 1.0 : 0.0);
+        fetch_weight += wk;
+        barrier = max(barrier, (h - uSea) * exp(-float(k) / 25.0));
+        if (k == 5)
+            near = max(h - uSea, 0.0);
+    }
+    fetch /= fetch_weight;
+    float shadow = exp(-max(barrier - here, 0.0) / 1.0);
+    float lift = 1.0 + 0.6 * smooth01((here - near) / 0.6);
+    float wind = smooth01(speed);   // calm where the cells meet: the ring alone
+    float share = mix(around, 0.35 * around + 0.65 * fetch, wind);
+    float moist = clamp(1.6 * share + 0.2, 0.0, 1.0) * mix(1.0, shadow, wind) * lift;
+    flood[grid_index(t, size)].x = clamp(moist, 0.0, 1.0);
 }

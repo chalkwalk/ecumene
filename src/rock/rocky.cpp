@@ -103,7 +103,17 @@ const std::vector<RockParam> PARAMS = {
     // From the world's other tables (src/core/bake.cpp), not rock.* keys.
     {"water_km", 0, 0, 0, 0, 500, false, false, true, "composition.water"},
     {"insolation", 1, 0.3, 3, 0.0001, 5000, true, false, true, "star.insolation"},
+    {"rotation_h", 24, 10, 100, 2, 6000, true, false, true, "body.rotation_hours"},
 };
+
+// The edge of the Hadley cell, in degrees of latitude: 30 on Earth; nearer
+// the equator on a faster-spinning world, out to the poles on a slow one
+// (Venus), a little wider with more sunlight (after Held and Hou's scaling,
+// softened: their exponent is 1 in the day's length).
+double hadley_edge_deg(double rotation_h, double insolation)
+{
+    return std::clamp(30.0 * std::pow(rotation_h / 24.0, 0.35) * std::pow(insolation, 0.1), 10.0, 85.0);
+}
 
 // SplitMix64, with a stream for each purpose.
 class Rng {
@@ -649,6 +659,7 @@ BakedWorld bake_rocky(Device &device, const RockyDescription &desc, int size, Ro
     // whole world; the air is wetter near it (flood.x, for the surface). The
     // climate's weight grows with the water, so dry worlds are unchanged.
     const double climate = smooth01(d("water_km") / CLIMATE_WATER_KM);
+    const double hadley = hadley_edge_deg(d("rotation_h"), d("insolation"));
     double sea = -1e9;
     if (climate > 0) {
         std::vector<float> h = height.read<float>();
@@ -679,8 +690,8 @@ BakedWorld bake_rocky(Device &device, const RockyDescription &desc, int size, Ro
         for (std::size_t t = 0; t < texels; t++)
             ocean[t] = h[t] < sea ? 1.0f : 0.0f;
         struct {
-            float sea, pad[3];
-        } u = {float(sea), {0, 0, 0}};
+            float sea, hadley, pad[2];
+        } u = {float(sea), float(hadley), {0, 0}};
         Kernel::Layout layout;
         layout.read_buffers = 1;
         layout.buffers = 1;
@@ -706,10 +717,10 @@ BakedWorld bake_rocky(Device &device, const RockyDescription &desc, int size, Ro
             float R, iron, mare_dark, ice;
             float dust, rust, sulfur, lineae;
             float chaos, caps, tholins, pad;
-            float sea, climate, tmean, pad2;
+            float sea, climate, tmean, hadley;
         } u = {float(R), float(d("iron")), float(d("mare_dark")), float(d("ice")), float(d("dust")), float(d("rust")),
                float(d("sulfur")), float(d("lineae")), float(d("chaos")), float(d("caps")), float(d("tholins")), 0,
-               float(sea), float(climate), float(EARTH_MEAN_K * std::pow(d("insolation"), 0.25)), 0};
+               float(sea), float(climate), float(EARTH_MEAN_K * std::pow(d("insolation"), 0.25)), float(hadley)};
         Kernel::Layout layout;
         layout.read_buffers = 5;
         layout.written = 4;

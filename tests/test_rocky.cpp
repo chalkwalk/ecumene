@@ -197,6 +197,12 @@ int main()
                  100 * es.ocean_share);
     CHECK(es.ocean_share > 0.55 && es.ocean_share < 0.85);
     CHECK(std::abs(e1.height_min_m - es.sea_level_km * 1000) < 1.0);
+    // The belts follow the day's length: a slow spinner's climate differs,
+    // its height does not.
+    rock::RockyDescription slow = earth;
+    slow.values["rotation_h"] = 600;
+    BakedWorld spun = rock::bake_rocky(*device, slow, 96);
+    CHECK(spun.height == e1.height && spun.albedo != e1.albedo);
     rock::RockyDescription dry = earth;
     dry.values["water_km"] = 0;
     rock::RockyStats ds;

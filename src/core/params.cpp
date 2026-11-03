@@ -47,7 +47,7 @@ void add_rock_params(std::vector<Param> &params)
     static std::deque<std::string> keys;
     for (const rock::RockParam &r : rock::rock_params()) {
         std::string k = r.key;
-        if (k == "radius_km" || k == "gravity" || k == "water_km" || k == "insolation")
+        if (k == "radius_km" || k == "gravity" || k == "water_km" || k == "insolation" || k == "rotation_h")
             continue;
         keys.push_back("rock." + k);
         params.push_back({keys.back().c_str(), r.integer ? ParamKind::Integer : ParamKind::Number,

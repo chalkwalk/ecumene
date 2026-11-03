@@ -28,14 +28,17 @@ layout(set = 2, binding = 1) uniform Surface {
     float uSea;        // sea level, km (with water)
     float uClimate;    // the water and climate layer's weight
     float uTmean;      // mean surface temperature, K
-    float pad1;
+    float uHadley;     // the Hadley cell's edge, degrees of latitude (30 on Earth)
 };
 
-// Mean annual temperature: warm equator, cold poles, colder with height
-// above the sea (6.5 K a km).
+// Mean annual temperature: warm equator, cold poles (40 K apart on Earth;
+// less on a slow-spinning world, whose wide Hadley cells carry the heat
+// poleward, more on a fast one), colder with height above the sea (6.5 K a
+// km).
 float temperature(vec3 d, float h)
 {
-    return uTmean + 40.0 * (1.0 / 3.0 - d.y * d.y) - 6.5 * max(h - uSea, 0.0);
+    float contrast = 40.0 * clamp(sqrt(30.0 / uHadley), 0.5, 1.6);
+    return uTmean + contrast * (1.0 / 3.0 - d.y * d.y) - 6.5 * max(h - uSea, 0.0);
 }
 
 // Land, sea and ice from the climate: deserts where it is dry, grass then
@@ -48,11 +51,15 @@ vec3 climate_colour(vec3 d, uint i, float grain)
     float h = height[i];
     float T = temperature(d, h);
     float lat = degrees(asin(clamp(d.y, -1.0, 1.0)));
-    // Rain by latitude, as the general circulation lays it out: the tropics'
-    // rising air wet, the subtropical highs dry, the storm tracks near 50
-    // degrees wet again, the poles dry; less of it far from the sea.
-    float rain = 0.2 + 0.85 * exp(-pow(lat / 13.0, 2.0)) + 0.6 * exp(-pow((abs(lat) - 47.0) / 14.0, 2.0));
-    float wet = clamp(rain * (0.7 + 0.3 * flood[i].x), 0.0, 1.0);
+    // Rain by latitude, as the general circulation lays it out, its belts
+    // placed by the Hadley cell's edge H: the tropics' rising air wet, the
+    // subtropical highs near H dry, the storm tracks near 1.6 H wet again
+    // (none if that is past the pole), the poles dry. The air's moisture
+    // (sea nearby and upwind, rain shadows: rock_moisture.comp) scales it.
+    float H = uHadley;
+    float storms = 0.6 * (1.0 - smooth01((1.57 * H - 80.0) / 10.0));
+    float rain = 0.2 + 0.85 * exp(-pow(lat / (0.43 * H), 2.0)) + storms * exp(-pow((abs(lat) - 1.57 * H) / (0.47 * H), 2.0));
+    float wet = clamp(rain * (0.5 + 0.5 * flood[i].x), 0.0, 1.0);
     vec3 bare = mix(vec3(0.55, 0.52, 0.48), vec3(0.80, 0.66, 0.46), smooth01((T - 275.0) / 20.0));
     vec3 forest = mix(vec3(0.08, 0.14, 0.10), vec3(0.07, 0.19, 0.05), smooth01((T - 280.0) / 15.0));
     vec3 plants = mix(vec3(0.26, 0.30, 0.13), forest, smooth01((wet - 0.3) / 0.25));

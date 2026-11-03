@@ -217,6 +217,8 @@ rock::RockyDescription rocky_description(const World &world)
             d.values["water_km"] = v;
         else if (k == "star.insolation")
             d.values["insolation"] = v;
+        else if (k == "body.rotation_hours")
+            d.values["rotation_h"] = v;
     }
     return d;
 }
