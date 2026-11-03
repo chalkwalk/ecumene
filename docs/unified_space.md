@@ -1,0 +1,92 @@
+# One continuous space of worlds
+
+> **Draft, 2026-11-02, for review.** How Ecumene's descriptions and layers become one
+> space in which every body (Mercury to Jupiter, the Moon to Pluto, and the
+> unusual worlds between them) is a point, and nearby points look alike. It
+> refines `DESIGN.md §4-6`; once agreed it folds into them.
+
+## The problem
+
+Today there are two separate models and gaps between them:
+
+- **Gas giants** (`src/flow/`): continuous in their own knobs, except that the
+  cloud family is picked from temperature with fixed palettes, so a temperature
+  sweep jumps colour at 100, 200, 350, 900 and 1400 K.
+- **Rocky worlds** (fluid_advect's `rocky_planet.py`, not yet lifted): their own
+  description, airless or thin-aired, no seas, no ice convection.
+- **Nothing in between**: a world whose surface fades out under a thickening
+  haze, a warm ice moon, a sub-Neptune, a lava world.
+
+`DESIGN.md §5` derives a *world class* (surface or cloud tops) and runs that
+class's layers. A class is a switch, and a switch is a seam.
+
+## The idea: weights, not classes
+
+1. **Physical keys first.** A world is described by what it is: size, gravity,
+   rotation, insolation (or temperature), atmosphere pressure and gas, water and
+   ices, internal and tidal heating, age, crater density, volcanism, tectonics.
+   The style keys that exist now (`giant.*`, later `rock.*`) stay, as optional
+   overrides of what the physics derives, the way `new_planet.py`'s knobs are.
+2. **The derivation outputs continuous weights**, never a class:
+   - *Surface visibility*: the optical depth of atmosphere and haze, so the
+     surface fades smoothly under cloud from Mercury to Mars to Venus.
+   - *Materials*: fractions of rock, regolith, lava, ice (by species: water,
+     CO2, N2, CH4), liquid water and tholins, from temperature, volatile stock,
+     heating and age.
+   - *Cloud species*: blended across each condensation boundary over a
+     temperature band, so a family blends into the next one rather than
+     switching (the giants' seam goes away).
+   - *Process rates*: cratering (by age, with small craters screened by a thick
+     atmosphere), resurfacing (volcanism, tidal heating, ice convection),
+     erosion (only where liquids exist), and flow strength.
+3. **Every layer always runs, scaled by its weight.** A weight near zero skips the
+   layer for speed and changes nothing visible. The surface history, the flow,
+   the veil, water and materials are composed by their weights, so moving a key
+   moves the world gradually.
+
+## Paths through the space
+
+Each is a sweep of one or two keys with the rest held, and a check that the
+space is continuous along it:
+
+| Path | Keys | From, through, to |
+|---|---|---|
+| Atmosphere | `composition.atmosphere_bar` 0 to 100 | Mercury, Mars, a dusty world, Venus |
+| Cold to hot | `star.insolation` | Pluto, Europa-like ice, Mars, Mercury, a lava world |
+| Tidal heating | `body.tidal_heating` | Callisto, Ganymede, Europa, Io |
+| Size | `body.radius_km`, mass | rocky, super-Earth, sub-Neptune, Neptune, Jupiter |
+| Giant temperature | `star.insolation` for a giant | Uranus, Neptune, Saturn, Jupiter, hot Jupiter |
+| Haze | haze production | Titan with a visible surface, Titan, fully veiled |
+
+## How continuity is checked
+
+- `ecumene sweep WORLD KEY FROM TO N` bakes N small previews along a key and lays
+  them in a strip (previews are cheap and match the full bake).
+- An automatic check: the difference between neighbouring previews, measured at
+  large scale, must stay below a bound that scales with the step. A jump means a
+  seam to find.
+- **Anchors**: every solar-system body gets a world file with physical numbers
+  only, and the derivation must reproduce its look (as `new_planet.py` did for
+  Jupiter). The space is continuous *and* passes through the real worlds.
+
+## Order of work
+
+1. The derivation as weights, and `ecumene sweep`, on the giants first: cloud
+   families blended, the temperature seam measured before and after. Small and
+   visible.
+2. Rocky worlds on the GPU (the lift of `rocky_planet.py`), written against the
+   weights: craters, lava, rays, shields, rifts, dust, caps, tidal resurfacing.
+3. Surface under atmosphere: the rocky surface and the flow composed by surface
+   visibility (Mars, Venus and Titan become one path).
+4. Ices: crack networks and chaos (Europa), nitrogen-ice convection and tholins
+   (Pluto).
+5. Water and climate (Earth-like), then erosion (`ROADMAP.md`).
+6. The bridges: sub-Neptunes, lava worlds, hot giants.
+
+## Open questions
+
+- Physical keys primary with style overrides, or style keys primary?
+- Strict continuity everywhere (interpolating where physics has a sharp
+  threshold, such as water freezing), or physics first with documented,
+  deliberate seams?
+- Which step first: the giant sweep and family blending, or the rocky lift?
