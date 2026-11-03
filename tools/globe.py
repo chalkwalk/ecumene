@@ -113,7 +113,10 @@ def globe(bake_dir, name, n=480, lon0=0.0, relief=1.0, night=False, glow_exposur
         # The air as its own layer over the surface and its clouds (the
         # bake's layers): seen by its cover, lit by its own normal.
         q = lambda m: f'{bake_dir}/{name}_air_{m}_equirect.png'
-        ca = air['cover']
+        # Seen along a slant the path is 1/mu as long: the air's cover
+        # 1 - visible^(1/mu), thin at the disc's centre, whole at the limb.
+        mu_v = np.clip(up[..., 2:3], 0.03, 1)
+        ca = 1 - (1 - min(air['cover'], 0.999999)) ** (1 / mu_v)
         aa = sample(load(q('albedo'), True), lat, lon)[..., :3]
         an = sample(load(q('normal'), False), lat, lon)[..., :3] * 2 - 1
         AN = an[..., 0:1] * east + an[..., 1:2] * north + an[..., 2:3] * up
