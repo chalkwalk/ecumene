@@ -83,10 +83,9 @@ space is continuous along it:
 5. Water and climate (Earth-like), then erosion (`ROADMAP.md`).
 6. The bridges: sub-Neptunes, lava worlds, hot giants.
 
-## Open questions
+## Decided (2026-11-02)
 
-- Physical keys primary with style overrides, or style keys primary?
-- Strict continuity everywhere (interpolating where physics has a sharp
-  threshold, such as water freezing), or physics first with documented,
-  deliberate seams?
-- Which step first: the giant sweep and family blending, or the rocky lift?
+- **Physical keys first**, with style keys as optional overrides.
+- **Every threshold blends** over a physically sensible band: no seams anywhere.
+- **First step**: the derivation as weights and `ecumene sweep` on the giants,
+  with the cloud-family seam measured and then removed.
