@@ -283,6 +283,10 @@ rock::RockyDescription rocky_description(const World &world)
             d.values["rotation_h"] = v;
         else if (k == "composition.atmosphere_bar")
             d.values["atmosphere_bar"] = v;
+        else if (k == "body.obliquity_deg")
+            d.values["obliquity_deg"] = v;
+        else if (k == "body.season")
+            d.values["season"] = v;
     }
     return d;
 }

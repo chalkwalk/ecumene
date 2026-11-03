@@ -104,6 +104,8 @@ const std::vector<RockParam> PARAMS = {
     {"insolation", 1, 0.3, 3, 0.0001, 5000, true, false, true, "star.insolation"},
     {"rotation_h", 24, 10, 100, 2, 6000, true, false, true, "body.rotation_hours"},
     {"atmosphere_bar", 0, 0, 0, 0, 1000, false, false, true, "composition.atmosphere_bar"},
+    {"obliquity_deg", 23.44, 0, 40, 0, 180, false, false, true, "body.obliquity_deg"},
+    {"season", -1, -1, -1, -1, 1, false, false, true, "body.season (-1: the year's mean)"},
 };
 
 // SplitMix64, with a stream for each purpose.
@@ -398,6 +400,26 @@ void flood(std::vector<float> &h, std::vector<float> &marks, const std::vector<f
 }   // namespace
 
 const std::vector<RockParam> &rock_params() { return PARAMS; }
+
+Seasons seasons(double obliquity_deg, double season, double hadley_deg)
+{
+    // The year's mean sunlight by latitude has a P2 part proportional to
+    // 3 cos^2(tilt) - 1 (Ward 1974; North 1975's s2): the climate's
+    // equator-to-pole contrast scales with it, from Earth's tilt.
+    const double e = obliquity_deg * PI / 180, earth = EARTH_OBLIQUITY_DEG * PI / 180;
+    Seasons s;
+    s.tilt = (3 * std::cos(e) * std::cos(e) - 1) / (3 * std::cos(earth) * std::cos(earth) - 1);
+    if (season >= 0) {
+        // How far from the mean the season is, in units of Earth's: the
+        // swing grows with sin(tilt); 0 is the height of the northern summer.
+        s.on = 1;
+        s.season = std::cos(2 * PI * season) * std::min(std::sin(e) / std::sin(earth), 2.5);
+        // The rain belt follows the sun, about a third of the tilt (Earth's
+        // ITCZ: ~8 degrees), held well inside the Hadley cell.
+        s.shift = std::clamp(0.35 * obliquity_deg * std::cos(2 * PI * season), -0.6 * hadley_deg, 0.6 * hadley_deg);
+    }
+    return s;
+}
 
 BakedWorld bake_rocky(Device &device, const RockyDescription &desc, int size, RockyStats *stats)
 {
@@ -749,6 +771,9 @@ BakedWorld bake_rocky(Device &device, const RockyDescription &desc, int size, Ro
         st.ocean_share = wet / sphere;
     }
 
+    // The tilt and the season (body.obliquity_deg, body.season).
+    const Seasons sky = seasons(d("obliquity_deg"), d("season"), hadley);
+
     // The maps.
     // Colder with height, 6.5 K a km under air like Earth's (none airless),
     // about the world's mean surface (the sea's surface over the sea), so
@@ -777,10 +802,12 @@ BakedWorld bake_rocky(Device &device, const RockyDescription &desc, int size, Ro
             float chaos, caps, tholins, rivers;
             float sea, climate, tmean, hadley;
             float heat_on, crust, lapse, surface_km;
+            float tilt, season_on, season, belt_shift;
         } u = {float(R), float(d("iron")), float(d("mare_dark")), float(d("ice")), float(d("dust")), float(d("rust")),
                float(d("sulfur")), float(d("lineae")), float(d("chaos")), float(d("caps")), float(d("tholins")),
                float(d("erosion") > 0 && climate > 0 ? 1 : 0),
-               float(sea), float(climate), float(tmean), float(hadley), 1, 0, float(lapse), float(surface_km)};   // crust: set once the scale is known
+               float(sea), float(climate), float(tmean), float(hadley), 1, 0, float(lapse), float(surface_km),
+               float(sky.tilt), float(sky.on), float(sky.season), float(sky.shift)};   // crust: set once the scale is known
         Kernel::Layout layout;
         layout.read_buffers = 6;
         layout.written = 5;
@@ -821,9 +848,11 @@ BakedWorld bake_rocky(Device &device, const RockyDescription &desc, int size, Ro
             int32_t tops, storms;
             float top[8][4];
             float storm[4][4];
-            float sea, climate, hadley, pad;
+            float sea, climate, hadley, shift;
+            float monsoon, pad[3];
         } u = {};
-        u.sea = float(sea), u.climate = float(climate), u.hadley = float(hadley);
+        u.sea = float(sea), u.climate = float(climate), u.hadley = float(hadley), u.shift = float(sky.shift);
+        u.monsoon = float(sky.on * std::clamp(sky.season, -1.0, 1.0));
         u.clouds = float(d("clouds"));
         u.caps = float(d("caps"));
         u.tops = int32_t(std::min<std::size_t>(tops.size(), 8));

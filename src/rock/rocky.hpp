@@ -40,6 +40,16 @@ struct RockParam {
 
 const std::vector<RockParam> &rock_params();
 
+// The tilt and the time of year, as the climate kernels take them.
+constexpr double EARTH_OBLIQUITY_DEG = 23.44;
+struct Seasons {
+    double tilt = 1;     // the equator-to-pole contrast over Earth's (negative: warm poles)
+    double on = 0;       // 1 when a season is shown, 0 for the year's mean
+    double season = 0;   // the northern hemisphere's swing from the mean, in Earth's: +1 its summer at Earth's tilt
+    double shift = 0;    // degrees the rain belt has moved north
+};
+Seasons seasons(double obliquity_deg, double season, double hadley_deg);
+
 // A description: rocky_planet.py's keys (radius_km and gravity included);
 // keys not given take their defaults.
 struct RockyDescription {

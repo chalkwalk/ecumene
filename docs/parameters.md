@@ -13,7 +13,8 @@
 | `body.radius_km` | number | km | 200 to 120000 | Size. Sets the scale of every feature: jet count and storm size on giants, crater sizes on rocky worlds. |
 | `body.gravity` | number | m/s^2 | 0.05 to 250 | Surface gravity. Lower gravity gives taller mountains, wider craters and deeper atmospheres. |
 | `body.rotation_hours` | number | h | 2 to 6000 | Length of a day. Faster rotation gives more, narrower bands and smaller storms. |
-| `body.obliquity_deg` | number | deg | 0 to 180 | Axial tilt. Sets the seasons, and with them how far ice caps reach. *Not yet used.* |
+| `body.obliquity_deg` | number | deg | 0 to 180 | Axial tilt (Earth 23.4). Sets how the year's sunlight falls by latitude: little tilt, cold poles; past about 55 degrees, poles warmer than the equator. And how strong the seasons are. |
+| `body.season` | number | year | 0 to 1 | The time of year shown: 0 (and 1) the height of the northern summer, 0.5 of the southern. Snow, sea ice, plants, the rain belts and the monsoons follow the season. Unset: the year's mean. |
 | `body.tidally_locked` | true/false |  |  | One face always toward the star: a day side and a night side instead of bands. *Not yet used.* |
 | `body.age_gyr` | number | Gyr | 0.01 to 13 | Age. Older surfaces carry more craters and more weathering. *Not yet used.* |
 | `star.insolation` | number | Earth = 1 | 0.0001 to 5000 | Light received. Sets temperature, and through it clouds, ice and seas. |

@@ -36,6 +36,10 @@ layout(set = 2, binding = 1) uniform Surface {
     float uCrust;      // the lava crust's albedo in this kernel's units (scaled to ~0.035 after)
     float uLapse;      // K a km of height: 6.5 under air like Earth's, none airless
     float uSurfaceKm;  // the world's mean surface height (sea surface over the sea), where T is uTmean's
+    float uTilt;       // the equator-to-pole contrast over Earth's, from the obliquity (rock::seasons)
+    float uSeasonOn;   // 1: a time of year is shown; 0: the year's mean
+    float uSeason;     // the northern hemisphere's swing from the mean, in Earth's (+1: its summer)
+    float uBeltShift;  // degrees the rain belt has moved north with the sun
 };
 
 // Mean annual temperature: warm equator, cold poles (40 K apart on Earth;
@@ -44,7 +48,7 @@ layout(set = 2, binding = 1) uniform Surface {
 // km).
 float temperature(vec3 d, float h)
 {
-    float contrast = 40.0 * clamp(sqrt(30.0 / uHadley), 0.5, 1.6);
+    float contrast = 40.0 * clamp(sqrt(30.0 / uHadley), 0.5, 1.6) * uTilt;
     float lapse = uLapse * (max(h, uSea) - uSurfaceKm);
     return uTmean * (1.0 + contrast / 288.0 * (1.0 / 3.0 - d.y * d.y)) - lapse;
 }
@@ -62,6 +66,14 @@ float temperature(vec3 d, float h)
 // snow 0.5, plants 0.8, rock and sand 0.9. climate_colour sets it.
 float g_rough = 0.9;
 
+// The season's swing from the year's mean, K: growing toward the poles,
+// largest far inland (Siberia swings ~30 K, the open sea a few).
+float season_dt(vec3 d, uint i)
+{
+    float inland = uClimate > 0.0 ? 1.0 - flood[i].x : 1.0;
+    return uSeasonOn * uSeason * d.y * (6.0 + 26.0 * inland);
+}
+
 float ridge_reef(vec3 d) { return 1.0 - abs(fbm(d, 18.0, 3, 0.5)); }
 
 vec3 climate_colour(vec3 d, uint i, float grain)
@@ -70,7 +82,11 @@ vec3 climate_colour(vec3 d, uint i, float grain)
     vec4 cl = climate[i];
     float T_sea = temperature(d, h) + cl.x;   // the sea's own: smooth
     float T = T_sea + 2.5 * fbm(d + vec3(7.1), 3.0, 4, 0.5);
+    float swing = season_dt(d, i);
+    float T_now = T + swing;
+    T_sea += uSeasonOn * uSeason * d.y * 8.0;   // the sea damps the season: a few K
     float lat = degrees(asin(clamp(d.y, -1.0, 1.0)));
+    float lat_r = lat - uBeltShift;   // the rain belts, moved with the sun
     // Rain by latitude, as the general circulation lays it out, its belts
     // placed by the Hadley cell's edge H: the tropics' rising air wet, the
     // subtropical highs near H dry, the storm tracks near 1.6 H wet again
@@ -78,10 +94,11 @@ vec3 climate_colour(vec3 d, uint i, float grain)
     // (sea nearby and upwind, rain shadows: rock_moisture.comp) scales it.
     float H = uHadley;
     float storms = 0.6 * (1.0 - smooth01((1.57 * H - 80.0) / 10.0));
-    float rain = 0.2 + 0.85 * exp(-pow(lat / (0.43 * H), 2.0)) + storms * exp(-pow((abs(lat) - 1.57 * H) / (0.47 * H), 2.0));
+    float rain = 0.2 + 0.85 * exp(-pow(lat_r / (0.43 * H), 2.0)) + storms * exp(-pow((abs(lat_r) - 1.57 * H) / (0.47 * H), 2.0));
+    float monsoon = cl.z * (1.0 + sign(lat) * clamp(uSeasonOn * uSeason, -1.0, 1.0));   // summer's, not winter's
     float river = uRivers * flood[i].y * smooth01((T - 263.0) / 5.0);   // frozen: no running water
     float uneven = 1.0 + 0.4 * fbm(d, 4.0, 5, 0.55);
-    float wet = clamp((rain * (0.5 + 0.5 * flood[i].x) * cl.y + cl.z) * uneven + 0.25 * river, 0.0, 1.0);
+    float wet = clamp((rain * (0.5 + 0.5 * flood[i].x) * cl.y + monsoon) * uneven + 0.25 * river, 0.0, 1.0);
 
     float s1 = fbm(d + vec3(3.3), 1.8, 5, 0.55), s2 = fbm(d - vec3(5.2), 2.6, 5, 0.55);
     vec3 soil = mix(vec3(0.80, 0.61, 0.36), vec3(0.62, 0.32, 0.14), smooth01(0.3 + 1.6 * s1));   // sand, red earth
@@ -93,10 +110,17 @@ vec3 climate_colour(vec3 d, uint i, float grain)
     vec3 forest = mix(vec3(0.035, 0.07, 0.05), vec3(0.045, 0.115, 0.035), smooth01((T - 278.0) / 10.0)); // boreal, temperate
     forest = mix(forest, vec3(0.02, 0.07, 0.018), smooth01((T - 292.0) / 6.0) * smooth01((wet - 0.7) / 0.2));   // rain forest
     forest *= 0.8 + 0.4 * smooth01(0.5 + fbm(d, 9.0, 3, 0.5));
-    vec3 plants = mix(grass, forest, smooth01((wet - 0.45) / 0.25));
+    // Winter: grass to straw, broadleaf forest bare; conifers (the boreal) stay.
+    float dormant = uSeasonOn * smooth01((277.0 - T_now) / 8.0);
+    grass = mix(grass, vec3(0.42, 0.36, 0.25), dormant);
+    forest = mix(forest, vec3(0.13, 0.11, 0.08), dormant * smooth01((T - 272.0) / 8.0));
+    float treed = smooth01((wet - 0.45) / 0.25);
+    vec3 plants = mix(grass, forest, treed);
     float veg = smooth01((T - 254.0) / 10.0) * smooth01(wet * 2.6 - 0.25);   // tundra to about -20 C
     vec3 land = mix(bare, plants, veg) * (0.8 + 0.4 * grain);
-    float snow = smooth01((255.0 - T) / 6.0);
+    float snow = smooth01((255.0 - T) / 6.0);   // ice sheets, by the year's mean
+    // The season's snow, where it is freezing now; trees hide some of it.
+    snow = max(snow, uSeasonOn * smooth01((266.0 - T_now) / 5.0) * (1.0 - 0.45 * treed * veg));
     land = mix(land, vec3(0.90, 0.92, 0.95), snow);
     float rough_land = mix(mix(0.9, 0.8, veg), 0.5, snow);
     land = mix(land, vec3(0.03, 0.07, 0.10), 0.75 * smooth01((river - 0.5) / 0.5));   // the river's water

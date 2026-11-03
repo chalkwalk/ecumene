@@ -27,6 +27,8 @@ layout(set = 2, binding = 1) uniform Clouds {
     float uSea;       // sea level, km
     float uClimate;   // the water and climate layer's weight (0: no weather)
     float uHadley;    // the Hadley cell's edge, degrees of latitude
+    float uShift;     // degrees the rain belt has moved north with the sun
+    float uMonsoon;   // the season's monsoon: +1 the north's, -1 the south's, 0 the year's mean
 };
 
 // Weather cloud's cover at d (texel i).
@@ -36,12 +38,12 @@ float weather(vec3 d, uint i)
     vec4 cl = climate[i];
     float moist = flood[i].x;
     float sea = height[i] < uSea ? 1.0 : 0.0;
-    float rising = exp(-pow(lat / (0.3 * H), 2.0));
+    float rising = exp(-pow((lat - uShift) / (0.3 * H), 2.0));
     float tracks = exp(-pow((a - 1.75 * H) / (0.5 * H), 2.0)) * (1.0 - smooth01((1.75 * H - 80.0) / 10.0));
     float highs = exp(-pow((a - 0.8 * H) / (0.35 * H), 2.0));
     float share = 0.5 + 0.3 * rising + 0.3 * tracks - 0.16 * highs + 0.8 * (uClouds - 0.6);
     share *= mix(0.15, 1.1, moist * moist) * mix(cl.y, 1.0, sea);
-    share += 0.4 * cl.z * (1.0 - sea) + 0.3 * cl.w * sea;
+    share += 0.4 * cl.z * (1.0 + sign(lat) * uMonsoon) * (1.0 - sea) + 0.3 * cl.w * sea;
     // Swirled twice, drawn out along the winds in the westerlies and the
     // trades; torn at the edges by finer eddies.
     vec3 q = d + 0.3 * vec3(fbm(d, 1.8, 4, 0.5), fbm(d + vec3(4.1), 1.8, 4, 0.5), fbm(d - vec3(3.7), 1.8, 4, 0.5));
