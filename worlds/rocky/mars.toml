@@ -1,0 +1,28 @@
+# mars, from fluid_advect planets/desc/mars.rock (6f601ac).
+# Old cratered south, low smooth north, shields on a bulge, a canyon, dust and polar caps.
+look = 1
+seed = 4
+name = "mars"
+
+[body]
+radius_km = 3390.0
+gravity = 3.71
+
+[rock]
+albedo = 0.25
+craters = 0.6
+largest_basin = 2300.0
+volcanism = 0.05
+mare_dark = 0.2
+rays = 0.005
+iron = 0.6
+dichotomy = 1.0
+shields = 5
+rift = 1.0
+dust = 0.9
+valleys = 0.6
+clouds = 0.5
+dust_storms = 1
+rust = 1.0
+caps = 80.0
+atmosphere = 0.08

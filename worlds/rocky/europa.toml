@@ -1,0 +1,18 @@
+# europa, from fluid_advect planets/desc/europa.rock (6f601ac).
+# An ice shell over an ocean: few craters, and cracks everywhere.
+look = 1
+seed = 7
+name = "europa"
+
+[body]
+radius_km = 1561.0
+gravity = 1.31
+
+[rock]
+albedo = 0.6
+craters = 0.04
+volcanism = 0.0
+rays = 0.4
+lineae = 400
+chaos = 0.5
+roughness = 0.1

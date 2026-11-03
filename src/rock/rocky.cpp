@@ -5,12 +5,14 @@
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
+#include <memory>
 #include <numeric>
 #include <stdexcept>
 
 #include "core/cube.hpp"
 #include "flow/giant.hpp"
 #include "flow/look.hpp"
+#include "rock/stamps.hpp"
 
 namespace ecumene::rock {
 
@@ -63,26 +65,26 @@ const std::vector<RockParam> PARAMS = {
     {"crater_slope", 2, 1.8, 2.2, 1.6, 2.6, false, false, true, "Size distribution, N(>D) ~ D^-this. Higher: more small craters."},
     {"largest_basin", 1500, 300, 2500, 100, 4000, true, false, true, "km across. Capped at a little over the radius."},
     {"degradation", 0.6, 0.3, 0.9, 0, 1, false, false, true, "How far age softens old craters."},
-    {"roughness", 1, 0.5, 1.5, 0.2, 2.5, false, false, true, "Crust relief beneath the craters, km."},
+    {"roughness", 1, 0.5, 1.5, 0.05, 2.5, false, false, true, "Crust relief beneath the craters, km."},
     {"volcanism", 0.15, 0, 0.3, 0, 0.6, false, false, true, "Share of the world that lava fills."},
     {"flood_time", 0.6, 0.3, 0.85, 0.1, 0.95, false, false, true, "When, from 0 to 1 of the crater record. Late: lava with few craters on it."},
     {"mare_dark", 0.55, 0.2, 0.7, 0, 0.8, false, false, true, "How much darker lava is than the highlands."},
-    {"rays", 0.05, 0.01, 0.1, 0, 0.3, true, false, true, "Share of the record young enough to have rays and bright floors."},
+    {"rays", 0.05, 0.01, 0.1, 0, 0.5, true, false, true, "Share of the record young enough to have rays and bright floors."},
     {"iron", 0.2, 0, 0.6, 0, 1, false, false, true, "Rock from grey to warm."},
     {"ice", 0, 0, 0, 0, 0.8, false, false, true, "Ice in the crust: craters dig up bright ice through a dark lag."},
     {"dichotomy", 0, 0, 0, 0, 1, false, false, true, "Low smooth plains over one hemisphere, km of drop / 4."},
-    {"shields", 0, 0, 0, 0, 8, false, true, false, "Giant shield volcanoes."},
-    {"rift", 0, 0, 0, 0, 1, false, false, false, "A canyon system."},
+    {"shields", 0, 0, 0, 0, 8, false, true, true, "Giant shield volcanoes."},
+    {"rift", 0, 0, 0, 0, 1, false, false, true, "A canyon system."},
     {"dust", 0, 0, 0, 0, 1, false, false, true, "Bright dust on the heights and dark rock between; fills small craters."},
     {"rust", 0, 0, 0, 0, 1, false, false, true, "Oxidised dust, grey to red."},
     {"caps", 0, 0, 0, 0, 90, false, false, true, "Latitude of the polar caps; 0 none."},
     {"atmosphere", 0, 0, 0, 0, 1, false, false, false, "Brightness of a thin air in the lab; 0 airless."},
-    {"valleys", 0, 0, 0, 0, 1, false, false, false, "Old river networks carved downhill through the highlands."},
-    {"clouds", 0, 0, 0, 0, 1, false, false, false, "Thin ice cloud: streaks, polar hoods, and plumes behind tall volcanoes."},
-    {"dust_storms", 0, 0, 0, 0, 4, false, true, false, "Regional dust storms, a tan cloud deck over part of the world."},
+    {"valleys", 0, 0, 0, 0, 1, false, false, true, "Old river networks carved downhill through the highlands."},
+    {"clouds", 0, 0, 0, 0, 1, false, false, true, "Thin ice cloud: streaks, polar hoods, and plumes behind tall volcanoes."},
+    {"dust_storms", 0, 0, 0, 0, 4, false, true, true, "Regional dust storms, a tan cloud deck over part of the world."},
     {"sulfur", 0, 0, 0, 0, 1, false, false, true, "A tidally heated volcanic surface: yellow, white and orange sulfur compounds."},
-    {"paterae", 0, 0, 0, 0, 200, false, true, false, "Dark volcanic calderas; some ringed by red plume fall."},
-    {"lineae", 0, 0, 0, 0, 600, false, true, false, "Cracks in an ice shell over an ocean: long ridges and scalloped cycloids."},
+    {"paterae", 0, 0, 0, 0, 200, false, true, true, "Dark volcanic calderas; some ringed by red plume fall."},
+    {"lineae", 0, 0, 0, 0, 600, false, true, true, "Cracks in an ice shell over an ocean: long ridges and scalloped cycloids."},
     {"chaos", 0, 0, 0, 0, 1, false, false, true, "Mottled regions where the shell broke up."},
 };
 
@@ -109,7 +111,7 @@ class Rng {
     uint64_t s_;
 };
 
-enum Stream : uint64_t { POLE = 1, LATTICE_STREAM, CRATER_SHELL, RAY_STREAM };
+enum Stream : uint64_t { POLE = 1, LATTICE_STREAM, CRATER_SHELL, RAY_STREAM, SHIELDS, RIFT, VALLEYS, CALDERAS, LINEAE, CLOUDS };
 
 uint64_t stream(uint32_t seed, uint64_t purpose, uint64_t index = 0)
 {
@@ -539,6 +541,32 @@ BakedWorld bake_rocky(Device &device, const RockyDescription &desc, int size, Ro
         bk.run_all_faces(b, n);
     }
 
+    // 5. Shields, a rift, valleys, calderas and lineae, on the CPU.
+    std::vector<Top> tops;
+    if (d("shields") > 0 || d("rift") > 0 || d("valleys") > 0 || d("paterae") > 0 || d("lineae") > 0) {
+        Fields fl;
+        fl.n = n;
+        fl.height = height.read<float>();
+        fl.marks = marks.read<float>();
+        fl.more = more.read<float>();
+        auto random = [&](Stream s_) {
+            auto rng = std::make_shared<Rng>(stream(desc.seed, s_));
+            return StampRandom{[rng] { return rng->uniform(); }, [rng] { return rng->normal(); }};
+        };
+        StampRandom r_shields = random(SHIELDS), r_rift = random(RIFT), r_valleys = random(VALLEYS),
+                    r_calderas = random(CALDERAS), r_lineae = random(LINEAE);
+        double lon = 0;
+        tops = shields(fl, int(d("shields")), r_shields, &lon);
+        rift(fl, d("rift"), tops.empty() ? nullptr : &lon, r_rift);
+        valleys(fl, d("valleys"), r_valleys);
+        calderas(fl, int(d("paterae")), r_calderas);
+        lineae(fl, int(d("lineae")), r_lineae);
+        height.upload(fl.height);
+        marks.upload(fl.marks);
+        more.upload(fl.more);
+        report("late history");
+    }
+
     // The maps.
     Cube albedo(device, n, Format::RGBA32F), normal(device, n, Format::RGBA32F), hcube(device, n, Format::RGBA32F),
         orm(device, n, Format::RGBA32F);
@@ -566,6 +594,43 @@ BakedWorld bake_rocky(Device &device, const RockyDescription &desc, int size, Ro
     out.normal = normal.read();
     out.height = hcube.read();
     out.orm = orm.read();
+
+    // Clouds and dust storms.
+    if (d("clouds") > 0 || d("dust_storms") > 0) {
+        struct {
+            float clouds, caps;
+            int32_t tops, storms;
+            float top[8][4];
+            float storm[4][4];
+        } u = {};
+        u.clouds = float(d("clouds"));
+        u.caps = float(d("caps"));
+        u.tops = int32_t(std::min<std::size_t>(tops.size(), 8));
+        for (int k = 0; k < u.tops; k++) {
+            const Top &tp = tops[std::size_t(k)];
+            u.top[k][0] = float(tp.c.x), u.top[k][1] = float(tp.c.y), u.top[k][2] = float(tp.c.z), u.top[k][3] = float(tp.a);
+        }
+        Rng rng(stream(desc.seed, CLOUDS));
+        u.storms = std::min(4, int(d("dust_storms")));
+        for (int k = 0; k < u.storms; k++) {
+            double x = rng.normal(), y = rng.normal() * 0.5, z = rng.normal();
+            Vec3 c = normalized({x, y, z});
+            u.storm[k][0] = float(c.x), u.storm[k][1] = float(c.y), u.storm[k][2] = float(c.z);
+            u.storm[k][3] = float(rng.uniform(0.25, 0.6));
+        }
+        Cube clouds(device, n, Format::RGBA32F);
+        Kernel::Layout layout;
+        layout.read_buffers = 1;
+        layout.written = 1;
+        layout.uniforms = 1;
+        Kernel kernel(device, "rock_clouds", layout);
+        Bindings b;
+        b.read_buffers = {&lattice};
+        b.written = {&clouds};
+        b.uniforms = {{&u, sizeof u}};
+        kernel.run_faces(b);
+        out.clouds = clouds.read();
+    }
 
     // Occlusion: darker where the surroundings stand higher (World.write's shade).
     std::vector<float> h(texels);

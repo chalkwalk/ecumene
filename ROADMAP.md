@@ -137,8 +137,11 @@ here:
       floors and rays, the surface's colours (iron, mare, ice lag, dust, rust,
       sulfur, shell, caps). Craters drawn in size shells, so every bake size
       has the same basins. Moon, Mercury and Callisto world files.
-- [ ] The rest of its history: shields, rift, valleys, calderas and plume
-      fall, lineae, clouds and dust storms
+- [x] The rest of its history: shields, rift, valleys, calderas and plume
+      fall, lineae (on the CPU, src/rock/stamps.cpp: serial paths), clouds
+      and dust storms (GPU). Mars, Io and Europa world files. All six bake
+      at 512 in 3 to 7 s.
+- [ ] Lineae and valleys on the GPU, if export sizes make them slow
 - [ ] Polar caps with feathered, process-made edges (the cut-edged caps of
       `fluid_advect`'s last pass)
 - [ ] Io's volcanic craters and plume deposits less flat

@@ -1,0 +1,51 @@
+#version 450
+// A rocky world's clouds (rocky_planet.py's World.cloud_layer): thin ice
+// cloud in streaks, polar hoods and plumes behind tall volcanoes; regional
+// dust storms, a tan deck. Colour in rgb, cover in alpha.
+#extension GL_GOOGLE_include_directive : require
+#define ROCK_LATTICE_BINDING 0
+#include "cube.glsl"
+#include "face.glsl"
+#include "grid.glsl"
+#include "rock_cap.glsl"
+#include "rock_noise.glsl"
+
+layout(local_size_x = 8, local_size_y = 8) in;
+layout(set = 1, binding = 0, rgba32f) uniform writeonly image2D uCloudsOut;
+layout(set = 2, binding = 1) uniform Clouds {
+    float uClouds, uCaps;
+    int uTops, uStorms;
+    vec4 uTop[8];     // a shield's summit (xyz) and radius in radians (w)
+    vec4 uStorm[4];   // a dust storm's centre (xyz) and radius in radians (w)
+};
+
+void main()
+{
+    ivec3 t = ivec3(gl_GlobalInvocationID.xy, face);
+    if (any(greaterThanEqual(t.xy, ivec2(size))))
+        return;
+    vec3 d = grid_dir(t, size);
+    float ice = smooth01(fbm(d * vec3(1.0, 3.5, 1.0), 1.6, 5, 0.6) * 0.6 + uClouds - 1.1) * 0.5;
+    float lat = abs(degrees(asin(clamp(d.y, -1.0, 1.0))));
+    if (uCaps > 0.0)
+        ice = max(ice, 0.5 * smooth01((lat - uCaps + 18.0) / 10.0) * uClouds * (0.6 + 0.4 * tanh(fbm(d, 5.0, 3, 0.5))));
+    for (int k = 0; k < uTops; k++) {
+        // Air lifted over a tall volcano: a plume running off to the west.
+        vec3 c = uTop[k].xyz;
+        float a = uTop[k].w;
+        vec3 west = normalize(cross(c, vec3(0.0, 1.0, 0.0)));
+        float along = dot(d, west);
+        float s = length(d - along * west - dot(d, c) * c);
+        float ahead = dot(d, c) > 0.0 ? 1.0 : 0.0;
+        ice = max(ice, uClouds * 0.8 * ahead * exp(-(s / (0.6 * a)) * (s / (0.6 * a))) * smooth01(along / (0.5 * a)) *
+                           smooth01(1.0 - along / (4.0 * a)));
+    }
+    ice *= 0.75 + 0.25 * tanh(fbm(d, 12.0, 3, 0.5));
+    float tan_ = 0.0;
+    for (int k = 0; k < uStorms; k++) {
+        float x = angle_between(d, uStorm[k].xyz) / uStorm[k].w + 0.5 * fbm(d, 2.5, 4, 0.5);
+        tan_ = max(tan_, smooth01((1.0 - x) / 0.25) * (0.7 + 0.3 * tanh(fbm(d, 9.0, 4, 0.6))));
+    }
+    vec3 rgb = mix(vec3(0.95, 0.96, 1.0), vec3(0.80, 0.58, 0.40), tan_);
+    imageStore(uCloudsOut, t.xy, vec4(rgb, max(ice, 0.92 * tan_)));
+}

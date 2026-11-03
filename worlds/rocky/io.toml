@@ -1,0 +1,18 @@
+# io, from fluid_advect planets/desc/io.rock (6f601ac).
+# Tidally heated: volcanoes bury craters as fast as they form.
+look = 1
+seed = 6
+name = "io"
+
+[body]
+radius_km = 1822.0
+gravity = 1.8
+
+[rock]
+albedo = 0.55
+craters = 0.0
+volcanism = 0.0
+rays = 0.0
+sulfur = 1.0
+paterae = 150
+roughness = 0.3

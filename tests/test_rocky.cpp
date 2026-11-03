@@ -135,5 +135,27 @@ int main()
     CHECK(std::abs(mean - 0.12) < 0.006);
     CHECK(a.height_max_m - a.height_min_m > 2000 && a.height_max_m - a.height_min_m < 30000);
 
+    // The late history and clouds: every feature on, at a small size; the
+    // bake repeats, and the clouds come out.
+    rock::RockyDescription all = moon();
+    all.values.insert({{"shields", 3}, {"rift", 1}, {"valleys", 0.3}, {"paterae", 20}, {"lineae", 30}, {"chaos", 0.5},
+                       {"sulfur", 0.5}, {"dust", 0.5}, {"rust", 0.5}, {"caps", 75}, {"clouds", 0.6}, {"dust_storms", 2}});
+    BakedWorld l1 = rock::bake_rocky(*device, all, 64), l2 = rock::bake_rocky(*device, all, 64);
+    CHECK(l1.height == l2.height && l1.albedo == l2.albedo && l1.clouds == l2.clouds);
+    CHECK(l1.clouds.size() == std::size_t(6) * 64 * 64 * 4);
+    double cover = 0;
+    bool late_finite = true;
+    for (std::size_t t = 0; t < l1.clouds.size() / 4; t++) {
+        cover += l1.clouds[t * 4 + 3];
+        late_finite = late_finite && std::isfinite(l1.clouds[t * 4 + 3]) && std::isfinite(l1.height[t * 4]) &&
+                      std::isfinite(l1.albedo[t * 4]);
+    }
+    cover /= double(l1.clouds.size() / 4);
+    std::fprintf(stderr, "rocky: every feature: heights %.1f to %.1f km, mean cloud cover %.3f\n", l1.height_min_m / 1000,
+                 l1.height_max_m / 1000, cover);
+    CHECK(late_finite);
+    CHECK(cover > 0.01 && cover < 0.9);
+    CHECK(l1.height_max_m > a.height_max_m);   // the shields stand above the Moon's highlands
+
     return test_result("rocky");
 }
