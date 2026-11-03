@@ -203,6 +203,23 @@ int main()
     slow.values["rotation_h"] = 600;
     BakedWorld spun = rock::bake_rocky(*device, slow, 96);
     CHECK(spun.height == e1.height && spun.albedo != e1.albedo);
+    // Erosion: repeatable, lowers the land overall (creep may lift a valley
+    // floor a little), raises no peak, cuts nothing below the sea, and
+    // leaves the sea where it was.
+    rock::RockyDescription cut = earth;
+    cut.values["erosion"] = 1;
+    rock::RockyStats cs;
+    BakedWorld c1 = rock::bake_rocky(*device, cut, 96, &cs), c2 = rock::bake_rocky(*device, cut, 96);
+    CHECK(c1.height == c2.height && c1.albedo == c2.albedo);
+    CHECK(cs.sea_level_km == es.sea_level_km);
+    bool lowered = true;
+    double removed = 0;
+    for (std::size_t t = 0; t < c1.height.size(); t += 4) {
+        lowered = lowered && c1.height[t] >= float(cs.sea_level_km * 1000) - 1.0f;
+        removed += e1.height[t] - c1.height[t];
+    }
+    std::fprintf(stderr, "rocky: erosion lowered the land by %.1f m on average\n", removed / double(c1.height.size() / 4));
+    CHECK(lowered && removed > 0 && c1.height_max_m <= e1.height_max_m);
     rock::RockyDescription dry = earth;
     dry.values["water_km"] = 0;
     rock::RockyStats ds;

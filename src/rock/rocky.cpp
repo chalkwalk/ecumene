@@ -13,6 +13,7 @@
 #include "core/cube.hpp"
 #include "flow/giant.hpp"
 #include "flow/look.hpp"
+#include "rock/erosion.hpp"
 #include "rock/stamps.hpp"
 
 namespace ecumene::rock {
@@ -100,6 +101,8 @@ const std::vector<RockParam> PARAMS = {
      "Dark red-brown haze fallout over the low latitudes (Pluto's Cthulhu); fresh ice stays clean."},
     {"continents", 0, 0, 0, 0, 1.5, false, false, true,
      "Continental crust: plateaus about 5 km above the ocean floors, with mountain ranges (plate tectonics)."},
+    {"erosion", 0, 0, 0, 0, 3, false, false, true,
+     "Rivers cutting valleys down to the sea, with rain gathered along the drainage (needs water)."},
     // From the world's other tables (src/core/bake.cpp), not rock.* keys.
     {"water_km", 0, 0, 0, 0, 500, false, false, true, "composition.water"},
     {"insolation", 1, 0.3, 3, 0.0001, 5000, true, false, true, "star.insolation"},
@@ -703,6 +706,25 @@ BakedWorld bake_rocky(Device &device, const RockyDescription &desc, int size, Ro
         b.uniforms = {{&u, sizeof u}};
         moisture.run_all_faces(b, n);
         st.sea_level_km = sea;
+
+        // Rivers and their valleys, from the rain the moisture brings.
+        if (d("erosion") > 0) {
+            std::vector<float> fl = noise.read<float>(), wetness(texels);
+            for (std::size_t t = 0; t < texels; t++)
+                wetness[t] = fl[t * 4];
+            ErosionInput e;
+            e.n = n;
+            e.radius_km = R;
+            e.sea_km = sea;
+            e.strength = d("erosion") * climate;
+            e.hadley_deg = hadley;
+            std::vector<float> river = erode(h, wetness, e);
+            for (std::size_t t = 0; t < texels; t++)
+                fl[t * 4 + 1] = river[t];
+            height.upload(h);
+            noise.upload(fl);
+            report("erosion");
+        }
         double wet = 0;
         for (std::size_t t = 0; t < texels; t++)
             wet += area[t] * ocean[t];
@@ -716,10 +738,11 @@ BakedWorld bake_rocky(Device &device, const RockyDescription &desc, int size, Ro
         struct {
             float R, iron, mare_dark, ice;
             float dust, rust, sulfur, lineae;
-            float chaos, caps, tholins, pad;
+            float chaos, caps, tholins, rivers;
             float sea, climate, tmean, hadley;
         } u = {float(R), float(d("iron")), float(d("mare_dark")), float(d("ice")), float(d("dust")), float(d("rust")),
-               float(d("sulfur")), float(d("lineae")), float(d("chaos")), float(d("caps")), float(d("tholins")), 0,
+               float(d("sulfur")), float(d("lineae")), float(d("chaos")), float(d("caps")), float(d("tholins")),
+               float(d("erosion") > 0 && climate > 0 ? 1 : 0),
                float(sea), float(climate), float(EARTH_MEAN_K * std::pow(d("insolation"), 0.25)), float(hadley)};
         Kernel::Layout layout;
         layout.read_buffers = 5;

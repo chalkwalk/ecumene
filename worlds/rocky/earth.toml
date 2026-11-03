@@ -24,4 +24,5 @@ rays = 0.0
 roughness = 0.6
 iron = 0.3
 continents = 1.0
+erosion = 1
 clouds = 0.6
