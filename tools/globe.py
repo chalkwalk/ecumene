@@ -33,7 +33,7 @@ def globe(bake_dir, name, n=480, lon0=0.0, relief=1.0, night=False, glow_exposur
     normal = load(p('normal'), False)
     clouds = load(p('clouds'), False) if os.path.exists(p('clouds')) else None
     emission = None
-    if os.path.exists(p('emission')):
+    if 'emission' in meta['maps'] and os.path.exists(p('emission')):   # a stale file has no entry
         emission = load(p('emission'), True)[..., :3] * meta['maps']['emission']['scale']
     u = (np.arange(n) + 0.5) / n * 2 - 1
     x, y = np.meshgrid(u, -u)

@@ -246,6 +246,19 @@ int main()
                  red / std::max(blue, 1e-9));
     CHECK(cold.emission.empty() && cold.emission_max == 0);
     CHECK(!lava.emission.empty() && glow_finite && lava.emission_max > 1 && red > 3 * blue);
+    // Heat darkens the ground: rock.albedo is the unheated mean, so the
+    // mean albedo falls as the world heats rather than being scaled back.
+    auto mean_albedo = [](const BakedWorld &w) {
+        double m = 0;
+        for (std::size_t t = 0; t < w.albedo.size(); t += 4)
+            m += w.albedo[t + 1];
+        return m / double(w.albedo.size() / 4);
+    };
+    BakedWorld baked = lit(250);
+    std::fprintf(stderr, "rocky: mean albedo at 1x, 250x, 2000x: %.3f %.3f %.3f\n", mean_albedo(cold),
+                 mean_albedo(baked), mean_albedo(lava));
+    CHECK(mean_albedo(baked) < 0.7 * mean_albedo(cold) && mean_albedo(lava) < mean_albedo(baked) &&
+          mean_albedo(lava) > 0.02);
 
     // The size path: a rocky world past ~2.3 Earth radii is all envelope,
     // and looks and is shaped as the giant with the same keys; one under

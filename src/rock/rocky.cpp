@@ -145,6 +145,26 @@ Vec3 normalized(const Vec3 &v)
 }
 double dot(const Vec3 &a, const Vec3 &b) { return a.x * b.x + a.y * b.y + a.z * b.z; }
 
+// Below this mean temperature heat leaves the ground as it is
+// (rock_surface.comp darkens from 500 K, melts from 1150 K locally).
+constexpr double HEAT_FROM_K = 450;
+constexpr double LAVA_CRUST_ALBEDO = 0.035;   // fresh basaltic glass
+
+// An albedo cube's mean luminance by solid angle (flow::apply_look's).
+double mean_luminance(const std::vector<float> &rgba, int n)
+{
+    double sum = 0, total = 0;
+    for (int f = 0, t = 0; f < 6; f++)
+        for (int j = 0; j < n; j++)
+            for (int i = 0; i < n; i++, t++) {
+                const float *c = &rgba[std::size_t(t) * 4];
+                double a = cube_texel_solid_angle(i, j, n);
+                sum += a * (0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2]);
+                total += a;
+            }
+    return sum / total;
+}
+
 double smooth01(double x)
 {
     x = std::clamp(x, 0.0, 1.0);
@@ -724,6 +744,7 @@ BakedWorld bake_rocky(Device &device, const RockyDescription &desc, int size, Ro
     }
 
     // The maps.
+    double heat_share = 1;   // the heated ground's mean albedo over the unheated's
     Cube albedo(device, n, Format::RGBA32F), normal(device, n, Format::RGBA32F), hcube(device, n, Format::RGBA32F),
         orm(device, n, Format::RGBA32F), emission(device, n, Format::RGBA32F);
     {
@@ -732,10 +753,11 @@ BakedWorld bake_rocky(Device &device, const RockyDescription &desc, int size, Ro
             float dust, rust, sulfur, lineae;
             float chaos, caps, tholins, rivers;
             float sea, climate, tmean, hadley;
+            float heat_on, crust, pad[2];
         } u = {float(R), float(d("iron")), float(d("mare_dark")), float(d("ice")), float(d("dust")), float(d("rust")),
                float(d("sulfur")), float(d("lineae")), float(d("chaos")), float(d("caps")), float(d("tholins")),
                float(d("erosion") > 0 && climate > 0 ? 1 : 0),
-               float(sea), float(climate), float(tmean), float(hadley)};
+               float(sea), float(climate), float(tmean), float(hadley), 1, 0, {0, 0}};   // crust: set once the scale is known
         Kernel::Layout layout;
         layout.read_buffers = 5;
         layout.written = 5;
@@ -745,7 +767,21 @@ BakedWorld bake_rocky(Device &device, const RockyDescription &desc, int size, Ro
         b.read_buffers = {&lattice, &height, &marks, &more, &noise};
         b.written = {&albedo, &normal, &hcube, &orm, &emission};
         b.uniforms = {{&u, sizeof u}};
-        surface.run_faces(b);
+        // The mean albedo (rock.albedo) is the ground's before heat: a hot
+        // world is darker than it by what heat and lava do, so the albedo is
+        // scaled by the unheated ground's mean (apply_look below) and heat
+        // keeps its darkening. Below ~450 K heat changes nothing.
+        if (tmean > HEAT_FROM_K) {
+            u.heat_on = 0;
+            surface.run_faces(b);
+            const double cold = mean_luminance(albedo.read(), n);
+            u.heat_on = 1;
+            u.crust = float(LAVA_CRUST_ALBEDO * cold / d("albedo"));   // apply_look scales by albedo / cold
+            surface.run_faces(b);
+            heat_share = mean_luminance(albedo.read(), n) / std::max(cold, 1e-9);
+        } else {
+            surface.run_faces(b);
+        }
     }
     BakedWorld out;
     out.size = n;
@@ -814,7 +850,7 @@ BakedWorld bake_rocky(Device &device, const RockyDescription &desc, int size, Ro
     // Albedo to the world's mean, normals at true scale, the occlusion's
     // strength: the giants' finish (flow::apply_look).
     flow::GiantLook look;
-    look.bond = d("albedo");
+    look.bond = d("albedo") * heat_share;
     look.contrast_floor = 0;
     flow::apply_look(out, look);
 
