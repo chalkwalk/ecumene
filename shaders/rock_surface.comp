@@ -236,26 +236,47 @@ float melt(vec3 d, uint i) { return smooth01((temperature(d, height[i]) - 1150.0
 // pools where it is hottest, at the ground's temperature (pools hotter).
 vec3 glow(vec3 d, uint i)
 {
-    float m = melt(d, i);
-    if (m <= 0.0)
+    // Radiance, as a hot surface really emits it: each texel a mix, by
+    // area, of surfaces at their own temperatures, so the glow spans orders
+    // of magnitude and every exposure finds structure: dull crust at long
+    // exposures, plates and flows in the middle, only seams and fountains
+    // at short ones.
+    float Tg = temperature(d, height[i]);   // the ground's (and the melt's) temperature
+    if (Tg < 600.0)
         return vec3(0.0);
-    // Hot spots and cooler provinces (the colour follows: yellow where
-    // hottest, dull red where cooler); a crust broken by cracks that widen
-    // as more of it melts; open lava where it pools, in the lows and over
-    // the hot spots. Most of even a molten world is dark crust.
+    float m = melt(d, i);
+    // Hot spots and cooler provinces, at two scales.
     float hot = smooth01(0.5 + 0.9 * fbm(d, 1.3, 5, 0.55));
-    float ridge = 1.0 - abs(fbm(d, 6.0, 4, 0.5));
-    float crack = smooth01((ridge - (0.9 - 0.1 * m)) / 0.08);
-    float low = (uSurfaceKm - height[i]) / 30.0;   // a little more in the broad lowlands
-    float flow = 0.25 * fbm(d, 4.0, 5, 0.6);   // lobed edges, like flows
+    float warm = fbm(d, 5.0, 4, 0.55);
+    float Tm = Tg + 500.0 * (hot - 0.5) + 60.0 * warm;   // the melt below
+    // Rock that is hot but solid glows by its own temperature.
+    vec3 L = blackbody_glow(Tg + 40.0 * warm) * (1.0 - m);
+    if (m <= 0.0)
+        return L;
+    // Crust over the melt: radiating to space, its surface hundreds of K
+    // below the melt, warmer where it is young and thin.
+    float young = smooth01(0.5 + 1.2 * fbm(d + vec3(2.9), 3.0, 5, 0.55));
+    // (from the ground's own temperature as the melt begins: no step in the glow).
+    float T_crust = mix(Tg + 40.0 * warm, mix(0.42, 0.68, young) * Tm + 40.0 * warm, smooth01(2.0 * m));
+    // Cracks, wide rifts and fine fractures, near the melt's temperature.
+    float rift = smooth01((1.0 - abs(fbm(d, 6.0, 4, 0.5)) - (0.9 - 0.1 * m)) / 0.08);
+    float fine = smooth01((1.0 - abs(fbm(d + vec3(4.4), 22.0, 3, 0.5)) - 0.9) / 0.06);
+    float f_crack = clamp(0.5 * rift + 0.15 * fine * young, 0.0, 0.6);
+    float T_crack = Tm - 120.0 + 80.0 * rift;
+    // Open lava in the lows and over the hot spots: plates of cooling skin
+    // between seams of fresh melt, fountaining where hottest.
+    float low = (uSurfaceKm - height[i]) / 30.0;
+    float flow = 0.25 * fbm(d, 4.0, 5, 0.6);
     float open = smooth01((m - 0.5) / 0.5) * smooth01((low + 1.6 * hot + flow - 1.4) / 0.25);
-    // Open lava grows a cooling skin in plates, dull red, between seams of
-    // fresh melt, yellow-white: as lava lakes are seen.
     float seam = smooth01((1.0 - abs(fbm(d, 16.0, 3, 0.5)) - 0.8) / 0.08);
-    float skin = open * (1.0 - seam);
+    float plate_age = 0.5 + 0.5 * fbm(d + vec3(8.3), 9.0, 3, 0.5);
+    float T_skin = Tm - mix(150.0, 450.0, plate_age);
+    float fountain = smooth01((hot - 0.8) / 0.15) * seam;
+    float T_seam = Tm + 60.0 + 120.0 * fountain;
     g_open = open * (0.4 + 0.6 * seam);
-    float T = temperature(d, height[i]) + 600.0 * (hot - 0.5) + 450.0 * open * open - 520.0 * skin;   // pools cool toward their edges
-    return blackbody_glow(T) * m * (0.03 + 0.97 * max(crack * (0.5 + 0.5 * hot), open));
+    vec3 crust = blackbody_glow(T_crust) * (1.0 - f_crack) + blackbody_glow(T_crack) * f_crack;
+    vec3 pool = blackbody_glow(T_skin) * (1.0 - seam) + blackbody_glow(T_seam) * seam;
+    return L + m * mix(crust, pool, open);
 }
 
 void main()
