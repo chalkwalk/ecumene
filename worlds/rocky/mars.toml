@@ -11,6 +11,9 @@ insolation = 0.431      # Earth = 1 (1.524 AU)
 radius_km = 3390.0
 gravity = 3.71
 
+[composition]
+atmosphere_bar = 0.006   # CO2, 6 mbar
+
 [rock]
 albedo = 0.25
 craters = 0.6
