@@ -100,6 +100,12 @@ here:
       1.45 ms, V-cycle 2.4 ms). Precomputed stencil coefficients were tried
       and were slower (5.2 ms): the V-cycle is bound by memory, not trig.
       Next candidate: the solver at 128 cells a face (changes the look)
+- [x] Particle density tested (Jupiter at 1024, 250k / 500k / 1M / 2M:
+      46 / 66 / 119 / 210 s). The flow is the same at every count, so only
+      the capture differs: bands, storms and swirls are the same at all four
+      (blurred at 8 px, 1.05/255 from 2M at 500k); fewer particles add a
+      little grain (fine-scale energy 1.1x at 500k) and soften the thinnest
+      filaments slightly. Auto stays at 500k a 1024 bake, scaled by area
 - [x] `fluid_advect`'s world descriptions (`planets/desc/`, and r303) as world
       files (`worlds/giants/`, `tools/planet_to_world.py`); rings and moons not
       lifted yet
