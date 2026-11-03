@@ -73,6 +73,12 @@ Row smooth_noise(PyRandom &rng, int n, double scale)
     return out;
 }
 
+double smooth01(double x)
+{
+    x = std::clamp(x, 0.0, 1.0);
+    return x * x * (3 - 2 * x);
+}
+
 // 0 below at, 1 above it.
 double edge(double r, double at, double width)
 {
@@ -272,7 +278,10 @@ Ring make_ring(const GiantDescription &desc)
         r[std::size_t(i)] = i == TEXELS - 1 ? w1 : double(i) * ((w1 - w0) / (TEXELS - 1)) + w0;
     std::vector<std::pair<double, double>> where;
     Row tau(TEXELS, 0.0);
-    if (!(v("temperature") > 1300 && v("ring_ice") < 0)) {   // else even rock sublimes
+    // Even rock sublimes: rings.py drops the ring above 1300 K; here it
+    // fades out from 1200 to 1400 K (no seam), as rings.py outside that band.
+    const double hot = v("temperature"), survives = v("ring_ice") < 0 ? 1 - smooth01((hot - 1200) / 200) : 1.0;
+    if (survives > 0) {
         Row band(TEXELS);
         for (int i = 0; i < TEXELS; i++)
             band[std::size_t(i)] = edge(r[std::size_t(i)], inner, 0.01) * (1 - edge(r[std::size_t(i)], outer, 0.01));
@@ -287,6 +296,9 @@ Ring make_ring(const GiantDescription &desc)
         Row faint = dust(v, rng, r, out, outer);
         for (int i = 0; i < TEXELS; i++)
             tau[std::size_t(i)] = tau[std::size_t(i)] + faint[std::size_t(i)];
+        if (survives < 1)
+            for (double &x : tau)
+                x *= survives;
     }
     tau[0] = tau[1] = tau[TEXELS - 2] = tau[TEXELS - 1] = 0;   // the lab clamps
     const std::vector<double> albedo = colours(v, rng, tau, ice);

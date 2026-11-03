@@ -74,11 +74,30 @@ void no_ring()
     CHECK(flow::make_ring(d).size == 0);   // rings defaults to 0
 }
 
+// A ring fades as it heats past ~1300 K rather than vanishing at once.
+void sublimes()
+{
+    auto cover = [](double kelvin) {
+        flow::GiantDescription d;
+        d.values = {{"rings", 1}, {"temperature", kelvin}, {"radius_km", 60268}, {"gravity", 10.44}, {"rotation_h", 10.66}};
+        flow::Ring r = flow::make_ring(d);
+        double sum = 0;
+        for (std::size_t t = 3; t < r.rgba.size(); t += 4)
+            sum += r.rgba[t];
+        return sum;
+    };
+    double c1150 = cover(1150), c1290 = cover(1290), c1310 = cover(1310), c1400 = cover(1400);
+    std::fprintf(stderr, "rings: cover at 1150, 1290, 1310, 1400 K: %.0f %.0f %.0f %.0f\n", c1150, c1290, c1310, c1400);
+    CHECK(c1150 > c1290 && c1290 > c1310 && c1310 > 0 && c1400 == 0);
+    CHECK(c1290 - c1310 < 0.25 * c1150);   // no jump at 1300 K
+}
+
 }   // namespace
 
 int main(int argc, char **argv)
 {
     no_ring();
+    sublimes();
     if (argc > 1)
         reference(argv[1]);
     return test_result("rings");

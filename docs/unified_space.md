@@ -138,4 +138,4 @@ space is continuous along it:
 - **Rings** (fce0c5e): rings.py lifted byte for byte; `giant.rings = 1`
   writes `NAME_ring.png` with its radii. The ring's extent (the Roche
   limit) and ice follow the planet's density and temperature smoothly; a
-  ring sublimes above 1300 K, a step rings.py has and Ecumene keeps.
+  ring fades out from 1200 to 1400 K, where rings.py drops it at 1300.
