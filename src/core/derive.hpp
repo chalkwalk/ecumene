@@ -10,8 +10,12 @@
 
 namespace ecumene {
 
-// Mean surface temperature without greenhouse, K: 288 x insolation^(1/4).
-double mean_surface_k(double insolation);
+// Mean surface temperature, K: an airless world's 255 x insolation^(1/4),
+// warmed by a greenhouse whose infrared optical depth grows as bar^0.9
+// (T^4 scales as 1 + 0.75 tau, the grey two-stream result), calibrated so
+// Earth at 1 bar is 288 K. Venus at 92 bar comes out ~745 K, Titan ~97 K,
+// Mars ~207 K.
+double mean_surface_k(double insolation, double atmosphere_bar);
 // A giant's cloud-top temperature from its light, K (internal heat in the
 // constant): 375 x insolation^(1/4), within 50 to 2000.
 double giant_top_k(double insolation);

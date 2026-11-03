@@ -47,7 +47,8 @@ void add_rock_params(std::vector<Param> &params)
     static std::deque<std::string> keys;
     for (const rock::RockParam &r : rock::rock_params()) {
         std::string k = r.key;
-        if (k == "radius_km" || k == "gravity" || k == "water_km" || k == "insolation" || k == "rotation_h")
+        if (k == "radius_km" || k == "gravity" || k == "water_km" || k == "insolation" || k == "rotation_h" ||
+            k == "atmosphere_bar")
             continue;
         keys.push_back("rock." + k);
         params.push_back({keys.back().c_str(), r.integer ? ParamKind::Integer : ParamKind::Number,
@@ -91,7 +92,8 @@ const std::vector<Param> &world_params()
          "Water as a global layer. From dry, through lakes and seas, to an ocean world.", true},
         {"composition.atmosphere_bar", K::Number, "bar", 0, 1000,
          "Surface pressure. The air veils a rocky surface by its optical depth: Earth's a little, above about "
-         "10 bar entirely, so the cloud tops (the `giant.*` deck, or a plain veil) are what is seen.",
+         "10 bar entirely, so the cloud tops (the `giant.*` deck, or a plain veil) are what is seen. It also warms the "
+         "surface by a greenhouse: airless 255 K at Earth's sunlight, Earth 288 K at 1 bar, Venus ~745 K.",
          true},
         {"composition.haze", K::Number, "per bar", 0, 20,
          "Haze, as optical depth per bar beyond the clear gas's 0.1: photochemical smog such as Titan's "

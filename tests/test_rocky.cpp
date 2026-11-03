@@ -189,7 +189,7 @@ int main()
     earth.seed = 11;
     earth.values = {{"radius_km", 6371}, {"gravity", 9.81}, {"albedo", 0.15}, {"craters", 0.003},
                     {"largest_basin", 300}, {"volcanism", 0}, {"rays", 0}, {"roughness", 0.6},
-                    {"iron", 0.3}, {"continents", 1}, {"water_km", 2.7}, {"insolation", 1}};
+                    {"iron", 0.3}, {"continents", 1}, {"water_km", 2.7}, {"insolation", 1}, {"atmosphere_bar", 1}};
     rock::RockyStats es;
     BakedWorld e1 = rock::bake_rocky(*device, earth, 96, &es), e2 = rock::bake_rocky(*device, earth, 96);
     CHECK(e1.height == e2.height && e1.albedo == e2.albedo);

@@ -71,7 +71,9 @@ void shipped_worlds(const char *dir)
 void derived()
 {
     auto near = [](double a, double b) { return std::abs(a - b) < 1e-9 * std::max(1.0, std::abs(b)); };
-    CHECK(near(mean_surface_k(1), 288));
+    CHECK(near(mean_surface_k(1, 1), 288));
+    CHECK(near(mean_surface_k(1, 0), 255));
+    CHECK(std::abs(mean_surface_k(1.91, 92) - 745) < 15);   // Venus
     CHECK(near(hadley_edge_deg(24, 1), 30));
     CHECK(near(climate_weight(2.7, 288), 1));
     CHECK(climate_weight(0, 288) == 0 && climate_weight(2.7, 400) == 0);

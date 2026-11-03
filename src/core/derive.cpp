@@ -12,7 +12,9 @@ namespace ecumene {
 
 namespace {
 
-constexpr double EARTH_MEAN_K = 288;
+constexpr double AIRLESS_K = 255;           // at Earth's insolation, with Earth's albedo
+constexpr double EARTH_MEAN_K = 288;        // Earth's mean, at 1 bar
+constexpr double GREENHOUSE_EXPONENT = 0.9; // infrared depth as bar^0.9 (pressure broadening, less than linear)
 constexpr double GIANT_TOP_K = 375;            // a giant's cloud tops at Earth's insolation
 constexpr double CLIMATE_WATER_KM = 0.2;       // water over which the climate layer grows in
 constexpr double BOIL_FROM_K = 340, BOIL_SPAN_K = 40;
@@ -54,7 +56,12 @@ double surface_k_at(double mean_k, double hadley, double sin_lat)
 
 }   // namespace
 
-double mean_surface_k(double insolation) { return EARTH_MEAN_K * std::pow(insolation, 0.25); }
+double mean_surface_k(double insolation, double atmosphere_bar)
+{
+    static const double tau_1bar = (std::pow(EARTH_MEAN_K / AIRLESS_K, 4) - 1) / 0.75;
+    const double tau = tau_1bar * std::pow(std::max(atmosphere_bar, 0.0), GREENHOUSE_EXPONENT);
+    return AIRLESS_K * std::pow(insolation, 0.25) * std::pow(1 + 0.75 * tau, 0.25);
+}
 
 double giant_top_k(double insolation)
 {
@@ -113,7 +120,7 @@ std::string derive_report(const World &world)
         add("%-26s %.1f%%", "surface seen", 100 * vis.visible);
         if (vis.visible < 0.999)
             add("%-26s %s", "seen through", (giant || vis.envelope > 0) && vis.visible < 0.99 ? "the flow's cloud deck" : "a plain veil");
-        const double mean_k = mean_surface_k(insolation);
+        const double mean_k = mean_surface_k(insolation, number(world, "composition.atmosphere_bar", 0));
         const double hadley = hadley_edge_deg(number(world, "body.rotation_hours", 24), insolation);
         const double eq = surface_k_at(mean_k, hadley, 0), pole = surface_k_at(mean_k, hadley, 1);
         add("%-26s %.0f K (equator %.0f, poles %.0f)", "mean surface temperature", mean_k, eq, pole);

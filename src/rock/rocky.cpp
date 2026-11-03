@@ -103,6 +103,7 @@ const std::vector<RockParam> PARAMS = {
     {"water_km", 0, 0, 0, 0, 500, false, false, true, "composition.water"},
     {"insolation", 1, 0.3, 3, 0.0001, 5000, true, false, true, "star.insolation"},
     {"rotation_h", 24, 10, 100, 2, 6000, true, false, true, "body.rotation_hours"},
+    {"atmosphere_bar", 0, 0, 0, 0, 1000, false, false, true, "composition.atmosphere_bar"},
 };
 
 // SplitMix64, with a stream for each purpose.
@@ -651,7 +652,7 @@ BakedWorld bake_rocky(Device &device, const RockyDescription &desc, int size, Ro
     // climate's weight grows with the water, so dry worlds are unchanged.
     // Seas boil away as the world warms past ~340 K (mean): the climate's
     // weight falls with them, gone by ~380 K.
-    const double tmean = mean_surface_k(d("insolation"));
+    const double tmean = mean_surface_k(d("insolation"), d("atmosphere_bar"));
     const double climate = climate_weight(d("water_km"), tmean);
     const double hadley = hadley_edge_deg(d("rotation_h"), d("insolation"));
     double sea = -1e9;
