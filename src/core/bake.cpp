@@ -6,6 +6,7 @@
 #include <stdexcept>
 
 #include "core/cube.hpp"
+#include "core/glow.hpp"
 #include "flow/giant.hpp"
 #include "flow/look.hpp"
 #include "flow/sim.hpp"
@@ -33,6 +34,12 @@ constexpr double VEIL_SKIPPED_ABOVE = 0.999;   // and above which nothing is vei
 // A plain veil (no `giant.*` deck): its mean albedo, and its colour from
 // clear gas (Rayleigh blue-white) to haze (tholin orange), linear.
 constexpr double VEIL_ALBEDO = 0.6;
+// Glow fainter than this (in the emission map's unit) is left out: ~1e-4 of
+// sunlit white, invisible next to it (rock below about 900 K).
+constexpr double EMISSION_FLOOR = 1e-4;
+constexpr double GIANT_TOP_K = 375;   // a giant's cloud tops at Earth's insolation, K
+
+double luminance(const float *rgb) { return 0.2126 * rgb[0] + 0.7152 * rgb[1] + 0.0722 * rgb[2]; }
 constexpr double VEIL_GAS[3] = {0.62, 0.70, 0.88};
 constexpr double VEIL_HAZE[3] = {0.80, 0.55, 0.30};
 
@@ -129,6 +136,24 @@ BakedWorld bake_giant(Device &device, const World &world, int size, const BakeOp
     }
     flow::apply_look(out, g.look);
     out.note = g.family + ", " + std::to_string(g.jets) + " jets";
+
+    // A hot giant glows from below its clouds: more where they are thin (the
+    // darker belts), its colour the cloud tops' temperature's.
+    const flow::GiantDescription desc = giant_description(world);
+    auto tk = desc.values.find("temperature");
+    const auto glow = blackbody_glow(tk == desc.values.end() ? 150.0 : tk->second);
+    if (glow[0] > EMISSION_FLOOR) {
+        double mean = 0;
+        for (std::size_t t = 0; t < n; t++)
+            mean += luminance(&out.albedo[t * 4]);
+        mean /= double(n);
+        out.emission.resize(n * 4);
+        for (std::size_t t = 0; t < n; t++) {
+            double thin = std::clamp(1.0 - luminance(&out.albedo[t * 4]) / std::max(mean, 1e-6), -0.5, 0.8);
+            for (int k = 0; k < 3; k++)
+                out.emission[t * 4 + std::size_t(k)] = float(glow[std::size_t(k)] * (0.7 + 0.6 * thin));
+        }
+    }
     out.direction = directions(size);
     return out;
 }
@@ -177,6 +202,25 @@ void compose(BakedWorld &surface, const BakedWorld &deck, double visible)
         if (!surface.clouds.empty())
             surface.clouds[t * 4 + 3] *= v;
     }
+    // Glow: the surface's through the air, the deck's own above it.
+    if (!surface.emission.empty() || !deck.emission.empty()) {
+        surface.emission.resize(n * 4, 0.0f);
+        for (std::size_t i = 0; i < n * 4; i++)
+            surface.emission[i] = v * surface.emission[i] + (deck.emission.empty() ? 0.0f : w * deck.emission[i]);
+    }
+}
+
+// Drops an emission map too faint to matter, and notes its brightest value.
+void settle_emission(BakedWorld &b)
+{
+    double m = 0;
+    for (std::size_t t = 0; t < b.emission.size(); t += 4)
+        m = std::max({m, double(b.emission[t]), double(b.emission[t + 1]), double(b.emission[t + 2])});
+    if (m < EMISSION_FLOOR) {
+        b.emission.clear();
+        m = 0;
+    }
+    b.emission_max = m;
 }
 
 double number(const World &world, const char *key, double fallback)
@@ -242,6 +286,13 @@ flow::GiantDescription giant_description(const World &world)
         else if (k == "body.gravity")
             d.values["gravity"] = v;
     }
+    // Physical keys first: without giant.temperature, the cloud tops' from
+    // the light received (375 K x insolation^(1/4): Jupiter 164 K, Neptune
+    // 68 K, a hot Jupiter at 1000x Earth's 2100 K; internal heat is in the
+    // constant).
+    auto ins = world.numbers.find("star.insolation");
+    if (!d.values.count("temperature") && ins != world.numbers.end())
+        d.values["temperature"] = std::clamp(GIANT_TOP_K * std::pow(ins->second, 0.25), 50.0, 2000.0);
     auto f = world.texts.find("giant.family");
     if (f != world.texts.end())
         d.family = f->second;
@@ -275,10 +326,14 @@ BakedWorld bake_world(Device &device, const World &world, int size, const BakeOp
                          100 * visible);
         }
         out.direction = directions(size);
+        settle_emission(out);
         return out;
     }
-    if (is_giant(world))
-        return bake_giant(device, world, size, options);
+    if (is_giant(world)) {
+        BakedWorld out = bake_giant(device, world, size, options);
+        settle_emission(out);
+        return out;
+    }
     return bake_empty(device, size);
 }
 

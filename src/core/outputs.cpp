@@ -31,6 +31,7 @@ const MapSpec MAPS[] = {
     {"height", &BakedWorld::height, 1, Encoding::Linear16},
     {"orm", &BakedWorld::orm, 3, Encoding::Linear8},
     {"clouds", &BakedWorld::clouds, 4, Encoding::Linear8},   // only if baked
+    {"emission", &BakedWorld::emission, 3, Encoding::Srgb8}, // only if baked; PNG over its scale
 };
 
 double clamp01(double v) { return std::min(1.0, std::max(0.0, v)); }
@@ -41,6 +42,10 @@ double srgb_encode(double v)
     return v <= 0.0031308 ? 12.92 * v : 1.055 * std::pow(v, 1.0 / 2.4) - 0.055;
 }
 
+// A PNG stores emission over its brightest channel (the EXR stores it as it
+// is), and _world.json gives that scale.
+double emission_scale(const BakedWorld &b) { return b.emission_max > 0 ? b.emission_max : 1.0; }
+
 // One value of a texel as stored: normals from [-1, 1] to [0, 1]; height from
 // metres to [0, 1] over the world's height range.
 double stored(const MapSpec &m, const BakedWorld &b, const float *texel, int c)
@@ -48,6 +53,8 @@ double stored(const MapSpec &m, const BakedWorld &b, const float *texel, int c)
     double v = texel[c];
     if (m.data == &BakedWorld::normal)
         return v * 0.5 + 0.5;
+    if (m.data == &BakedWorld::emission)
+        return v / emission_scale(b);
     if (m.data == &BakedWorld::height) {
         double span = b.height_max_m - b.height_min_m;
         return span > 0 ? (v - b.height_min_m) / span : 0.0;
@@ -234,7 +241,12 @@ std::vector<std::string> write_world(const World &world, const BakedWorld &b, co
       << "    \"height\": {\"encoding\": \"linear\", \"bits\": 16, \"min_m\": " << b.height_min_m
       << ", \"max_m\": " << b.height_max_m << "},\n"
       << "    \"orm\": {\"encoding\": \"linear\", \"channels\": \"occlusion,roughness,metallic\"}"
-      << (b.clouds.empty() ? "" : ",\n    \"clouds\": {\"encoding\": \"linear\", \"channels\": \"rgb,cover\"}") << "\n"
+      << (b.clouds.empty() ? "" : ",\n    \"clouds\": {\"encoding\": \"linear\", \"channels\": \"rgb,cover\"}")
+      << (b.emission.empty()
+              ? std::string()
+              : ",\n    \"emission\": {\"encoding\": \"srgb\", \"channels\": \"rgb\", \"scale\": " +
+                    std::to_string(emission_scale(b)) + ", \"unit\": \"white surface under the Sun at Earth\"}")
+      << "\n"
       << "  }\n"
       << "}\n";
     files.push_back(path_of(world.name + "_world.json"));

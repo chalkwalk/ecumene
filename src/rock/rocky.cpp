@@ -663,7 +663,10 @@ BakedWorld bake_rocky(Device &device, const RockyDescription &desc, int size, Ro
     // 7. Water and climate: the sea fills the lows to hold `water_km` over the
     // whole world; the air is wetter near it (flood.x, for the surface). The
     // climate's weight grows with the water, so dry worlds are unchanged.
-    const double climate = smooth01(d("water_km") / CLIMATE_WATER_KM);
+    // Seas boil away as the world warms past ~340 K (mean): the climate's
+    // weight falls with them, gone by ~380 K.
+    const double tmean = EARTH_MEAN_K * std::pow(d("insolation"), 0.25);
+    const double climate = smooth01(d("water_km") / CLIMATE_WATER_KM) * (1 - smooth01((tmean - 340) / 40));
     const double hadley = hadley_edge_deg(d("rotation_h"), d("insolation"));
     double sea = -1e9;
     if (climate > 0) {
@@ -735,7 +738,7 @@ BakedWorld bake_rocky(Device &device, const RockyDescription &desc, int size, Ro
 
     // The maps.
     Cube albedo(device, n, Format::RGBA32F), normal(device, n, Format::RGBA32F), hcube(device, n, Format::RGBA32F),
-        orm(device, n, Format::RGBA32F);
+        orm(device, n, Format::RGBA32F), emission(device, n, Format::RGBA32F);
     {
         struct {
             float R, iron, mare_dark, ice;
@@ -745,15 +748,15 @@ BakedWorld bake_rocky(Device &device, const RockyDescription &desc, int size, Ro
         } u = {float(R), float(d("iron")), float(d("mare_dark")), float(d("ice")), float(d("dust")), float(d("rust")),
                float(d("sulfur")), float(d("lineae")), float(d("chaos")), float(d("caps")), float(d("tholins")),
                float(d("erosion") > 0 && climate > 0 ? 1 : 0),
-               float(sea), float(climate), float(EARTH_MEAN_K * std::pow(d("insolation"), 0.25)), float(hadley)};
+               float(sea), float(climate), float(tmean), float(hadley)};
         Kernel::Layout layout;
         layout.read_buffers = 5;
-        layout.written = 4;
+        layout.written = 5;
         layout.uniforms = 1;
         Kernel surface(device, "rock_surface", layout);
         Bindings b;
         b.read_buffers = {&lattice, &height, &marks, &more, &noise};
-        b.written = {&albedo, &normal, &hcube, &orm};
+        b.written = {&albedo, &normal, &hcube, &orm, &emission};
         b.uniforms = {{&u, sizeof u}};
         surface.run_faces(b);
     }
@@ -763,6 +766,7 @@ BakedWorld bake_rocky(Device &device, const RockyDescription &desc, int size, Ro
     out.normal = normal.read();
     out.height = hcube.read();
     out.orm = orm.read();
+    out.emission = emission.read();
 
     // Clouds and dust storms.
     if (d("clouds") > 0 || d("dust_storms") > 0) {

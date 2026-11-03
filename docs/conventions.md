@@ -11,8 +11,8 @@
 `NAME_MAP_FACE.EXT`, where:
 
 - `NAME` is the world's name (`name` in its world file, or the file's name)
-- `MAP` is `albedo`, `normal`, `height` or `orm`; later `emission`, `clouds`,
-  `detail_*` and `ring`
+- `MAP` is `albedo`, `normal`, `height`, `orm`, and where a world has them
+  `clouds` and `emission`; later `detail_*` and `ring`
 - `FACE` is `px`, `nx`, `py`, `ny`, `pz` or `nz`, or `equirect` for the
   equirectangular view
 - `EXT` is `png` (always) or `exr` (linear half float, on by default)
@@ -68,6 +68,7 @@ and for engines that want it; the cube faces are the primary output.
 | `height` | 16-bit grey | linear Y, metres | PNG: `min_m + v / 65535 * (max_m - min_m)`, the range in `_world.json` |
 | `orm` | 8-bit linear RGB | linear RGB | R occlusion, G roughness, B metallic |
 | `clouds` | 8-bit linear RGBA | linear RGBA | Optional, only where a world has high cloud: RGB its colour (not premultiplied), A its cover, drawn above the surface |
+| `emission` | 8-bit sRGB RGB, over `scale` | linear RGB | Optional, only where something glows (lava, hot giants): radiance in units of a white surface lit face-on by the Sun at Earth, so add it to the lit colour as it is. The PNG holds it divided by `scale` in `_world.json`; rock under ~900 K is left out |
 
 **Normals** are in a tangent space tied to the globe, not to faces, so they are
 the same in every layout: X east, Y north, Z up (out of the surface). This is the

@@ -227,5 +227,25 @@ int main()
     CHECK(ds.ocean_share == 0);
     CHECK(d1.height_min_m < e1.height_min_m - 2000);   // the dry basins are open
 
+    // Heat: a cold world has no emission map; the same world at 2000x
+    // Earth's sunlight is a lava world, glowing orange (red over blue) in
+    // its cracks and pools, and its glow is finite.
+    auto lit = [&](double insolation) {
+        std::string toml = "look = 1\nseed = 3\n[body]\nradius_km = 1737\ngravity = 1.62\n[rock]\ncraters = 1\n"
+                           "[star]\ninsolation = " + std::to_string(insolation) + "\n";
+        return bake_world(*device, parse_world(toml, "lit"), 32);
+    };
+    BakedWorld cold = lit(1), lava = lit(2000);
+    double red = 0, blue = 0;
+    bool glow_finite = true;
+    for (std::size_t t = 0; t < lava.emission.size(); t += 4) {
+        red += lava.emission[t], blue += lava.emission[t + 2];
+        glow_finite = glow_finite && std::isfinite(lava.emission[t]) && lava.emission[t] >= 0;
+    }
+    std::fprintf(stderr, "rocky: lava world glow: brightest %.2f, red over blue %.1f\n", lava.emission_max,
+                 red / std::max(blue, 1e-9));
+    CHECK(cold.emission.empty() && cold.emission_max == 0);
+    CHECK(!lava.emission.empty() && glow_finite && lava.emission_max > 1 && red > 3 * blue);
+
     return test_result("rocky");
 }

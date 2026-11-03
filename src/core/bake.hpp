@@ -19,8 +19,11 @@ struct BakedWorld {
     int size = 0;
     std::vector<float> albedo, normal, height, orm;
     std::vector<float> clouds;      // optional: white high cloud, cover in alpha (empty: none)
+    std::vector<float> emission;    // optional: glow, linear RGB (A unused), in units of a white
+                                    // surface under the Sun at Earth (src/core/glow.hpp); empty: none
     std::vector<float> direction;   // each texel's direction, for tests
     double height_min_m = 0, height_max_m = 0;
+    double emission_max = 0;        // the brightest emission channel (a PNG stores emission over it)
     std::string note;               // what the derivation chose, in a few words (for logs and sweeps)
 };
 
