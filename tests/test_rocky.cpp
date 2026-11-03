@@ -227,6 +227,53 @@ int main()
     CHECK(ds.ocean_share == 0);
     CHECK(d1.height_min_m < e1.height_min_m - 2000);   // the dry basins are open
 
+    // Seasons and tilt. Luminance by band of latitude (the albedo is scaled
+    // to the same mean whatever the season, so compare shares).
+    auto band = [](const BakedWorld &w, double lo, double hi) {
+        double sum = 0, count = 0;
+        for (int f = 0, t = 0; f < 6; f++)
+            for (int j = 0; j < w.size; j++)
+                for (int i = 0; i < w.size; i++, t++) {
+                    double y = cube_texel_direction(f, i, j, w.size).y;
+                    if (y < lo || y > hi)
+                        continue;
+                    const float *c = &w.albedo[std::size_t(t) * 4];
+                    sum += 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2];
+                    count += 1;
+                }
+        return sum / count;
+    };
+    auto north_over_south = [&](const BakedWorld &w) { return band(w, 0.5, 1.0) / band(w, -1.0, -0.5); };
+    rock::RockyDescription summer = earth, winter = earth, equinox = earth;
+    summer.values["season"] = 0, winter.values["season"] = 0.5, equinox.values["season"] = 0.25;
+    BakedWorld su = rock::bake_rocky(*device, summer, 64), wi = rock::bake_rocky(*device, winter, 64),
+               eq = rock::bake_rocky(*device, equinox, 64), year = rock::bake_rocky(*device, earth, 64);
+    double r_su = north_over_south(su), r_wi = north_over_south(wi), r_eq = north_over_south(eq),
+           r_mean = north_over_south(year);
+    std::fprintf(stderr, "rocky: north over south brightness: northern summer %.3f, equinox %.3f, mean %.3f, winter %.3f\n",
+                 r_su, r_eq, r_mean, r_wi);
+    CHECK(r_su < r_eq && r_eq < r_wi);   // snow and sea ice in the winter hemisphere
+    CHECK(std::abs(r_eq - r_mean) < 0.25 * (r_wi - r_su));   // the equinox is near the year's mean
+    rock::RockyDescription upright = earth, tipped = earth;
+    upright.values["obliquity_deg"] = 0, tipped.values["obliquity_deg"] = 90;
+    BakedWorld up = rock::bake_rocky(*device, upright, 64), tip = rock::bake_rocky(*device, tipped, 64);
+    double p_up = band(up, 0.9, 1.0) / band(up, -0.3, 0.3), p_tip = band(tip, 0.9, 1.0) / band(tip, -0.3, 0.3);
+    std::fprintf(stderr, "rocky: polar over equatorial brightness: no tilt %.2f, 90 degrees %.2f\n", p_up, p_tip);
+    CHECK(p_up > p_tip);   // a world on its side has warm poles: less ice
+    // Weather follows the water: more cloud over the sea than over land.
+    rock::RockyDescription cloudy = earth;
+    cloudy.values["clouds"] = 0.6;
+    rock::RockyStats cls;
+    BakedWorld cl = rock::bake_rocky(*device, cloudy, 64, &cls);
+    double over_sea = 0, n_sea = 0, over_land = 0, n_land = 0;
+    for (std::size_t t = 0; t < cl.height.size() / 4; t++) {
+        bool sea = cl.height[t * 4] <= float(cls.sea_level_km * 1000) + 1.0f;
+        (sea ? over_sea : over_land) += cl.clouds[t * 4 + 3];
+        (sea ? n_sea : n_land) += 1;
+    }
+    std::fprintf(stderr, "rocky: cloud cover over sea %.2f, over land %.2f\n", over_sea / n_sea, over_land / n_land);
+    CHECK(over_sea / n_sea > over_land / n_land);
+
     // Heat: a cold world has no emission map; the same world at 2000x
     // Earth's sunlight is a lava world, glowing orange (red over blue) in
     // its cracks and pools, and its glow is finite.
