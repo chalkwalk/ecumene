@@ -38,6 +38,14 @@ constexpr double VEIL_ALBEDO = 0.6;
 // sunlit white, invisible next to it (rock below about 900 K).
 constexpr double EMISSION_FLOOR = 1e-4;
 constexpr double GIANT_TOP_K = 375;   // a giant's cloud tops at Earth's insolation, K
+constexpr double ENVELOPE_FROM_KM = 9500;    // ~1.5 Earth radii
+constexpr double ENVELOPE_SPAN_KM = 5000;    // to ~2.3
+
+double smooth01(double x)
+{
+    x = std::clamp(x, 0.0, 1.0);
+    return x * x * (3 - 2 * x);
+}
 
 double luminance(const float *rgb) { return 0.2126 * rgb[0] + 0.7152 * rgb[1] + 0.0722 * rgb[2]; }
 constexpr double VEIL_GAS[3] = {0.62, 0.70, 0.88};
@@ -102,8 +110,9 @@ BakedWorld bake_giant(Device &device, const World &world, int size, const BakeOp
                  g.family.c_str(), g.jets, p.particles);
 
     flow::Sim sim(device, p);
-    for (int done = 0; done < GIANT_WARMUP; done += 10) {
-        sim.step(std::min(10, GIANT_WARMUP - done));
+    const int warmup = options.warmup > 0 ? options.warmup : GIANT_WARMUP;
+    for (int done = 0; done < warmup; done += 10) {
+        sim.step(std::min(10, warmup - done));
         if (done % 500 == 0)
             sim.build_surface();
     }
@@ -210,6 +219,25 @@ void compose(BakedWorld &surface, const BakedWorld &deck, double visible)
     }
 }
 
+// The world's height and its range moved toward the deck's by `share`.
+void shape_to_deck(BakedWorld &surface, const BakedWorld &deck, double share)
+{
+    const float s = float(share);
+    surface.height_min_m = 1e30;
+    surface.height_max_m = -1e30;
+    for (std::size_t t = 0; t < surface.height.size(); t += 4) {
+        float h = (1 - s) * surface.height[t] + s * deck.height[t];
+        surface.height[t] = h;
+        surface.height_min_m = std::min(surface.height_min_m, double(h));
+        surface.height_max_m = std::max(surface.height_max_m, double(h));
+    }
+}
+
+// How much of a hydrogen envelope a world of this radius keeps, 0 to 1:
+// none below ~1.5 Earth radii, all of one above ~2.3 (the radius valley,
+// softened so the size path has no seam).
+double envelope(double radius_km) { return smooth01((radius_km - ENVELOPE_FROM_KM) / ENVELOPE_SPAN_KM); }
+
 // Drops an emission map too faint to matter, and notes its brightest value.
 void settle_emission(BakedWorld &b)
 {
@@ -269,7 +297,13 @@ rock::RockyDescription rocky_description(const World &world)
 
 }   // namespace
 
-bool is_giant(const World &world) { return has_table(world, "giant."); }
+// A giant: one with giant.* keys, or (physical keys first) a world with no
+// rock.* keys that is large enough to keep a hydrogen envelope.
+bool is_giant(const World &world)
+{
+    return has_table(world, "giant.") ||
+           (!has_table(world, "rock.") && envelope(number(world, "body.radius_km", 0)) > 0);
+}
 bool is_rocky(const World &world) { return has_table(world, "rock."); }
 
 flow::GiantDescription giant_description(const World &world)
@@ -312,12 +346,20 @@ BakedWorld bake_world(Device &device, const World &world, int size, const BakeOp
             std::fprintf(stderr, "%s: sea level %.2f km, %.0f%% of the world under water\n", world.name.c_str(),
                          stats.sea_level_km, 100 * stats.ocean_share);
         double bar = number(world, "composition.atmosphere_bar", 0), haze = number(world, "composition.haze", 0);
-        double tau = bar * (CLEAR_TAU_PER_BAR + haze), visible = std::exp(-2 * tau);
+        // A large world keeps a hydrogen envelope (a sub-Neptune): it hides
+        // the ground in step with its share (seen through 1 - e of it), and
+        // the world's shape becomes its cloud deck's as it grows.
+        const double env = envelope(number(world, "body.radius_km", 0));
+        double tau = bar * (CLEAR_TAU_PER_BAR + haze), visible = std::exp(-2 * tau) * (1 - env);
+        if (env > 0)
+            std::fprintf(stderr, "%s: hydrogen envelope %.2f\n", world.name.c_str(), env);
         if (visible < VEIL_SKIPPED_ABOVE) {
-            bool flow = is_giant(world) && visible < DECK_SKIPPED_ABOVE;
+            bool flow = (is_giant(world) || env > 0) && visible < DECK_SKIPPED_ABOVE;
             BakedWorld deck = flow ? bake_giant(device, world, size, options)
-                                   : plain_veil(size, haze / (CLEAR_TAU_PER_BAR + haze));
+                                   : plain_veil(size, bar * haze / std::max(tau, 1e-12));
             compose(out, deck, visible);
+            if (env > 0 && !deck.height.empty())
+                shape_to_deck(out, deck, env);
             char buf[80];
             std::snprintf(buf, sizeof buf, ", surface %.0f%% seen through %s", 100 * visible,
                           flow ? "the cloud deck" : "a veil");

@@ -106,3 +106,21 @@ space is continuous along it:
   for clear gas, orange for haze. A deck is not baked while more than 99% of
   the surface shows. Mars to Venus at 0.006 to 100 bar sweeps with no seam;
   `worlds/veiled/` holds Venus and Titan with their surfaces underneath.
+- **Ices** (ee75045): Pluto's nitrogen sheet (a priority flood into the
+  deepest basin, convection cells) and tholins.
+- **Water and climate** (6c16138, 4afe340, b379808): `composition.water`
+  fills a sea by volume; moisture from the sea around and upwind, rain belts
+  placed by a Hadley edge that follows `body.rotation_hours` and
+  `star.insolation`, rain shadows, biomes by temperature and rain, sea ice;
+  `rock.erosion` cuts rivers and valleys down a drainage tree. Water 0 to
+  6 km sweeps with no seam; seas boil away from ~340 to ~380 K mean.
+- **Heat** (45e08c4): an `emission` map; rock darkens from ~500 K and melts
+  into a glowing lava crust from ~1150 K; a giant's temperature comes from
+  `star.insolation` when not stated, and a hot giant glows. Insolation 1 to
+  3000x on Mercury sweeps with no seam.
+- **Size** (this step): a world keeps a hydrogen envelope from ~1.5 to ~2.3
+  Earth radii (smoothly); the surface is seen through 1 - e of it and the
+  world's shape blends to its cloud deck's, so a rocky world past ~2.3 Earth
+  radii is the giant with the same keys (tested exactly). A world with no
+  `rock.*` or `giant.*` keys that large is a giant. Mars's radius 7000 to
+  17000 km sweeps with no seam.

@@ -29,6 +29,7 @@ struct BakedWorld {
 
 struct BakeOptions {
     int particles = 0;   // a gas giant's particles; 0: auto, the same density at every size
+    int warmup = 0;      // a gas giant's flow steps before baking; 0: the default (tests use fewer)
 };
 
 BakedWorld bake_world(Device &device, const World &world, int size, const BakeOptions &options = {});

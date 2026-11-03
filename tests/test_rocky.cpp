@@ -247,5 +247,28 @@ int main()
     CHECK(cold.emission.empty() && cold.emission_max == 0);
     CHECK(!lava.emission.empty() && glow_finite && lava.emission_max > 1 && red > 3 * blue);
 
+    // The size path: a rocky world past ~2.3 Earth radii is all envelope,
+    // and looks and is shaped as the giant with the same keys; one under
+    // ~1.5 is untouched by it.
+    auto sized = [&](double radius_km, bool rock) {
+        std::string toml = "look = 1\nseed = 5\n[body]\nradius_km = " + std::to_string(radius_km) +
+                           "\ngravity = 9\n[star]\ninsolation = 0.05\n" + (rock ? "[rock]\ncraters = 1\n" : "");
+        BakeOptions few;
+        few.particles = 3000;   // the deck's detail does not matter here; its speed does
+        few.warmup = 100;
+        return bake_world(*device, parse_world(toml, "sized"), 32, few);
+    };
+    BakedWorld neptune_rock = sized(20000, true), neptune_gas = sized(20000, false);
+    double worst_albedo = 0, worst_height = 0;
+    for (std::size_t t = 0; t < neptune_gas.albedo.size(); t++)
+        worst_albedo = std::max(worst_albedo, double(std::abs(neptune_rock.albedo[t] - neptune_gas.albedo[t])));
+    for (std::size_t t = 0; t < neptune_gas.height.size(); t += 4)
+        worst_height = std::max(worst_height, double(std::abs(neptune_rock.height[t] - neptune_gas.height[t])));
+    std::fprintf(stderr, "rocky: all envelope against the giant: albedo %.2e, height %.2e m\n", worst_albedo,
+                 worst_height);
+    CHECK(worst_albedo < 1e-6 && worst_height < 1e-3);
+    BakedWorld rocky_small = sized(6000, true);
+    CHECK(rocky_small.note.find("seen through") == std::string::npos);
+
     return test_result("rocky");
 }
