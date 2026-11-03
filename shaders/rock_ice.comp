@@ -1,0 +1,69 @@
+#version 450
+// A convecting nitrogen-ice sheet (Pluto's Sputnik Planitia), Ecumene's own:
+// where the sheet's mask (src/rock/rocky.cpp, filled into the deepest basin
+// as lava is) covers the ground, the old terrain is buried under a level,
+// young sheet of convection cells: each a low dome, ringed by troughs where
+// cold ice sinks. Craters are erased. Writes the troughs' strength for the
+// surface's colours.
+#extension GL_GOOGLE_include_directive : require
+#include "cube.glsl"
+#include "face.glsl"
+#include "grid.glsl"
+#include "hash.glsl"
+#include "rock_cap.glsl"
+
+layout(local_size_x = 8, local_size_y = 8) in;
+layout(std430, set = 1, binding = 0) buffer Height { float height[]; };   // km
+layout(std430, set = 1, binding = 1) buffer Marks { vec4 marks[]; };     // mare, fresh, dark, pit
+layout(std430, set = 1, binding = 2) buffer Flood { vec4 flood[]; };     // z: the sheet, w: its troughs (out)
+layout(std430, set = 1, binding = 3) readonly buffer More { vec4 more[]; };   // w: wobble
+layout(set = 2, binding = 1) uniform Ice {
+    float uLevel;    // the sheet's surface, km
+    float uCells;    // cells across a radian (radius / cell size)
+    float uRelief;   // km from trough floor to dome top
+};
+
+// The nearest and second-nearest cell centres, in cell units: one jittered
+// point in each unit cube of space.
+vec2 worley(vec3 p)
+{
+    ivec3 base = ivec3(floor(p));
+    float f1 = 1e9, f2 = 1e9;
+    for (int z = -1; z <= 1; z++)
+        for (int y = -1; y <= 1; y++)
+            for (int x = -1; x <= 1; x++) {
+                ivec3 cell = base + ivec3(x, y, z);
+                vec3 jitter = vec3(pcg3d(uvec3(cell + 65536)) & 0xffffu) / 65535.0;
+                float dist = length(vec3(cell) + jitter - p);
+                if (dist < f1) {
+                    f2 = f1;
+                    f1 = dist;
+                } else if (dist < f2) {
+                    f2 = dist;
+                }
+            }
+    return vec2(f1, f2);
+}
+
+void main()
+{
+    ivec3 t = ivec3(gl_GlobalInvocationID.xy, int(gl_WorkGroupID.z));
+    if (any(greaterThanEqual(t.xy, ivec2(size))))
+        return;
+    uint i = grid_index(t, size);
+    float sheet = flood[i].z;
+    if (sheet <= 0.0) {
+        flood[i].w = 0.0;
+        return;
+    }
+    vec3 d = grid_dir(t, size);
+    vec2 f = worley(d * uCells * (1.0 + 0.05 * more[i].w));
+    float edge = 0.5 * (f.y - f.x);              // distance to the cell's edge, in cell units
+    float dome = smooth01(edge / 0.35);
+    float trough = 1.0 - smooth01(edge / 0.06);
+    float h = uLevel + uRelief * (0.6 * dome - 0.4 * trough);
+    height[i] = mix(height[i], h, sheet);
+    vec4 m = marks[i];
+    marks[i] = vec4(m.x * (1.0 - sheet), m.y * (1.0 - sheet), m.z * (1.0 - sheet), m.w * (1.0 - sheet));
+    flood[i].w = trough * sheet;
+}

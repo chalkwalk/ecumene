@@ -1,0 +1,24 @@
+# pluto: old cratered water-ice crust, dark red tholins over the low
+# latitudes (Cthulhu), and a young nitrogen-ice sheet of convection cells in
+# a great basin (Sputnik Planitia, about 1000 km across: some 5% of the
+# world). Ecumene's own description (rocky_planet.py has no nitrogen ice).
+look = 1
+seed = 9
+name = "pluto"
+
+[body]
+radius_km = 1188.0
+gravity = 0.62
+
+[rock]
+albedo = 0.5
+craters = 0.5
+largest_basin = 1000.0
+degradation = 0.5
+roughness = 1.6
+volcanism = 0.0
+rays = 0.0
+iron = 0.3
+nitrogen = 0.05
+cell_km = 30.0
+tholins = 0.8

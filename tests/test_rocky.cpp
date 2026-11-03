@@ -140,7 +140,8 @@ int main()
     // bake repeats, and the clouds come out.
     rock::RockyDescription all = moon();
     all.values.insert({{"shields", 3}, {"rift", 1}, {"valleys", 0.3}, {"paterae", 20}, {"lineae", 30}, {"chaos", 0.5},
-                       {"sulfur", 0.5}, {"dust", 0.5}, {"rust", 0.5}, {"caps", 75}, {"clouds", 0.6}, {"dust_storms", 2}});
+                       {"sulfur", 0.5}, {"dust", 0.5}, {"rust", 0.5}, {"caps", 75}, {"clouds", 0.6}, {"dust_storms", 2},
+                       {"nitrogen", 0.05}, {"tholins", 0.6}});
     BakedWorld l1 = rock::bake_rocky(*device, all, 64), l2 = rock::bake_rocky(*device, all, 64);
     CHECK(l1.height == l2.height && l1.albedo == l2.albedo && l1.clouds == l2.clouds);
     CHECK(l1.clouds.size() == std::size_t(6) * 64 * 64 * 4);

@@ -145,7 +145,10 @@ here:
 - [ ] Polar caps with feathered, process-made edges (the cut-edged caps of
       `fluid_advect`'s last pass)
 - [ ] Io's volcanic craters and plume deposits less flat
-- [ ] Ice shells: cracks and chaos terrain
+- [x] Ice shells: cracks and chaos terrain (rocky_planet.py's, lifted)
+- [x] Nitrogen ice (Pluto): a convecting sheet of Worley cells, filled into
+      one basin by a priority flood; tholins over the low latitudes
+      (`rock.nitrogen`, `rock.cell_km`, `rock.tholins`; worlds/rocky/pluto.toml)
 - [ ] Moons as worlds (`moons.py`)
 
 ### Detail tiles

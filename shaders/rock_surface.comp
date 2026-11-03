@@ -15,6 +15,7 @@ layout(local_size_x = 8, local_size_y = 8) in;
 layout(std430, set = 0, binding = 1) readonly buffer Height { float height[]; };   // km
 layout(std430, set = 0, binding = 2) readonly buffer Marks { vec4 marks[]; };      // mare, fresh, dark, pit
 layout(std430, set = 0, binding = 3) readonly buffer More { vec4 more[]; };        // plume, lines, low, wobble
+layout(std430, set = 0, binding = 4) readonly buffer Flood { vec4 flood[]; };      // z: nitrogen sheet, w: its troughs
 layout(set = 1, binding = 0, rgba32f) uniform writeonly image2D uAlbedo;
 layout(set = 1, binding = 1, rgba32f) uniform writeonly image2D uNormal;
 layout(set = 1, binding = 2, rgba32f) uniform writeonly image2D uHeight;   // metres in r
@@ -23,7 +24,7 @@ layout(set = 2, binding = 1) uniform Surface {
     float uR;          // km
     float uIron, uMareDark, uIce;
     float uDust, uRust, uSulfur, uLineae;
-    float uChaos, uCaps, pad0, pad1;
+    float uChaos, uCaps, uTholins, pad0;
 };
 
 float h_at(ivec3 c, ivec2 o) { return height[grid_index(grid_offset(c, o, size), size)]; }
@@ -74,6 +75,14 @@ vec3 albedo(vec3 d, uint i)
         }
         c = mix(shell, vec3(0.60, 0.38, 0.24), lines);
         c *= 1.0 + fresh;
+    }
+    // A nitrogen-ice sheet: bright, fresh, a little dusky in the troughs
+    // between its cells. Tholins coat the low latitudes, but not fresh ice.
+    vec4 fl = flood[i];
+    c = mix(c, vec3(0.97, 0.95, 0.91) * (1.0 - 0.3 * fl.w), fl.z);
+    if (uTholins > 0.0) {
+        float belt = smooth01((0.6 - abs(d.y)) / 0.35) * (0.55 + 0.45 * tanh(2.0 * fbm(d, 2.0, 5, 0.55)));
+        c = mix(c, vec3(0.40, 0.21, 0.11), clamp(uTholins * belt, 0.0, 1.0) * (1.0 - fl.z));
     }
     if (uCaps > 0.0) {
         float lat = degrees(asin(clamp(d.y, -1.0, 1.0)));

@@ -7,6 +7,7 @@
 #include <cstdlib>
 #include <memory>
 #include <numeric>
+#include <queue>
 #include <stdexcept>
 
 #include "core/cube.hpp"
@@ -86,6 +87,12 @@ const std::vector<RockParam> PARAMS = {
     {"paterae", 0, 0, 0, 0, 200, false, true, true, "Dark volcanic calderas; some ringed by red plume fall."},
     {"lineae", 0, 0, 0, 0, 600, false, true, true, "Cracks in an ice shell over an ocean: long ridges and scalloped cycloids."},
     {"chaos", 0, 0, 0, 0, 1, false, false, true, "Mottled regions where the shell broke up."},
+    // Ecumene's own, beyond rocky_planet.py: the ices of the outer worlds.
+    {"nitrogen", 0, 0, 0, 0, 0.5, false, false, true,
+     "Share of the world under a young, convecting nitrogen-ice sheet in the deepest basin (Pluto's Sputnik Planitia)."},
+    {"cell_km", 30, 15, 50, 5, 200, true, false, true, "Size of the nitrogen sheet's convection cells, km."},
+    {"tholins", 0, 0, 0, 0, 1, false, false, true,
+     "Dark red-brown haze fallout over the low latitudes (Pluto's Cthulhu); fresh ice stays clean."},
 };
 
 // SplitMix64, with a stream for each purpose.
@@ -412,11 +419,12 @@ BakedWorld bake_rocky(Device &device, const RockyDescription &desc, int size, Ro
     double flood_at = 1 - d("flood_time"), rays = d("rays");
     bool floods = d("volcanism") > 0 || d("dichotomy") > 0;
     std::vector<std::vector<int>> runs(1);
-    std::size_t flood_before = floods ? std::size_t(-1) : 0;   // the run the flood comes before
+    const std::size_t NEVER = std::size_t(-1);
+    std::size_t flood_before = NEVER;   // the run the flood comes before (rocky_planet.py: none without lava or lowlands)
     std::vector<int> bright;
     for (std::size_t k = 0; k < record.size(); k++) {
         const Crater &cr = record[k];
-        if (floods && flood_before == std::size_t(-1) && cr.age < flood_at) {
+        if (floods && flood_before == NEVER && cr.age < flood_at) {
             flood_before = runs.size();
             runs.emplace_back();
         }
@@ -427,7 +435,7 @@ BakedWorld bake_rocky(Device &device, const RockyDescription &desc, int size, Ro
         if (cr.age < rays && cr.radius < 0.1 * R)
             bright.push_back(int(k));
     }
-    if (floods && flood_before == std::size_t(-1))
+    if (floods && flood_before == NEVER)
         flood_before = runs.size();
 
     std::vector<float> crater_data(record.size() * 8, 0.0f);
@@ -567,6 +575,65 @@ BakedWorld bake_rocky(Device &device, const RockyDescription &desc, int size, Ro
         report("late history");
     }
 
+    // 6. A nitrogen-ice sheet: one body of ice, filled as water fills a basin
+    // (a priority flood from the lowest point of the broad height, always
+    // taking the lowest neighbour next) until it covers its share.
+    if (d("nitrogen") > 0) {
+        std::vector<float> h = height.read<float>(), fl = noise.read<float>();
+        std::vector<float> broad = box_faces(box_faces(h, n, std::max(3, n / 12) | 1), n, std::max(3, n / 12) | 1);
+        std::vector<uint8_t> in(texels, 0), queued(texels, 0);
+        using Entry = std::pair<float, uint32_t>;
+        std::priority_queue<Entry, std::vector<Entry>, std::greater<Entry>> front;
+        uint32_t start = uint32_t(std::min_element(broad.begin(), broad.end()) - broad.begin());
+        front.push({broad[start], start});
+        queued[start] = 1;
+        const std::size_t want = std::size_t(d("nitrogen") * double(texels));
+        std::size_t filled = 0;
+        std::vector<float> under;
+        while (!front.empty() && filled < want) {
+            uint32_t t = front.top().second;
+            front.pop();
+            in[t] = 1;
+            under.push_back(h[t]);
+            ++filled;
+            int f = int(t / uint32_t(n * n)), j = int(t / uint32_t(n)) % n, i = int(t % uint32_t(n));
+            const int di[4] = {1, -1, 0, 0}, dj[4] = {0, 0, 1, -1};
+            for (int k = 0; k < 4; k++) {
+                int a = i + di[k], b = j + dj[k];
+                std::size_t u;
+                if (a >= 0 && a < n && b >= 0 && b < n)
+                    u = (std::size_t(f) * std::size_t(n) + std::size_t(b)) * std::size_t(n) + std::size_t(a);
+                else   // past the edge: on through the next face
+                    u = texel_of(cube_texel_direction(f, a, b, n), n);
+                if (!queued[u]) {
+                    queued[u] = 1;
+                    front.push({broad[u], uint32_t(u)});
+                }
+            }
+        }
+        std::vector<float> mask(texels);
+        for (std::size_t t = 0; t < texels; t++)
+            mask[t] = in[t];
+        mask = box_faces(mask, n, std::max(3, n / 128) | 1);   // a soft shore
+        for (std::size_t t = 0; t < texels; t++)
+            fl[t * 4 + 2] = float(smooth01(mask[t] * 2 - 0.5));
+        noise.upload(fl);
+        struct {
+            float level, cells, relief, pad;
+        } u = {float(quantile(under, 0.5)), float(R / d("cell_km")), 0.12f, 0};
+        Kernel::Layout layout;
+        layout.buffers = 3;
+        layout.read_buffers = 1;
+        layout.uniforms = 1;
+        Kernel ice(device, "rock_ice", layout);
+        Bindings b;
+        b.read_buffers = {&more};
+        b.buffers = {&height, &marks, &noise};
+        b.uniforms = {{&u, sizeof u}};
+        ice.run_all_faces(b, n);
+        report("nitrogen");
+    }
+
     // The maps.
     Cube albedo(device, n, Format::RGBA32F), normal(device, n, Format::RGBA32F), hcube(device, n, Format::RGBA32F),
         orm(device, n, Format::RGBA32F);
@@ -574,16 +641,16 @@ BakedWorld bake_rocky(Device &device, const RockyDescription &desc, int size, Ro
         struct {
             float R, iron, mare_dark, ice;
             float dust, rust, sulfur, lineae;
-            float chaos, caps, pad[2];
+            float chaos, caps, tholins, pad;
         } u = {float(R), float(d("iron")), float(d("mare_dark")), float(d("ice")), float(d("dust")), float(d("rust")),
-               float(d("sulfur")), float(d("lineae")), float(d("chaos")), float(d("caps")), {0, 0}};
+               float(d("sulfur")), float(d("lineae")), float(d("chaos")), float(d("caps")), float(d("tholins")), 0};
         Kernel::Layout layout;
-        layout.read_buffers = 4;
+        layout.read_buffers = 5;
         layout.written = 4;
         layout.uniforms = 1;
         Kernel surface(device, "rock_surface", layout);
         Bindings b;
-        b.read_buffers = {&lattice, &height, &marks, &more};
+        b.read_buffers = {&lattice, &height, &marks, &more, &noise};
         b.written = {&albedo, &normal, &hcube, &orm};
         b.uniforms = {{&u, sizeof u}};
         surface.run_faces(b);
