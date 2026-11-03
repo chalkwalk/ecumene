@@ -61,6 +61,7 @@ constexpr int RAY_WAVES = 14;
 // (km over the whole world; Earth has 2.7); the mean surface temperature at
 // Earth's sunlight, with Earth's greenhouse (scaled as insolation^1/4).
 constexpr double CLIMATE_WATER_KM = 0.2;
+constexpr double DEEPEST_CRATER_KM = 12;   // at the Moon's gravity; scales as g^0.7
 constexpr double EARTH_MEAN_K = 288;
 
 // rocky_planet.py's PARAMS (6f601ac): default, realistic and wild ranges.
@@ -498,8 +499,9 @@ BakedWorld bake_rocky(Device &device, const RockyDescription &desc, int size, Ro
         uint32_t first, craters;
         float R, Dc, degrade;
         int32_t n;
-        float pad[2];
-    } cu = {0, 0, float(R), float(20 * 1.62 / d("gravity")), float(d("degradation")), n, {0, 0}};
+        float deepest, pad;
+    } cu = {0, 0, float(R), float(20 * 1.62 / d("gravity")), float(d("degradation")), n,
+            float(DEEPEST_CRATER_KM * std::pow(d("gravity") / 1.62, 0.7)), 0};
     Bindings cb;
     cb.read_buffers = {&crater_buf, &order_buf, &more};
     cb.buffers = {&height, &marks};
