@@ -98,8 +98,9 @@ space is continuous along it:
   path and bakes a large step's midpoint again: a seam is a step one half of
   which still holds over 85% of the change.
 - **Rocky worlds** (1f15e49, 1f2f262): rocky_planet.py on the GPU, `rock.*`
-  keys (style keys; the physical derivation is still to come).
-- **Surface visibility** (this step): `composition.atmosphere_bar` and
+  keys (style keys); the physical keys (`star.*`, `composition.*`,
+  `body.*`) drive temperature, climate, heat and veils over them.
+- **Surface visibility** (0a81315): `composition.atmosphere_bar` and
   `composition.haze` give the air's optical depth tau = bar x (0.1 + haze);
   the surface is seen by exp(-2 tau) and the rest is the deck: the flow's
   cloud tops if the world has `giant.*` keys, otherwise a plain veil, blue
@@ -115,12 +116,26 @@ space is continuous along it:
   `rock.erosion` cuts rivers and valleys down a drainage tree. Water 0 to
   6 km sweeps with no seam; seas boil away from ~340 to ~380 K mean.
 - **Heat** (45e08c4): an `emission` map; rock darkens from ~500 K and melts
-  into a glowing lava crust from ~1150 K; a giant's temperature comes from
+  into a glowing lava crust from ~1150 K (`rock.albedo` is the unheated
+  ground's, so the darkening stays: 0c49140); a giant's temperature comes from
   `star.insolation` when not stated, and a hot giant glows. Insolation 1 to
   3000x on Mercury sweeps with no seam.
-- **Size** (this step): a world keeps a hydrogen envelope from ~1.5 to ~2.3
+- **Size** (647dd0e): a world keeps a hydrogen envelope from ~1.5 to ~2.3
   Earth radii (smoothly); the surface is seen through 1 - e of it and the
   world's shape blends to its cloud deck's, so a rocky world past ~2.3 Earth
   radii is the giant with the same keys (tested exactly). A world with no
   `rock.*` or `giant.*` keys that large is a giant. Mars's radius 7000 to
   17000 km sweeps with no seam.
+- **Temperature** (0999d11, 56c64b3): the shipped worlds carry their real
+  `star.insolation`, and the air warms the surface by a greenhouse,
+  T = 255 S^1/4 (1 + 0.75 tau_ir)^1/4 with tau_ir growing as bar^0.9,
+  calibrated to Earth's 288 K at 1 bar (Venus ~745 K, Titan 97 K, Mars
+  207 K). An Earth-like world freezes under thin air and boils under thick;
+  0.01 to 10 bar sweeps with no seam.
+- **The formulas in one place** (e0fc248): `src/core/derive.cpp` holds every
+  shared physical formula, and `ecumene derive WORLD.toml` prints what they
+  give for a world.
+- **Rings** (fce0c5e): rings.py lifted byte for byte; `giant.rings = 1`
+  writes `NAME_ring.png` with its radii. The ring's extent (the Roche
+  limit) and ice follow the planet's density and temperature smoothly; a
+  ring sublimes above 1300 K, a step rings.py has and Ecumene keeps.
