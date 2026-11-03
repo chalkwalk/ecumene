@@ -56,6 +56,11 @@ constexpr double CRATER_REACH = 3.5;     // crater radii a crater can change (x 
 constexpr uint32_t CRATER_THREADS = 64;  // shaders/rock_crater.comp
 constexpr uint32_t MAX_GROUPS = 65535;   // workgroups in one dispatch
 constexpr int RAY_WAVES = 14;
+// Water and climate: the climate layer's weight reaches 1 at this much water
+// (km over the whole world; Earth has 2.7); the mean surface temperature at
+// Earth's sunlight, with Earth's greenhouse (scaled as insolation^1/4).
+constexpr double CLIMATE_WATER_KM = 0.2;
+constexpr double EARTH_MEAN_K = 288;
 
 // rocky_planet.py's PARAMS (6f601ac): default, realistic and wild ranges.
 const std::vector<RockParam> PARAMS = {
@@ -93,6 +98,11 @@ const std::vector<RockParam> PARAMS = {
     {"cell_km", 30, 15, 50, 5, 200, true, false, true, "Size of the nitrogen sheet's convection cells, km."},
     {"tholins", 0, 0, 0, 0, 1, false, false, true,
      "Dark red-brown haze fallout over the low latitudes (Pluto's Cthulhu); fresh ice stays clean."},
+    {"continents", 0, 0, 0, 0, 1.5, false, false, true,
+     "Continental crust: plateaus about 5 km above the ocean floors, with mountain ranges (plate tectonics)."},
+    // From the world's other tables (src/core/bake.cpp), not rock.* keys.
+    {"water_km", 0, 0, 0, 0, 500, false, false, true, "composition.water"},
+    {"insolation", 1, 0.3, 3, 0.0001, 5000, true, false, true, "star.insolation"},
 };
 
 // SplitMix64, with a stream for each purpose.
@@ -395,8 +405,9 @@ BakedWorld bake_rocky(Device &device, const RockyDescription &desc, int size, Ro
         Vec3 pole = normalized({rng.uniform(-0.3, 0.3), 1.0, rng.uniform(-0.3, 0.3)});
         struct {
             float pole[4];
-            float roughness, dichotomy, pad[2];
-        } u = {{float(pole.x), float(pole.y), float(pole.z), 0}, float(d("roughness")), float(d("dichotomy")), {0, 0}};
+            float roughness, dichotomy, continents, pad;
+        } u = {{float(pole.x), float(pole.y), float(pole.z), 0}, float(d("roughness")), float(d("dichotomy")),
+               float(d("continents")), 0};
         Kernel::Layout layout;
         layout.read_buffers = 1;
         layout.buffers = 4;
@@ -634,6 +645,59 @@ BakedWorld bake_rocky(Device &device, const RockyDescription &desc, int size, Ro
         report("nitrogen");
     }
 
+    // 7. Water and climate: the sea fills the lows to hold `water_km` over the
+    // whole world; the air is wetter near it (flood.x, for the surface). The
+    // climate's weight grows with the water, so dry worlds are unchanged.
+    const double climate = smooth01(d("water_km") / CLIMATE_WATER_KM);
+    double sea = -1e9;
+    if (climate > 0) {
+        std::vector<float> h = height.read<float>();
+        std::vector<double> area(texels);
+        double sphere = 0;
+        for (int f = 0, t = 0; f < 6; f++)
+            for (int j = 0; j < n; j++)
+                for (int i = 0; i < n; i++, t++)
+                    sphere += area[std::size_t(t)] = cube_texel_solid_angle(i, j, n);
+        auto [lo_it, hi_it] = std::minmax_element(h.begin(), h.end());
+        double lo = *lo_it, hi = *hi_it + d("water_km"), want = d("water_km") * sphere;
+        for (int it = 0; it < 60; it++) {   // the level that holds the water
+            double mid = (lo + hi) / 2, held = 0;
+            for (std::size_t t = 0; t < texels; t++)
+                held += area[t] * std::max(0.0, mid - h[t]);
+            (held < want ? lo : hi) = mid;
+        }
+        sea = (lo + hi) / 2;
+        if (std::getenv("ECUMENE_ROCK_DEBUG")) {
+            std::vector<float> sorted = h;
+            std::sort(sorted.begin(), sorted.end());
+            std::fprintf(stderr, "rock: height percentiles");
+            for (int p : {5, 20, 30, 50, 70, 80, 95})
+                std::fprintf(stderr, " %d%%=%.2f", p, sorted[sorted.size() * std::size_t(p) / 100]);
+            std::fprintf(stderr, " km\n");
+        }
+        std::vector<float> ocean(texels);
+        for (std::size_t t = 0; t < texels; t++)
+            ocean[t] = h[t] < sea ? 1.0f : 0.0f;
+        struct {
+            float sea, pad[3];
+        } u = {float(sea), {0, 0, 0}};
+        Kernel::Layout layout;
+        layout.read_buffers = 1;
+        layout.buffers = 1;
+        layout.uniforms = 1;
+        Kernel moisture(device, "rock_moisture", layout);
+        Bindings b;
+        b.read_buffers = {&height};
+        b.buffers = {&noise};
+        b.uniforms = {{&u, sizeof u}};
+        moisture.run_all_faces(b, n);
+        st.sea_level_km = sea;
+        double wet = 0;
+        for (std::size_t t = 0; t < texels; t++)
+            wet += area[t] * ocean[t];
+        st.ocean_share = wet / sphere;
+    }
+
     // The maps.
     Cube albedo(device, n, Format::RGBA32F), normal(device, n, Format::RGBA32F), hcube(device, n, Format::RGBA32F),
         orm(device, n, Format::RGBA32F);
@@ -642,8 +706,10 @@ BakedWorld bake_rocky(Device &device, const RockyDescription &desc, int size, Ro
             float R, iron, mare_dark, ice;
             float dust, rust, sulfur, lineae;
             float chaos, caps, tholins, pad;
+            float sea, climate, tmean, pad2;
         } u = {float(R), float(d("iron")), float(d("mare_dark")), float(d("ice")), float(d("dust")), float(d("rust")),
-               float(d("sulfur")), float(d("lineae")), float(d("chaos")), float(d("caps")), float(d("tholins")), 0};
+               float(d("sulfur")), float(d("lineae")), float(d("chaos")), float(d("caps")), float(d("tholins")), 0,
+               float(sea), float(climate), float(EARTH_MEAN_K * std::pow(d("insolation"), 0.25)), 0};
         Kernel::Layout layout;
         layout.read_buffers = 5;
         layout.written = 4;

@@ -213,6 +213,10 @@ rock::RockyDescription rocky_description(const World &world)
             d.values["radius_km"] = v;
         else if (k == "body.gravity")
             d.values["gravity"] = v;
+        else if (k == "composition.water")
+            d.values["water_km"] = v;
+        else if (k == "star.insolation")
+            d.values["insolation"] = v;
     }
     return d;
 }
@@ -251,6 +255,9 @@ BakedWorld bake_world(Device &device, const World &world, int size, const BakeOp
         BakedWorld out = rock::bake_rocky(device, rocky_description(world), size, &stats);
         std::fprintf(stderr, "%s: rocky world, %d craters (down to %.1f km) in %d passes, %d bright\n",
                      world.name.c_str(), stats.craters, stats.smallest_km, stats.levels, stats.bright);
+        if (stats.ocean_share > 0)
+            std::fprintf(stderr, "%s: sea level %.2f km, %.0f%% of the world under water\n", world.name.c_str(),
+                         stats.sea_level_km, 100 * stats.ocean_share);
         double bar = number(world, "composition.atmosphere_bar", 0), haze = number(world, "composition.haze", 0);
         double tau = bar * (CLEAR_TAU_PER_BAR + haze), visible = std::exp(-2 * tau);
         if (visible < VEIL_SKIPPED_ABOVE) {

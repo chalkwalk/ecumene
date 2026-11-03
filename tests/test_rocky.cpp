@@ -182,5 +182,27 @@ int main()
     CHECK(s0 > s1 && s1 > s2 && s2 > s3 && s3 < 1e-4);
     CHECK(thick.height == clear.height);
 
+    // Water and climate: an Earth-like world repeats, its sea covers about
+    // what Earth's does, and the sea is flat (no height below its level).
+    // A dry world is unchanged by the climate's code: water 0 keeps it off.
+    rock::RockyDescription earth;
+    earth.seed = 11;
+    earth.values = {{"radius_km", 6371}, {"gravity", 9.81}, {"albedo", 0.15}, {"craters", 0.003},
+                    {"largest_basin", 300}, {"volcanism", 0}, {"rays", 0}, {"roughness", 0.6},
+                    {"iron", 0.3}, {"continents", 1}, {"water_km", 2.7}, {"insolation", 1}};
+    rock::RockyStats es;
+    BakedWorld e1 = rock::bake_rocky(*device, earth, 96, &es), e2 = rock::bake_rocky(*device, earth, 96);
+    CHECK(e1.height == e2.height && e1.albedo == e2.albedo);
+    std::fprintf(stderr, "rocky: earth-like at 96: sea level %.2f km, %.0f%% under water\n", es.sea_level_km,
+                 100 * es.ocean_share);
+    CHECK(es.ocean_share > 0.55 && es.ocean_share < 0.85);
+    CHECK(std::abs(e1.height_min_m - es.sea_level_km * 1000) < 1.0);
+    rock::RockyDescription dry = earth;
+    dry.values["water_km"] = 0;
+    rock::RockyStats ds;
+    BakedWorld d1 = rock::bake_rocky(*device, dry, 96, &ds);
+    CHECK(ds.ocean_share == 0);
+    CHECK(d1.height_min_m < e1.height_min_m - 2000);   // the dry basins are open
+
     return test_result("rocky");
 }

@@ -54,6 +54,8 @@ struct RockyStats {
     int levels = 0;           // GPU passes they needed
     int bright = 0;           // young craters with bright floors or rays
     double smallest_km = 0;   // radius of the smallest crater drawn
+    double sea_level_km = 0;  // with water: the sea's level, and the share of the world under it
+    double ocean_share = 0;
 };
 
 BakedWorld bake_rocky(Device &device, const RockyDescription &d, int size, RockyStats *stats = nullptr);

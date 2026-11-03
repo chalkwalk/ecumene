@@ -20,6 +20,7 @@ layout(set = 2, binding = 1) uniform Crust {
     vec4 uPole;          // xyz: the lowlands' pole
     float uRoughness;    // km
     float uDichotomy;
+    float uContinents;   // continental crust: high plateaus with ranges, low ocean floors
 };
 
 void main()
@@ -35,6 +36,13 @@ void main()
         float edge = dot(d, uPole.xyz) + 0.25 * fbm(d, 1.5, 4, 0.5);
         low = smooth01((edge + 0.1) / 0.35);
         h -= 4.0 * uDichotomy * low;
+    }
+    if (uContinents > 0.0) {
+        // Two levels, as continental and oceanic crust: about 4.6 km apart,
+        // with shelves between, and ridged ranges on the continents.
+        float land = smooth01((fbm(d, 0.8, 5, 0.55) - 0.07) / 0.15);
+        float ridge = max(1.0 - abs(fbm(d, 2.5, 5, 0.5)), 0.0);
+        h += uContinents * (5.4 * land - 4.6 + 3.0 * ridge * ridge * ridge * land);
     }
     height[i] = h;
     marks[i] = vec4(0.0);

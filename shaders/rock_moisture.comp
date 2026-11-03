@@ -1,0 +1,39 @@
+#version 450
+// How wet the air is over each place: the share of sea around it, weighted
+// toward what is near, out to about 15 degrees (rings of directions, so it
+// does not stop at face edges and does not depend on the bake size).
+#extension GL_GOOGLE_include_directive : require
+#include "cube.glsl"
+#include "face.glsl"
+#include "grid.glsl"
+
+layout(local_size_x = 8, local_size_y = 8) in;
+layout(std430, set = 0, binding = 0) readonly buffer Height { float height[]; };   // km
+layout(std430, set = 1, binding = 0) buffer Flood { vec4 flood[]; };               // x: moisture (out)
+layout(set = 2, binding = 1) uniform Moisture {
+    float uSea;   // sea level, km
+};
+
+float sea_at(vec3 d) { return height[grid_index(grid_texel(d, size), size)] < uSea ? 1.0 : 0.0; }
+
+void main()
+{
+    ivec3 t = ivec3(gl_GlobalInvocationID.xy, int(gl_WorkGroupID.z));
+    if (any(greaterThanEqual(t.xy, ivec2(size))))
+        return;
+    vec3 d = grid_dir(t, size);
+    vec3 e1 = normalize(cross(d, vec3(0.3, 0.9, 0.31)));
+    vec3 e2 = cross(d, e1);
+    const float RADII[5] = float[](0.02, 0.05, 0.1, 0.17, 0.26);
+    float sum = sea_at(d), weight = 1.0;
+    for (int r = 0; r < 5; r++) {
+        float w = 1.0 / (1.0 + float(r));
+        for (int k = 0; k < 12; k++) {
+            float a = (float(k) + 0.5 * float(r & 1)) * (2.0 * 3.14159265 / 12.0);
+            vec3 q = normalize(d + RADII[r] * (cos(a) * e1 + sin(a) * e2));
+            sum += w * sea_at(q);
+            weight += w;
+        }
+    }
+    flood[grid_index(t, size)].x = clamp(1.6 * sum / weight + 0.2, 0.0, 1.0);
+}

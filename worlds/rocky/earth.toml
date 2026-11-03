@@ -1,0 +1,27 @@
+# earth: published numbers where Ecumene has keys for them; continents,
+# ranges and the climate are Ecumene's own models. Few craters survive.
+look = 1
+seed = 11
+name = "earth"
+
+[body]
+radius_km = 6371.0
+gravity = 9.81
+
+[star]
+insolation = 1.0
+
+[composition]
+water = 2.7            # km over the whole world (the oceans' volume)
+atmosphere_bar = 1.0
+
+[rock]
+albedo = 0.15           # the surface alone (with clouds, Earth reflects 0.3)
+craters = 0.003
+largest_basin = 300.0
+volcanism = 0.0
+rays = 0.0
+roughness = 0.6
+iron = 0.3
+continents = 1.0
+clouds = 0.6

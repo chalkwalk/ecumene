@@ -47,7 +47,7 @@ void add_rock_params(std::vector<Param> &params)
     static std::deque<std::string> keys;
     for (const rock::RockParam &r : rock::rock_params()) {
         std::string k = r.key;
-        if (k == "radius_km" || k == "gravity")
+        if (k == "radius_km" || k == "gravity" || k == "water_km" || k == "insolation")
             continue;
         keys.push_back("rock." + k);
         params.push_back({keys.back().c_str(), r.integer ? ParamKind::Integer : ParamKind::Number,
@@ -84,11 +84,11 @@ const std::vector<Param> &world_params()
          "Age. Older surfaces carry more craters and more weathering.", false},
 
         {"star.insolation", K::Number, "Earth = 1", 0.0001, 5000,
-         "Light received. Sets temperature, and through it clouds, ice and seas.", false},
+         "Light received. Sets temperature, and through it clouds, ice and seas.", true},
         {"star.spectral_type", K::Text, "", 0, 0, "The star's type (\"G2\"). Sets the light's colour.", false},
 
         {"composition.water", K::Number, "km", 0, 500,
-         "Water as a global layer. From dry, through lakes and seas, to an ocean world.", false},
+         "Water as a global layer. From dry, through lakes and seas, to an ocean world.", true},
         {"composition.atmosphere_bar", K::Number, "bar", 0, 1000,
          "Surface pressure. The air veils a rocky surface by its optical depth: Earth's a little, above about "
          "10 bar entirely, so the cloud tops (the `giant.*` deck, or a plain veil) are what is seen.",

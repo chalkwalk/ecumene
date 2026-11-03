@@ -25,7 +25,45 @@ layout(set = 2, binding = 1) uniform Surface {
     float uIron, uMareDark, uIce;
     float uDust, uRust, uSulfur, uLineae;
     float uChaos, uCaps, uTholins, pad0;
+    float uSea;        // sea level, km (with water)
+    float uClimate;    // the water and climate layer's weight
+    float uTmean;      // mean surface temperature, K
+    float pad1;
 };
+
+// Mean annual temperature: warm equator, cold poles, colder with height
+// above the sea (6.5 K a km).
+float temperature(vec3 d, float h)
+{
+    return uTmean + 40.0 * (1.0 / 3.0 - d.y * d.y) - 6.5 * max(h - uSea, 0.0);
+}
+
+// Land, sea and ice from the climate: deserts where it is dry, grass then
+// forest as it gets wetter,
+// boreal forest and tundra in the cold, snow and ice below about -14 C (a
+// mean over the year: ice sheets need it that cold); the sea
+// darker with depth, frozen from about -5 C.
+vec3 climate_colour(vec3 d, uint i, float grain)
+{
+    float h = height[i];
+    float T = temperature(d, h);
+    float lat = degrees(asin(clamp(d.y, -1.0, 1.0)));
+    // Rain by latitude, as the general circulation lays it out: the tropics'
+    // rising air wet, the subtropical highs dry, the storm tracks near 50
+    // degrees wet again, the poles dry; less of it far from the sea.
+    float rain = 0.2 + 0.85 * exp(-pow(lat / 13.0, 2.0)) + 0.6 * exp(-pow((abs(lat) - 47.0) / 14.0, 2.0));
+    float wet = clamp(rain * (0.7 + 0.3 * flood[i].x), 0.0, 1.0);
+    vec3 bare = mix(vec3(0.55, 0.52, 0.48), vec3(0.80, 0.66, 0.46), smooth01((T - 275.0) / 20.0));
+    vec3 forest = mix(vec3(0.08, 0.14, 0.10), vec3(0.07, 0.19, 0.05), smooth01((T - 280.0) / 15.0));
+    vec3 plants = mix(vec3(0.26, 0.30, 0.13), forest, smooth01((wet - 0.3) / 0.25));
+    float veg = smooth01((T - 261.0) / 10.0) * smooth01(wet * 2.6 - 0.25);
+    vec3 land = mix(bare, plants, veg) * (0.8 + 0.4 * grain);
+    land = mix(land, vec3(0.90, 0.92, 0.95), smooth01((259.0 - T) / 6.0));
+    float depth = uSea - h;
+    vec3 ocean = mix(vec3(0.06, 0.17, 0.20), vec3(0.015, 0.04, 0.10), smooth01(depth / 0.3));
+    ocean = mix(ocean, vec3(0.85, 0.88, 0.92), smooth01((268.0 - T) / 8.0));
+    return mix(land, ocean, smooth01(depth / 0.02));
+}
 
 float h_at(ivec3 c, ivec2 o) { return height[grid_index(grid_offset(c, o, size), size)]; }
 vec3 d_at(ivec3 c, ivec2 o) { return grid_dir(grid_offset(c, o, size), size); }
@@ -90,6 +128,8 @@ vec3 albedo(vec3 d, uint i)
         float limit = lat > 0.0 ? uCaps : uCaps + 3.0;
         c = mix(c, vec3(3.4, 3.4, 3.45), smooth01((edge - limit) / 3.0));
     }
+    if (uClimate > 0.0)
+        c = mix(c, climate_colour(d, i, grain), uClimate);
     return c;
 }
 
@@ -118,8 +158,13 @@ void main()
     if (cl < 2.0 * QUARTER_PI / float(size))   // within a texel of a pole: east is undefined
         tangent = vec3(0.0, 0.0, 1.0);
 
+    // Under the sea: a flat, glossy surface at sea level (the sea floor's
+    // depth is in the albedo's colour).
+    float wet = uClimate * smooth01((uSea - height[i]) / 0.02);
+    tangent = normalize(mix(tangent, vec3(0.0, 0.0, 1.0), wet));
+    float h_out = mix(height[i], max(height[i], uSea), uClimate);
     imageStore(uAlbedo, t.xy, vec4(albedo(d, i), 1.0));
     imageStore(uNormal, t.xy, vec4(tangent, 0.0));
-    imageStore(uHeight, t.xy, vec4(height[i] * 1000.0, 0.0, 0.0, 0.0));
-    imageStore(uOrm, t.xy, vec4(1.0, 1.0, 0.0, 0.0));   // occlusion (set on the CPU), rough, not metal
+    imageStore(uHeight, t.xy, vec4(h_out * 1000.0, 0.0, 0.0, 0.0));
+    imageStore(uOrm, t.xy, vec4(1.0, mix(1.0, 0.12, wet), 0.0, 0.0));   // occlusion (set on the CPU), roughness, not metal
 }
