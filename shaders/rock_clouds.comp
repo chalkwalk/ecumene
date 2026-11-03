@@ -1,7 +1,11 @@
 #version 450
 // A rocky world's clouds (rocky_planet.py's World.cloud_layer): thin ice
 // cloud in streaks, polar hoods and plumes behind tall volcanoes; regional
-// dust storms, a tan deck. Colour in rgb, cover in alpha.
+// dust storms, a tan deck. Colour in rgb, cover in alpha. On a world with
+// a sea and a climate, weather: cloud where the air is moist and rising (the
+// tropics' rain belt, the storm tracks), little over the subtropical highs
+// and dry land, a low deck over the cold currents off subtropical west
+// coasts; so the cloud follows the coasts, the currents and the rain.
 #extension GL_GOOGLE_include_directive : require
 #define ROCK_LATTICE_BINDING 0
 #include "cube.glsl"
@@ -11,13 +15,44 @@
 #include "rock_noise.glsl"
 
 layout(local_size_x = 8, local_size_y = 8) in;
+layout(std430, set = 0, binding = 1) readonly buffer Height { float height[]; };   // km
+layout(std430, set = 0, binding = 2) readonly buffer Flood { vec4 flood[]; };      // x: moisture
+layout(std430, set = 0, binding = 3) readonly buffer Climate { vec4 climate[]; };  // y: rain's factor, z: monsoon, w: cold current
 layout(set = 1, binding = 0, rgba32f) uniform writeonly image2D uCloudsOut;
 layout(set = 2, binding = 1) uniform Clouds {
     float uClouds, uCaps;
     int uTops, uStorms;
     vec4 uTop[8];     // a shield's summit (xyz) and radius in radians (w)
     vec4 uStorm[4];   // a dust storm's centre (xyz) and radius in radians (w)
+    float uSea;       // sea level, km
+    float uClimate;   // the water and climate layer's weight (0: no weather)
+    float uHadley;    // the Hadley cell's edge, degrees of latitude
 };
+
+// Weather cloud's cover at d (texel i).
+float weather(vec3 d, uint i)
+{
+    float lat = degrees(asin(clamp(d.y, -1.0, 1.0))), a = abs(lat), H = uHadley;
+    vec4 cl = climate[i];
+    float moist = flood[i].x;
+    float sea = height[i] < uSea ? 1.0 : 0.0;
+    float rising = exp(-pow(lat / (0.3 * H), 2.0));
+    float tracks = exp(-pow((a - 1.75 * H) / (0.5 * H), 2.0)) * (1.0 - smooth01((1.75 * H - 80.0) / 10.0));
+    float highs = exp(-pow((a - 0.8 * H) / (0.35 * H), 2.0));
+    float share = 0.5 + 0.3 * rising + 0.3 * tracks - 0.16 * highs + 0.8 * (uClouds - 0.6);
+    share *= mix(0.15, 1.1, moist * moist) * mix(cl.y, 1.0, sea);
+    share += 0.4 * cl.z * (1.0 - sea) + 0.3 * cl.w * sea;
+    // Swirled twice, drawn out along the winds in the westerlies and the
+    // trades; torn at the edges by finer eddies.
+    vec3 q = d + 0.3 * vec3(fbm(d, 1.8, 4, 0.5), fbm(d + vec3(4.1), 1.8, 4, 0.5), fbm(d - vec3(3.7), 1.8, 4, 0.5));
+    q += 0.08 * vec3(fbm(q, 6.0, 3, 0.5), fbm(q + vec3(2.3), 6.0, 3, 0.5), fbm(q - vec3(1.9), 6.0, 3, 0.5));
+    float drawn = 1.0 + 1.6 * tracks + 0.8 * highs;
+    float body = fbm(q * vec3(1.0, drawn, 1.0), 2.4, 7, 0.6);
+    float tufts = fbm(d, 14.0, 3, 0.5) * (0.5 + rising);   // convection's small cells
+    float cover = smooth01((share - 0.5 + 0.45 * body + 0.12 * tufts) / 0.4);
+    cover *= cover;   // thin at the edges
+    return cover * (0.8 + 0.2 * smooth01(0.5 + body));
+}
 
 void main()
 {
@@ -42,6 +77,8 @@ void main()
                            smooth01(1.0 - along / (4.0 * a)));
     }
     ice *= 0.75 + 0.25 * tanh(fbm(d, 12.0, 3, 0.5));
+    if (uClimate > 0.0)
+        ice = mix(ice, weather(d, grid_index(t, size)) * smooth01(uClouds * 5.0), uClimate);
     float tan_ = 0.0;
     for (int k = 0; k < uStorms; k++) {
         float x = angle_between(d, uStorm[k].xyz) / uStorm[k].w + 0.5 * fbm(d, 2.5, 4, 0.5);

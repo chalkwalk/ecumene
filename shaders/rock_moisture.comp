@@ -7,6 +7,13 @@
 // mountain range upwind wrings the air out (a rain shadow); ground rising
 // into the wind is wetter (the air is lifted). Built on directions, so it
 // does not stop at face edges and does not depend on the bake size.
+//
+// And what the sea does to the climate beyond the rain belts (climate[]):
+// in the westerlies a coast with the sea upwind is mild and the far interior
+// harsh (England warm, eastern Canada and Siberia cold); in the subtropics
+// a west coast lies on a cold current (cool, dry: California, Namibia) and
+// an east coast on a warm one (wet: Florida); land with warm sea on its
+// equator's side draws the summer monsoon in (India, Arabia less dry).
 #extension GL_GOOGLE_include_directive : require
 #include "cube.glsl"
 #include "face.glsl"
@@ -16,6 +23,7 @@
 layout(local_size_x = 8, local_size_y = 8) in;
 layout(std430, set = 0, binding = 0) readonly buffer Height { float height[]; };   // km
 layout(std430, set = 1, binding = 0) buffer Flood { vec4 flood[]; };               // x: moisture (out)
+layout(std430, set = 1, binding = 1) writeonly buffer Climate { vec4 climate[]; };  // x: K warmer, y: rain's factor, z: monsoon rain, w: cold current (out)
 layout(set = 2, binding = 1) uniform Moisture {
     float uSea;      // sea level, km
     float uHadley;   // the Hadley cell's edge, degrees of latitude
@@ -33,6 +41,19 @@ vec2 upwind(float lat)
     // The trades blow in toward the equator, from the pole's side.
     float meridional = 0.5 * hemi * (1.0 - smooth01((a - uHadley + 4.0) / 8.0)) * smooth01(a / 6.0);
     return vec2(zonal, meridional);
+}
+
+// The share of sea along a line from d, nearer counting more.
+float sea_along(vec3 d, vec3 dir, float step_, float decay)
+{
+    float s = 0.0, w = 0.0;
+    for (int k = 1; k <= 24; k++) {
+        vec3 q = normalize(d + step_ * float(k) * dir);
+        float wk = exp(-float(k) / decay);
+        s += wk * sea_at(q);
+        w += wk;
+    }
+    return s / w;
 }
 
 void main()
@@ -82,5 +103,23 @@ void main()
     float wind = smooth01(speed);   // calm where the cells meet: the ring alone
     float share = mix(around, 0.35 * around + 0.65 * fetch, wind);
     float moist = clamp(1.6 * share + 0.2, 0.0, 1.0) * mix(1.0, shadow, wind) * lift;
-    flood[grid_index(t, size)].x = clamp(moist, 0.0, 1.0);
+    uint i = grid_index(t, size);
+    flood[i].x = clamp(moist, 0.0, 1.0);
+
+    float a = abs(lat), H = uHadley, hemi = lat < 0.0 ? -1.0 : 1.0;
+    float west_sea = sea_along(d, -east, 0.012, 9.0), east_sea = sea_along(d, east, 0.012, 9.0);
+    float equator_sea = sea_along(d, -hemi * north, 0.02, 12.0);
+    float land = h_at(d) >= uSea ? 1.0 : 0.0;
+    // The westerlies, from the Hadley cell's edge to near the pole.
+    float westerly = smooth01((a - H) / 10.0) * smooth01((88.0 - a) / 10.0);
+    float warm = 14.0 * (west_sea - around) * westerly - 5.0 * (1.0 - around) * westerly * smooth01((a - 1.5 * H) / 15.0);
+    // The subtropics' eastern-boundary (cold) and western-boundary (warm) currents.
+    float sub = smooth01((a - 0.4 * H) / 6.0) * smooth01((1.35 * H - a) / 8.0);
+    float cold = sub * west_sea * (1.0 - east_sea);
+    float gulf = sub * east_sea * (1.0 - west_sea);
+    warm += -4.0 * cold + 1.5 * gulf;
+    float factor = (1.0 - 0.65 * cold) * (1.0 + 0.4 * gulf);
+    // The monsoon: hot land, warm sea on its equator's side.
+    float monsoon = 0.55 * land * equator_sea * smooth01((a - 0.2 * H) / 6.0) * smooth01((1.2 * H - a) / 8.0);
+    climate[i] = vec4(warm, factor, monsoon, cold);
 }

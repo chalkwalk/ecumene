@@ -37,7 +37,7 @@ constexpr double VEIL_ALBEDO = 0.6;
 constexpr double EMISSION_FLOOR = 1e-4;
 
 double luminance(const float *rgb) { return 0.2126 * rgb[0] + 0.7152 * rgb[1] + 0.0722 * rgb[2]; }
-constexpr double VEIL_GAS[3] = {0.62, 0.70, 0.88};
+constexpr double VEIL_GAS[3] = {0.45, 0.62, 1.0};   // Rayleigh: the sky's blue seen from above
 constexpr double VEIL_HAZE[3] = {0.80, 0.55, 0.30};
 
 float srgb_decode(float v)

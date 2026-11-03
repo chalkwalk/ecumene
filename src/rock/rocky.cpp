@@ -418,7 +418,13 @@ BakedWorld bake_rocky(Device &device, const RockyDescription &desc, int size, Ro
     Buffer lattice(device, std::size_t(LATTICE) * LATTICE * LATTICE * sizeof(float));
     lattice.upload(make_lattice(desc.seed));
     Buffer height(device, texels * sizeof(float)), marks(device, texels * 16), more(device, texels * 16),
-        noise(device, texels * 16);
+        noise(device, texels * 16), climate_buf(device, texels * 16);
+    {
+        std::vector<float> calm(texels * 4, 0.0f);   // no sea: no currents (rock_moisture.comp)
+        for (std::size_t t = 0; t < texels; t++)
+            calm[t * 4 + 1] = 1.0f;
+        climate_buf.upload(calm);
+    }
 
     // 1. The crust.
     {
@@ -709,12 +715,12 @@ BakedWorld bake_rocky(Device &device, const RockyDescription &desc, int size, Ro
         } u = {float(sea), float(hadley), {0, 0}};
         Kernel::Layout layout;
         layout.read_buffers = 1;
-        layout.buffers = 1;
+        layout.buffers = 2;
         layout.uniforms = 1;
         Kernel moisture(device, "rock_moisture", layout);
         Bindings b;
         b.read_buffers = {&height};
-        b.buffers = {&noise};
+        b.buffers = {&noise, &climate_buf};
         b.uniforms = {{&u, sizeof u}};
         moisture.run_all_faces(b, n);
         st.sea_level_km = sea;
@@ -776,12 +782,12 @@ BakedWorld bake_rocky(Device &device, const RockyDescription &desc, int size, Ro
                float(d("erosion") > 0 && climate > 0 ? 1 : 0),
                float(sea), float(climate), float(tmean), float(hadley), 1, 0, float(lapse), float(surface_km)};   // crust: set once the scale is known
         Kernel::Layout layout;
-        layout.read_buffers = 5;
+        layout.read_buffers = 6;
         layout.written = 5;
         layout.uniforms = 1;
         Kernel surface(device, "rock_surface", layout);
         Bindings b;
-        b.read_buffers = {&lattice, &height, &marks, &more, &noise};
+        b.read_buffers = {&lattice, &height, &marks, &more, &noise, &climate_buf};
         b.written = {&albedo, &normal, &hcube, &orm, &emission};
         b.uniforms = {{&u, sizeof u}};
         // The mean albedo (rock.albedo) is the ground's before heat: a hot
@@ -815,7 +821,9 @@ BakedWorld bake_rocky(Device &device, const RockyDescription &desc, int size, Ro
             int32_t tops, storms;
             float top[8][4];
             float storm[4][4];
+            float sea, climate, hadley, pad;
         } u = {};
+        u.sea = float(sea), u.climate = float(climate), u.hadley = float(hadley);
         u.clouds = float(d("clouds"));
         u.caps = float(d("caps"));
         u.tops = int32_t(std::min<std::size_t>(tops.size(), 8));
@@ -833,12 +841,12 @@ BakedWorld bake_rocky(Device &device, const RockyDescription &desc, int size, Ro
         }
         Cube clouds(device, n, Format::RGBA32F);
         Kernel::Layout layout;
-        layout.read_buffers = 1;
+        layout.read_buffers = 4;
         layout.written = 1;
         layout.uniforms = 1;
         Kernel kernel(device, "rock_clouds", layout);
         Bindings b;
-        b.read_buffers = {&lattice};
+        b.read_buffers = {&lattice, &height, &noise, &climate_buf};
         b.written = {&clouds};
         b.uniforms = {{&u, sizeof u}};
         kernel.run_faces(b);
