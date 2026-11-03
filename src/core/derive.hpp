@@ -25,6 +25,9 @@ double hadley_edge_deg(double rotation_h, double insolation);
 // The weight of the water-and-climate layer: grows with water over the first
 // 0.2 km, falls as seas boil away from ~340 to ~380 K mean.
 double climate_weight(double water_km, double mean_k);
+// Colder with height, K a km about the mean surface: Earth's 6.5 from
+// ~0.3 bar of air, none airless.
+double lapse_k_per_km(double atmosphere_bar);
 // The share of a hydrogen envelope a world of this radius keeps, 0 to 1
 // (~1.5 to ~2.3 Earth radii).
 double envelope_share(double radius_km);

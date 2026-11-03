@@ -149,8 +149,6 @@ double dot(const Vec3 &a, const Vec3 &b) { return a.x * b.x + a.y * b.y + a.z * 
 // (rock_surface.comp darkens from 500 K, melts from 1150 K locally).
 constexpr double HEAT_FROM_K = 450;
 constexpr double LAVA_CRUST_ALBEDO = 0.035;   // fresh basaltic glass
-constexpr double LAPSE_K_KM = 6.5;            // Earth's mean lapse rate
-constexpr double LAPSE_FULL_BAR = 0.3;        // air from which it holds in full (thin air: radiative, little)
 
 // An albedo cube's mean luminance by solid angle (flow::apply_look's).
 double mean_luminance(const std::vector<float> &rgba, int n)
@@ -749,7 +747,7 @@ BakedWorld bake_rocky(Device &device, const RockyDescription &desc, int size, Ro
     // Colder with height, 6.5 K a km under air like Earth's (none airless),
     // about the world's mean surface (the sea's surface over the sea), so
     // the mean temperature stays tmean however much water there is.
-    const double lapse = LAPSE_K_KM * smooth01(d("atmosphere_bar") / LAPSE_FULL_BAR);
+    const double lapse = lapse_k_per_km(d("atmosphere_bar"));
     double surface_km = 0;
     {
         std::vector<float> h = height.read<float>();

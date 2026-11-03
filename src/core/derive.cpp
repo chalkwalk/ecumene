@@ -7,6 +7,7 @@
 #include "core/bake.hpp"
 #include "core/glow.hpp"
 #include "flow/giant.hpp"
+#include "flow/rings.hpp"
 
 namespace ecumene {
 
@@ -23,6 +24,8 @@ constexpr double ENVELOPE_SPAN_KM = 5000;      // to ~2.3
 constexpr double CLEAR_TAU_PER_BAR = 0.1;
 constexpr double DEEPEST_CRATER_KM = 12;       // at the Moon's gravity; scales as g^0.7
 constexpr double MOON_G = 1.62;
+constexpr double LAPSE_K_KM = 6.5;            // Earth's mean lapse rate
+constexpr double LAPSE_FULL_BAR = 0.3;        // air from which it holds in full (thin air: radiative, little)
 
 double smooth01(double x)
 {
@@ -77,6 +80,8 @@ double climate_weight(double water_km, double mean_k)
 {
     return smooth01(water_km / CLIMATE_WATER_KM) * (1 - smooth01((mean_k - BOIL_FROM_K) / BOIL_SPAN_K));
 }
+
+double lapse_k_per_km(double atmosphere_bar) { return LAPSE_K_KM * smooth01(atmosphere_bar / LAPSE_FULL_BAR); }
 
 double envelope_share(double radius_km) { return smooth01((radius_km - ENVELOPE_FROM_KM) / ENVELOPE_SPAN_KM); }
 
@@ -136,6 +141,8 @@ std::string derive_report(const World &world)
         if (glow[0] > 1e-4)
             add("%-26s %.3g %.3g %.3g (white under the Sun = 1)", "glow at the equator, rgb", glow[0], glow[1],
                 glow[2]);
+        const double air = number(world, "composition.atmosphere_bar", 0);
+        add("%-26s %.2g K a km above the mean surface", "lapse rate", lapse_k_per_km(air));
         const double g = number(world, "body.gravity", 1.6);
         add("%-26s %.0f km; basins relax toward %.1f km deep", "complex craters from", crater_transition_km(g),
             deepest_crater_km(g));
@@ -154,6 +161,11 @@ std::string derive_report(const World &world)
         if (glow[0] > 1e-4)
             add("%-26s %.3g %.3g %.3g", "glow, rgb", glow[0], glow[1], glow[2]);
         out += "gasgiant options           " + o.options + "\n";
+    }
+    if (number(world, "giant.rings", 0) >= 1) {
+        flow::Ring r = flow::make_ring(giant_description(world));
+        add("%-26s %.2f to %.2f planet radii (Roche limit %.2f), ice %.2f", "ring", r.inner, r.outer, r.roche,
+            r.ice);
     }
     return out;
 }
