@@ -1,6 +1,7 @@
 // Turning a world file into its maps (DESIGN.md §1, §6). A world with
-// `giant.*` keys is a gas giant, baked by the flow (src/flow/); any other is
-// still the empty bake, smooth grey.
+// `giant.*` keys is a gas giant, baked by the flow (src/flow/); one with
+// `rock.*` keys a rocky world (src/rock/); any other is the empty bake,
+// smooth grey.
 #pragma once
 
 #include <string>
@@ -30,6 +31,7 @@ struct BakeOptions {
 BakedWorld bake_world(Device &device, const World &world, int size, const BakeOptions &options = {});
 
 bool is_giant(const World &world);
+bool is_rocky(const World &world);
 // The gas giant a world describes: its `giant.*` keys, the body's size, day
 // and gravity, and the seed.
 flow::GiantDescription giant_description(const World &world);

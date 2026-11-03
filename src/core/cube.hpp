@@ -16,6 +16,7 @@
 #pragma once
 
 #include <array>
+#include <vector>
 
 namespace ecumene {
 
@@ -55,5 +56,9 @@ double cube_texel_solid_angle(int i, int j, int size);
 double latitude(const Vec3 &dir);
 double longitude(const Vec3 &dir);
 Vec3 direction_from_lat_lon(double lat, double lon);
+
+// A box filter of odd width over each face of a one-channel grid (faces of
+// n x n, face by face, rows from the top), edges clamped (ndimage's 'nearest').
+std::vector<float> box_faces(const std::vector<float> &v, int n, int width);
 
 }   // namespace ecumene

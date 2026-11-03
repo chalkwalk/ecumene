@@ -1,0 +1,604 @@
+#include "rock/rocky.hpp"
+
+#include <algorithm>
+#include <array>
+#include <cmath>
+#include <cstdio>
+#include <cstdlib>
+#include <numeric>
+#include <stdexcept>
+
+#include "core/cube.hpp"
+#include "flow/giant.hpp"
+#include "flow/look.hpp"
+
+namespace ecumene::rock {
+
+namespace detail {
+
+// scipy's spline_filter along one periodic line ('grid-wrap'): the cubic
+// B-spline coefficients that interpolate v, by the causal and anticausal
+// recursions with pole sqrt(3) - 2, started from their periodic sums.
+void prefilter(double *v, int n, int stride)
+{
+    const double z = std::sqrt(3.0) - 2;
+    std::vector<double> y(static_cast<std::size_t>(n)), w(static_cast<std::size_t>(n));
+    double s = 0, zk = 1;
+    for (int k = 0; k < 40; k++, zk *= z)
+        s += zk * v[std::size_t(((n - k % n) % n) * stride)];
+    y[0] = s;
+    for (int k = 1; k < n; k++)
+        y[std::size_t(k)] = v[std::size_t(k * stride)] + z * y[std::size_t(k - 1)];
+    s = 0, zk = 1;
+    for (int k = 0; k < 40; k++, zk *= z)
+        s += zk * y[std::size_t((n - 1 + k) % n)];
+    w[std::size_t(n - 1)] = s;
+    for (int k = n - 2; k >= 0; k--)
+        w[std::size_t(k)] = y[std::size_t(k)] + z * w[std::size_t(k + 1)];
+    for (int k = 0; k < n; k++)
+        v[std::size_t(k * stride)] = -6 * z * w[std::size_t(k)];
+}
+
+}   // namespace detail
+
+namespace {
+
+using detail::prefilter;
+
+constexpr double PI = 3.14159265358979323846;
+constexpr int LATTICE = 64;              // shaders/rock_noise.glsl
+constexpr double CRATER_R0_KM = 10;      // N(>r) is rocky_planet.py's at this smallest crater
+constexpr int MAX_CRATERS = 160000;      // rocky_planet.py's cap
+constexpr double CRATER_REACH = 3.5;     // crater radii a crater can change (x < 3 with the rim's wobble)
+constexpr uint32_t CRATER_THREADS = 64;  // shaders/rock_crater.comp
+constexpr uint32_t MAX_GROUPS = 65535;   // workgroups in one dispatch
+constexpr int RAY_WAVES = 14;
+
+// rocky_planet.py's PARAMS (6f601ac): default, realistic and wild ranges.
+const std::vector<RockParam> PARAMS = {
+    {"radius_km", 1700, 500, 3500, 200, 8000, true, false, true, "Size. Relief is real kilometres, so small worlds look rougher."},
+    {"gravity", 1.6, 0.3, 4, 0.1, 12, true, false, true, "m/s^2. Weaker: larger craters stay simple bowls."},
+    {"albedo", 0.12, 0.05, 0.4, 0.03, 0.7, true, false, true, "Mean albedo."},
+    {"craters", 0.8, 0.2, 1, 0, 1, false, false, true, "Crater cover: 1 saturated, an ancient surface; low, a young one."},
+    {"crater_slope", 2, 1.8, 2.2, 1.6, 2.6, false, false, true, "Size distribution, N(>D) ~ D^-this. Higher: more small craters."},
+    {"largest_basin", 1500, 300, 2500, 100, 4000, true, false, true, "km across. Capped at a little over the radius."},
+    {"degradation", 0.6, 0.3, 0.9, 0, 1, false, false, true, "How far age softens old craters."},
+    {"roughness", 1, 0.5, 1.5, 0.2, 2.5, false, false, true, "Crust relief beneath the craters, km."},
+    {"volcanism", 0.15, 0, 0.3, 0, 0.6, false, false, true, "Share of the world that lava fills."},
+    {"flood_time", 0.6, 0.3, 0.85, 0.1, 0.95, false, false, true, "When, from 0 to 1 of the crater record. Late: lava with few craters on it."},
+    {"mare_dark", 0.55, 0.2, 0.7, 0, 0.8, false, false, true, "How much darker lava is than the highlands."},
+    {"rays", 0.05, 0.01, 0.1, 0, 0.3, true, false, true, "Share of the record young enough to have rays and bright floors."},
+    {"iron", 0.2, 0, 0.6, 0, 1, false, false, true, "Rock from grey to warm."},
+    {"ice", 0, 0, 0, 0, 0.8, false, false, true, "Ice in the crust: craters dig up bright ice through a dark lag."},
+    {"dichotomy", 0, 0, 0, 0, 1, false, false, true, "Low smooth plains over one hemisphere, km of drop / 4."},
+    {"shields", 0, 0, 0, 0, 8, false, true, false, "Giant shield volcanoes."},
+    {"rift", 0, 0, 0, 0, 1, false, false, false, "A canyon system."},
+    {"dust", 0, 0, 0, 0, 1, false, false, true, "Bright dust on the heights and dark rock between; fills small craters."},
+    {"rust", 0, 0, 0, 0, 1, false, false, true, "Oxidised dust, grey to red."},
+    {"caps", 0, 0, 0, 0, 90, false, false, true, "Latitude of the polar caps; 0 none."},
+    {"atmosphere", 0, 0, 0, 0, 1, false, false, false, "Brightness of a thin air in the lab; 0 airless."},
+    {"valleys", 0, 0, 0, 0, 1, false, false, false, "Old river networks carved downhill through the highlands."},
+    {"clouds", 0, 0, 0, 0, 1, false, false, false, "Thin ice cloud: streaks, polar hoods, and plumes behind tall volcanoes."},
+    {"dust_storms", 0, 0, 0, 0, 4, false, true, false, "Regional dust storms, a tan cloud deck over part of the world."},
+    {"sulfur", 0, 0, 0, 0, 1, false, false, true, "A tidally heated volcanic surface: yellow, white and orange sulfur compounds."},
+    {"paterae", 0, 0, 0, 0, 200, false, true, false, "Dark volcanic calderas; some ringed by red plume fall."},
+    {"lineae", 0, 0, 0, 0, 600, false, true, false, "Cracks in an ice shell over an ocean: long ridges and scalloped cycloids."},
+    {"chaos", 0, 0, 0, 0, 1, false, false, true, "Mottled regions where the shell broke up."},
+};
+
+// SplitMix64, with a stream for each purpose.
+class Rng {
+  public:
+    explicit Rng(uint64_t seed) : s_(seed) {}
+    uint64_t next()
+    {
+        uint64_t z = (s_ += 0x9e3779b97f4a7c15ULL);
+        z = (z ^ (z >> 30)) * 0xbf58476d1ce4e5b9ULL;
+        z = (z ^ (z >> 27)) * 0x94d049bb133111ebULL;
+        return z ^ (z >> 31);
+    }
+    double uniform() { return double(next() >> 11) * (1.0 / 9007199254740992.0); }
+    double uniform(double a, double b) { return a + (b - a) * uniform(); }
+    double normal()
+    {
+        double u = 1 - uniform(), v = uniform();
+        return std::sqrt(-2 * std::log(u)) * std::cos(2 * PI * v);
+    }
+
+  private:
+    uint64_t s_;
+};
+
+enum Stream : uint64_t { POLE = 1, LATTICE_STREAM, CRATER_SHELL, RAY_STREAM };
+
+uint64_t stream(uint32_t seed, uint64_t purpose, uint64_t index = 0)
+{
+    Rng r(0x726f636b79ULL ^ (uint64_t(seed) << 24) ^ (purpose * 0xd1b54a32d192ed03ULL) ^ (index * 0x8cb92ba72f3d8dd7ULL));
+    r.next();
+    return r.next();
+}
+
+Vec3 normalized(const Vec3 &v)
+{
+    double l = std::sqrt(v.x * v.x + v.y * v.y + v.z * v.z);
+    return {v.x / l, v.y / l, v.z / l};
+}
+double dot(const Vec3 &a, const Vec3 &b) { return a.x * b.x + a.y * b.y + a.z * b.z; }
+
+double smooth01(double x)
+{
+    x = std::clamp(x, 0.0, 1.0);
+    return x * x * (3 - 2 * x);
+}
+
+// Noise's lattice: standard normals, prefiltered along each axis.
+std::vector<float> make_lattice(uint32_t seed)
+{
+    const int n = LATTICE;
+    std::vector<double> g(std::size_t(n) * n * n);
+    Rng rng(stream(seed, LATTICE_STREAM));
+    for (double &x : g)
+        x = rng.normal();
+    for (int a = 0; a < n; a++)   // along z, then y, then x: each axis whole before the next
+        for (int b = 0; b < n; b++)
+            prefilter(&g[std::size_t((a * n + b) * n)], n, 1);
+    for (int a = 0; a < n; a++)
+        for (int b = 0; b < n; b++)
+            prefilter(&g[std::size_t(a * n * n + b)], n, n);
+    for (int a = 0; a < n; a++)
+        for (int b = 0; b < n; b++)
+            prefilter(&g[std::size_t(a * n + b)], n, n * n);
+    return std::vector<float>(g.begin(), g.end());
+}
+
+// shaders/rock_cap.glsl's face_axis, face_plane and cap_box.
+Vec3 face_axis(int f)
+{
+    double s = (f & 1) == 0 ? 1.0 : -1.0;
+    return f < 2 ? Vec3{s, 0, 0} : f < 4 ? Vec3{0, s, 0} : Vec3{0, 0, s};
+}
+
+void face_plane(int f, const Vec3 &v, double &sc, double &tc)
+{
+    switch (f) {
+    case 0: sc = -v.z / v.x, tc = -v.y / v.x; break;
+    case 1: sc = v.z / -v.x, tc = -v.y / -v.x; break;
+    case 2: sc = v.x / v.y, tc = v.z / v.y; break;
+    case 3: sc = v.x / -v.y, tc = -v.z / -v.y; break;
+    case 4: sc = v.x / v.z, tc = -v.y / v.z; break;
+    default: sc = -v.x / -v.z, tc = -v.y / -v.z; break;
+    }
+}
+
+std::array<int, 4> cap_box(int f, const Vec3 &c, double reach, int n)
+{
+    double ca = dot(c, face_axis(f));
+    if (std::acos(std::clamp(ca, -1.0, 1.0)) - 0.9553 > reach)
+        return {0, 0, 0, 0};
+    if (ca > 0.2 && reach < 0.8) {
+        double sc, tc;
+        face_plane(f, c, sc, tc);
+        double a = std::atan(sc) / (PI / 4), b = std::atan(tc) / (PI / 4);
+        double k = std::abs(a) <= 1 && std::abs(b) <= 1 ? 1.6 : 2.5;
+        double half = reach / (PI / 4) * k * 0.5 * n + 2;
+        double ca_ = (a * 0.5 + 0.5) * n, cb = (b * 0.5 + 0.5) * n;
+        return {std::clamp(int(std::floor(ca_ - half)), 0, n), std::clamp(int(std::floor(cb - half)), 0, n),
+                std::clamp(int(std::ceil(ca_ + half)), 0, n), std::clamp(int(std::ceil(cb + half)), 0, n)};
+    }
+    return {0, 0, n, n};
+}
+
+double angle_between(const Vec3 &a, const Vec3 &b)
+{
+    Vec3 d{a.x - b.x, a.y - b.y, a.z - b.z};
+    return 2 * std::asin(std::min(1.0, 0.5 * std::sqrt(dot(d, d))));
+}
+
+struct Crater {
+    Vec3 c;
+    double radius, age, keep_draw;
+    uint64_t id;   // shell << 32 | index in the shell: the same at every bake size
+};
+
+// The crater record: shells of radius from the largest basin down, each with
+// its own random stream and the count N(>r) gives it, so the craters above
+// any radius do not depend on the smallest one drawn.
+std::vector<Crater> crater_record(double R, double craters, double slope, double largest, double rmin, uint32_t seed,
+                                  double *smallest)
+{
+    std::vector<Crater> out;
+    double rmax = std::min(largest, 2.4 * R) / 2;
+    auto N = [&](double r) { return craters * 1.2 * (R / r) * (R / r) * std::pow(r / CRATER_R0_KM, 2 - slope); };
+    auto above = [&](double r) { return std::max(0.0, N(r) - N(rmax)); };
+    if (craters <= 0 || rmin >= rmax)
+        return out;
+    if (above(rmin) > MAX_CRATERS) {   // too many: raise the smallest
+        double lo = rmin, hi = rmax;
+        for (int i = 0; i < 60; i++) {
+            double mid = std::sqrt(lo * hi);
+            (above(mid) > MAX_CRATERS ? lo : hi) = mid;
+        }
+        rmin = hi;
+    }
+    *smallest = rmin;
+    for (uint64_t j = 0;; j++) {
+        double hi = rmax / std::pow(2.0, double(j)), lo = hi / 2;
+        if (hi <= rmin)
+            break;
+        Rng rng(stream(seed, CRATER_SHELL, j));
+        double expect = above(lo) - above(hi);
+        double whole = std::floor(expect);
+        long count = long(whole) + (rng.uniform() < expect - whole ? 1 : 0);
+        double hs = std::pow(hi, -slope), ls = std::pow(lo, -slope);
+        for (long k = 0; k < count; k++) {
+            Crater cr;
+            cr.radius = std::pow(hs + rng.uniform() * (ls - hs), -1 / slope);
+            double x = rng.normal(), y = rng.normal(), z = rng.normal();
+            cr.c = normalized({x, y, z});
+            cr.age = std::pow(rng.uniform(), 0.7);
+            if (cr.radius > 0.25 * R)   // the great basins are all old
+                cr.age = std::max(cr.age, 0.75);
+            cr.keep_draw = rng.uniform();
+            cr.id = (j << 32) | uint64_t(k);
+            if (cr.radius >= rmin)
+                out.push_back(cr);
+        }
+    }
+    // Oldest first.
+    std::sort(out.begin(), out.end(), [](const Crater &a, const Crater &b) {
+        return a.age != b.age ? a.age > b.age : a.id < b.id;
+    });
+    return out;
+}
+
+// The texel of a one-channel grid a direction falls in.
+std::size_t texel_of(const Vec3 &d, int n)
+{
+    FacePoint p = cube_face_point(d);
+    int i = std::clamp(int((p.a * 0.5 + 0.5) * n), 0, n - 1), j = std::clamp(int((p.b * 0.5 + 0.5) * n), 0, n - 1);
+    return (std::size_t(p.face) * std::size_t(n) + std::size_t(j)) * std::size_t(n) + std::size_t(i);
+}
+
+// Puts each crater of a run in the first level after every earlier crater
+// whose reach shares a cell with its own; returns the craters' indices,
+// level by level (in history order within a level), and the levels' sizes.
+void schedule(const std::vector<Crater> &craters, const std::vector<int> &run, double R, int size, bool serial,
+              std::vector<uint32_t> &order, std::vector<uint32_t> &level_sizes)
+{
+    if (serial) {
+        for (int k : run)
+            order.push_back(uint32_t(k)), level_sizes.push_back(1);
+        return;
+    }
+    const int M = std::clamp(size / 8, 8, 128);
+    const double pad = (PI / 2) / M;
+    std::vector<int> cell(std::size_t(6) * M * M, 0);
+    std::vector<int> level(run.size());
+    std::vector<std::size_t> covered;
+    int levels = 0;
+    for (std::size_t k = 0; k < run.size(); k++) {
+        const Crater &cr = craters[std::size_t(run[k])];
+        double reach = CRATER_REACH * cr.radius / R + pad;
+        covered.clear();
+        int top = 0;
+        for (int f = 0; f < 6; f++) {
+            std::array<int, 4> b = cap_box(f, cr.c, reach, M);
+            for (int j = b[1]; j < b[3]; j++)
+                for (int i = b[0]; i < b[2]; i++)
+                    if (angle_between(cube_texel_direction(f, i, j, M), cr.c) < reach) {
+                        std::size_t t = (std::size_t(f) * M + std::size_t(j)) * M + std::size_t(i);
+                        covered.push_back(t);
+                        top = std::max(top, cell[t]);
+                    }
+        }
+        level[k] = top + 1;
+        levels = std::max(levels, top + 1);
+        for (std::size_t t : covered)
+            cell[t] = top + 1;
+    }
+    std::size_t start = order.size();
+    for (int l = 1; l <= levels; l++) {
+        uint32_t n = 0;
+        for (std::size_t k = 0; k < run.size(); k++)
+            if (level[k] == l)
+                order.push_back(uint32_t(run[k])), ++n;
+        level_sizes.push_back(n);
+    }
+    (void)start;
+}
+
+double quantile(std::vector<float> v, double q)
+{
+    if (v.empty())
+        return 0;
+    std::size_t k = std::size_t(std::clamp(q, 0.0, 1.0) * double(v.size() - 1));
+    std::nth_element(v.begin(), v.begin() + std::ptrdiff_t(k), v.end());
+    return v[k];
+}
+
+// World.flood: lava rises through the broad lows of the great basins, up to
+// `volcanism` of the world; with `dichotomy`, the lowlands become a plain.
+void flood(std::vector<float> &h, std::vector<float> &marks, const std::vector<float> &more,
+           const std::vector<float> &noise, int n, double volcanism, double dichotomy)
+{
+    const std::size_t texels = h.size();
+    double mean = 0, var = 0;
+    for (float x : h)
+        mean += x;
+    mean /= double(texels);
+    for (float x : h)
+        var += (x - mean) * (x - mean);
+    double sd = std::sqrt(var / double(texels));
+    std::vector<float> broad = box_faces(h, n, std::max(5, n / 12) | 1);
+    for (std::size_t t = 0; t < texels; t++)
+        broad[t] += float(0.2 * sd * noise[t * 4]);
+    double level = quantile(broad, volcanism);
+    std::vector<float> inside(texels), deep;
+    for (std::size_t t = 0; t < texels; t++) {
+        inside[t] = float(smooth01((level - broad[t]) / (0.3 * sd)));
+        if (inside[t] > 0.5f)
+            deep.push_back(h[t]);
+    }
+    double low = quantile(deep, 0.7);
+    for (std::size_t t = 0; t < texels; t++) {
+        double in = inside[t];
+        double lava = std::max(in * smooth01((low - h[t] + 0.3) / 0.6), in * in * 0.9);
+        h[t] = float(h[t] * (1 - lava) + (low + 0.02 * noise[t * 4 + 1]) * lava);
+        marks[t * 4] = float(std::max(double(marks[t * 4]), lava));
+    }
+    if (dichotomy > 0) {   // lowlands buried under sediment and lava, a nearly flat plain
+        std::vector<float> plain = box_faces(h, n, std::max(5, n / 30) | 1);
+        for (std::size_t t = 0; t < texels; t++) {
+            double w = 0.9 * more[t * 4 + 2];
+            h[t] = float(h[t] * (1 - w) + plain[t] * w);
+        }
+    }
+}
+
+}   // namespace
+
+const std::vector<RockParam> &rock_params() { return PARAMS; }
+
+BakedWorld bake_rocky(Device &device, const RockyDescription &desc, int size, RockyStats *stats)
+{
+    auto d = [&](const char *k) {
+        auto it = desc.values.find(k);
+        if (it != desc.values.end())
+            return it->second;
+        for (const RockParam &p : PARAMS)
+            if (std::string(p.key) == k)
+                return p.value;
+        throw std::logic_error(std::string("no rocky parameter ") + k);
+    };
+    const int n = size;
+    const std::size_t texels = std::size_t(6) * std::size_t(n) * std::size_t(n);
+    const double R = d("radius_km");
+    RockyStats st;
+
+    Buffer lattice(device, std::size_t(LATTICE) * LATTICE * LATTICE * sizeof(float));
+    lattice.upload(make_lattice(desc.seed));
+    Buffer height(device, texels * sizeof(float)), marks(device, texels * 16), more(device, texels * 16),
+        noise(device, texels * 16);
+
+    // 1. The crust.
+    {
+        Rng rng(stream(desc.seed, POLE));
+        Vec3 pole = normalized({rng.uniform(-0.3, 0.3), 1.0, rng.uniform(-0.3, 0.3)});
+        struct {
+            float pole[4];
+            float roughness, dichotomy, pad[2];
+        } u = {{float(pole.x), float(pole.y), float(pole.z), 0}, float(d("roughness")), float(d("dichotomy")), {0, 0}};
+        Kernel::Layout layout;
+        layout.read_buffers = 1;
+        layout.buffers = 4;
+        layout.uniforms = 1;
+        Kernel crust(device, "rock_crust", layout);
+        Bindings b;
+        b.read_buffers = {&lattice};
+        b.buffers = {&height, &marks, &more, &noise};
+        b.uniforms = {{&u, sizeof u}};
+        crust.run_all_faces(b, n);
+    }
+    std::vector<float> more_cpu = more.read<float>();
+
+    // 2-4. Old craters, the lava, young craters: runs of craters between which
+    // the flood happens.
+    double pixel = R * PI / 2 / n;
+    double rmin = std::max(2.5 * pixel, 1.0) * (1 + 1.5 * d("dust"));   // dust fills the small ones
+    std::vector<Crater> record = crater_record(R, d("craters"), d("crater_slope"), d("largest_basin"), rmin, desc.seed,
+                                               &st.smallest_km);
+    double flood_at = 1 - d("flood_time"), rays = d("rays");
+    bool floods = d("volcanism") > 0 || d("dichotomy") > 0;
+    std::vector<std::vector<int>> runs(1);
+    std::size_t flood_before = floods ? std::size_t(-1) : 0;   // the run the flood comes before
+    std::vector<int> bright;
+    for (std::size_t k = 0; k < record.size(); k++) {
+        const Crater &cr = record[k];
+        if (floods && flood_before == std::size_t(-1) && cr.age < flood_at) {
+            flood_before = runs.size();
+            runs.emplace_back();
+        }
+        double keep = 1 - 0.75 * more_cpu[texel_of(cr.c, n) * 4 + 2];   // fewer on the lowlands
+        if (cr.keep_draw > keep && cr.age < 0.9)
+            continue;
+        runs.back().push_back(int(k));
+        if (cr.age < rays && cr.radius < 0.1 * R)
+            bright.push_back(int(k));
+    }
+    if (floods && flood_before == std::size_t(-1))
+        flood_before = runs.size();
+
+    std::vector<float> crater_data(record.size() * 8, 0.0f);
+    for (std::size_t k = 0; k < record.size(); k++) {
+        const Crater &cr = record[k];
+        float *v = &crater_data[k * 8];
+        v[0] = float(cr.c.x), v[1] = float(cr.c.y), v[2] = float(cr.c.z), v[3] = float(cr.radius);
+        v[4] = float(cr.age);
+    }
+    Buffer crater_buf(device, std::max<std::size_t>(16, crater_data.size() * sizeof(float)));
+    if (!crater_data.empty())
+        crater_buf.upload(crater_data);
+    std::vector<std::vector<uint32_t>> run_order(runs.size()), run_levels(runs.size());
+    std::size_t total = 0;
+    for (std::size_t r = 0; r < runs.size(); r++) {
+        schedule(record, runs[r], R, n, desc.serial, run_order[r], run_levels[r]);
+        total += run_order[r].size();
+        st.levels += int(run_levels[r].size());
+    }
+    st.craters = int(total);
+    std::vector<uint32_t> order;
+    for (const auto &o : run_order)
+        order.insert(order.end(), o.begin(), o.end());
+    Buffer order_buf(device, std::max<std::size_t>(16, order.size() * sizeof(uint32_t)));
+    if (!order.empty())
+        order_buf.upload(order);
+
+    Kernel::Layout cl;
+    cl.read_buffers = 3;
+    cl.buffers = 2;
+    cl.uniforms = 1;
+    cl.threads_x = int(CRATER_THREADS);
+    cl.threads_y = 1;
+    Kernel crater_kernel(device, "rock_crater", cl);
+    struct {
+        uint32_t first, craters;
+        float R, Dc, degrade;
+        int32_t n;
+        float pad[2];
+    } cu = {0, 0, float(R), float(20 * 1.62 / d("gravity")), float(d("degradation")), n, {0, 0}};
+    Bindings cb;
+    cb.read_buffers = {&crater_buf, &order_buf, &more};
+    cb.buffers = {&height, &marks};
+    cb.uniforms = {{&cu, sizeof cu}};
+    const bool debug = std::getenv("ECUMENE_ROCK_DEBUG") != nullptr;
+    auto report = [&](const char *when) {
+        if (!debug)
+            return;
+        std::vector<float> h = height.read<float>();
+        auto [lo, hi] = std::minmax_element(h.begin(), h.end());
+        std::fprintf(stderr, "rock: %-12s height %.2f to %.2f km\n", when, double(*lo), double(*hi));
+    };
+    report("crust");
+    uint32_t first = 0;
+    for (std::size_t r = 0; r <= runs.size(); r++) {
+        if (r > 0)
+            report("craters");
+        if (r == flood_before) {
+            std::vector<float> h = height.read<float>(), m = marks.read<float>(), fl = noise.read<float>();
+            flood(h, m, more_cpu, fl, n, d("volcanism"), d("dichotomy"));
+            height.upload(h);
+            marks.upload(m);
+            report("flood");
+        }
+        if (r == runs.size())
+            break;
+        for (uint32_t count : run_levels[r]) {
+            for (uint32_t done = 0; done < count; done += MAX_GROUPS) {
+                cu.first = first + done;
+                cu.craters = std::min(MAX_GROUPS, count - done);
+                crater_kernel.run_items(cb, std::size_t(cu.craters) * CRATER_THREADS);
+            }
+            first += count;
+        }
+    }
+
+    // Bright floors and rays.
+    st.bright = int(bright.size());
+    if (!bright.empty()) {
+        std::vector<float> data(bright.size() * 16 * 4, 0.0f);
+        for (std::size_t k = 0; k < bright.size(); k++) {
+            const Crater &cr = record[std::size_t(bright[k])];
+            float *v = &data[k * 64];
+            double a = cr.radius / R, reach = (cr.radius > 8 ? 11 : 2.5) * a;
+            v[0] = float(cr.c.x), v[1] = float(cr.c.y), v[2] = float(cr.c.z), v[3] = float(cr.radius);
+            v[4] = float(1 - cr.age / std::max(rays, 1e-6) * 0.8);
+            v[5] = float(a);
+            v[6] = float(std::cos(std::min(reach, PI)));
+            Rng rng(stream(desc.seed, RAY_STREAM, cr.id));
+            for (int w = 0; w < RAY_WAVES; w++) {
+                float *x = &v[8 + 4 * w];
+                x[0] = float(3 + long(rng.uniform() * 38));   // randint(3, 40)
+                x[1] = float(rng.uniform(0, 6.28));
+                x[2] = float(rng.uniform(0.4, 1));
+            }
+        }
+        Buffer bright_buf(device, data.size() * sizeof(float));
+        bright_buf.upload(data);
+        Kernel::Layout bl;
+        bl.read_buffers = 2;
+        bl.buffers = 1;
+        bl.uniforms = 1;
+        Kernel bk(device, "rock_bright", bl);
+        struct {
+            uint32_t count, pad[3];
+        } bu = {uint32_t(bright.size()), {0, 0, 0}};
+        Bindings b;
+        b.read_buffers = {&bright_buf, &more};
+        b.buffers = {&marks};
+        b.uniforms = {{&bu, sizeof bu}};
+        bk.run_all_faces(b, n);
+    }
+
+    // The maps.
+    Cube albedo(device, n, Format::RGBA32F), normal(device, n, Format::RGBA32F), hcube(device, n, Format::RGBA32F),
+        orm(device, n, Format::RGBA32F);
+    {
+        struct {
+            float R, iron, mare_dark, ice;
+            float dust, rust, sulfur, lineae;
+            float chaos, caps, pad[2];
+        } u = {float(R), float(d("iron")), float(d("mare_dark")), float(d("ice")), float(d("dust")), float(d("rust")),
+               float(d("sulfur")), float(d("lineae")), float(d("chaos")), float(d("caps")), {0, 0}};
+        Kernel::Layout layout;
+        layout.read_buffers = 4;
+        layout.written = 4;
+        layout.uniforms = 1;
+        Kernel surface(device, "rock_surface", layout);
+        Bindings b;
+        b.read_buffers = {&lattice, &height, &marks, &more};
+        b.written = {&albedo, &normal, &hcube, &orm};
+        b.uniforms = {{&u, sizeof u}};
+        surface.run_faces(b);
+    }
+    BakedWorld out;
+    out.size = n;
+    out.albedo = albedo.read();
+    out.normal = normal.read();
+    out.height = hcube.read();
+    out.orm = orm.read();
+
+    // Occlusion: darker where the surroundings stand higher (World.write's shade).
+    std::vector<float> h(texels);
+    out.height_min_m = 1e30, out.height_max_m = -1e30;
+    double mean = 0;
+    for (std::size_t t = 0; t < texels; t++) {
+        h[t] = out.height[t * 4] / 1000.0f;
+        mean += h[t];
+        out.height_min_m = std::min(out.height_min_m, double(out.height[t * 4]));
+        out.height_max_m = std::max(out.height_max_m, double(out.height[t * 4]));
+    }
+    mean /= double(texels);
+    double var = 0;
+    for (float x : h)
+        var += (x - mean) * (x - mean);
+    double sd = std::sqrt(var / double(texels));
+    std::vector<float> wide = box_faces(h, n, std::max(3, int(std::lround(9.0 * n / 1024))) | 1);
+    for (std::size_t t = 0; t < texels; t++)
+        out.orm[t * 4] = float(1 - std::clamp((wide[t] - h[t]) / (0.5 * sd + 1e-6), 0.0, 1.0));
+
+    // Albedo to the world's mean, normals at true scale, the occlusion's
+    // strength: the giants' finish (flow::apply_look).
+    flow::GiantLook look;
+    look.bond = d("albedo");
+    look.contrast_floor = 0;
+    flow::apply_look(out, look);
+
+    char note[120];
+    std::snprintf(note, sizeof note, "%d craters in %d passes, %d bright", st.craters, st.levels, st.bright);
+    out.note = note;
+    if (stats)
+        *stats = st;
+    return out;
+}
+
+}   // namespace ecumene::rock

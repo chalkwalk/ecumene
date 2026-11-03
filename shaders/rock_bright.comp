@@ -1,0 +1,51 @@
+#version 450
+// Young craters' bright floors and ejecta, and rays for large ones
+// (rocky_planet.py's World.bright). The brightest of all of them is kept, so
+// the order does not matter and every texel gathers its own.
+#extension GL_GOOGLE_include_directive : require
+#include "cube.glsl"
+#include "face.glsl"
+#include "grid.glsl"
+
+layout(local_size_x = 8, local_size_y = 8) in;
+// 16 a crater: (c, radius km), (strength, a, cos(reach), 0), then 14 waves (m, phase, weight, 0).
+layout(std430, set = 0, binding = 0) readonly buffer Bright { vec4 bright[]; };
+layout(std430, set = 0, binding = 1) readonly buffer More { vec4 more[]; };   // .w: wobble
+layout(std430, set = 1, binding = 0) buffer Marks { vec4 marks[]; };          // .y: fresh
+layout(set = 2, binding = 1) uniform Params {
+    uint uBright;
+};
+
+void main()
+{
+    ivec3 t = ivec3(gl_GlobalInvocationID.xy, int(gl_WorkGroupID.z));
+    if (any(greaterThanEqual(t.xy, ivec2(size))))
+        return;
+    vec3 p = grid_dir(t, size);
+    uint i = grid_index(t, size);
+    float wobble = more[i].w;
+    float fresh = marks[i].y;
+    for (uint k = 0u; k < uBright; k++) {
+        vec4 A = bright[16u * k], B = bright[16u * k + 1u];
+        if (dot(p, A.xyz) < B.z)
+            continue;
+        vec3 c = A.xyz;
+        float x = 2.0 * asin(min(1.0, 0.5 * length(p - c))) / B.y;
+        vec3 e1 = normalize(cross(c, vec3(0.3, 0.9, 0.31)));
+        vec3 e2 = cross(c, e1);
+        float az = atan(dot(p, e2), dot(p, e1));
+        float glow = exp(-(x / 1.3) * (x / 1.3));
+        if (A.w > 8.0) {
+            float rays = 0.0;
+            for (uint m = 0u; m < 14u; m++) {
+                vec4 W = bright[16u * k + 2u + m];
+                rays += W.z * cos(W.x * az + W.y);
+            }
+            float r = clamp(rays / 3.5, 0.0, 1.0);
+            rays = r * r * pow(max(x, 1.0), -1.1) * (x < 11.0 ? 1.0 : 0.0) * max(1.0 + 0.5 * wobble, 0.0);
+            glow += rays;
+        }
+        fresh = max(fresh, B.x * min(glow, 1.0));
+    }
+    marks[i].y = fresh;
+}

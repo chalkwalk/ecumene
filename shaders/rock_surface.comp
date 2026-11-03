@@ -1,0 +1,116 @@
+#version 450
+// A rocky world's maps from its history (rocky_planet.py's World.surface and
+// World.normals): linear albedo before the Bond scaling, the tangent-space
+// normal (docs/conventions.md: x east, y north, z up) from the true slope, and
+// the height. Occlusion is added on the CPU (src/rock/rocky.cpp).
+#extension GL_GOOGLE_include_directive : require
+#define ROCK_LATTICE_BINDING 0
+#include "cube.glsl"
+#include "face.glsl"
+#include "grid.glsl"
+#include "rock_cap.glsl"
+#include "rock_noise.glsl"
+
+layout(local_size_x = 8, local_size_y = 8) in;
+layout(std430, set = 0, binding = 1) readonly buffer Height { float height[]; };   // km
+layout(std430, set = 0, binding = 2) readonly buffer Marks { vec4 marks[]; };      // mare, fresh, dark, pit
+layout(std430, set = 0, binding = 3) readonly buffer More { vec4 more[]; };        // plume, lines, low, wobble
+layout(set = 1, binding = 0, rgba32f) uniform writeonly image2D uAlbedo;
+layout(set = 1, binding = 1, rgba32f) uniform writeonly image2D uNormal;
+layout(set = 1, binding = 2, rgba32f) uniform writeonly image2D uHeight;   // metres in r
+layout(set = 1, binding = 3, rgba32f) uniform writeonly image2D uOrm;
+layout(set = 2, binding = 1) uniform Surface {
+    float uR;          // km
+    float uIron, uMareDark, uIce;
+    float uDust, uRust, uSulfur, uLineae;
+    float uChaos, uCaps, pad0, pad1;
+};
+
+float h_at(ivec3 c, ivec2 o) { return height[grid_index(grid_offset(c, o, size), size)]; }
+vec3 d_at(ivec3 c, ivec2 o) { return grid_dir(grid_offset(c, o, size), size); }
+
+vec3 albedo(vec3 d, uint i)
+{
+    vec4 m = marks[i], mo = more[i];
+    float mare = m.x, fresh = m.y, dark = m.z, pit = m.w, plume = mo.x, lines = mo.y;
+    float grain = 0.5 + 0.5 * tanh(0.6 * fbm(d, 3.0, 6, 0.5));
+    vec3 rock = mix(vec3(0.98, 0.97, 0.95), vec3(1.0, 0.93, 0.84), uIron);
+    vec3 high = rock * (0.75 + 0.5 * grain);
+    vec3 lava = high * (1.0 - uMareDark) * vec3(0.96, 0.98, 1.05);
+    vec3 c = mix(high, lava, mare);
+    if (uIce > 0.0) {   // a dark lag over bright ice
+        c *= 1.0 - 0.5 * uIce;
+        c = c * (1.0 - fresh) + vec3(1.7, 1.75, 1.85) * uIce * 2.0 * fresh + c * 0.3 * fresh;
+    } else {
+        c *= 1.0 + 1.6 * fresh;
+    }
+    if (uDust > 0.0) {
+        // Soft-edged regions, dustier on high ground, with dark streaks from the wind.
+        float cover = smooth01(0.5 + 0.45 * fbm(d, 1.1, 6, 0.6) + 0.03 * height[i]) * uDust;
+        vec3 ox = vec3(0.95, 0.60, 0.38) * uRust + vec3(0.9, 0.85, 0.78) * (1.0 - uRust);
+        vec3 basalt = vec3(0.50, 0.37, 0.28) * (0.8 + 0.4 * grain);
+        c = c * (1.0 - uDust * 0.8) + basalt * uDust * 0.8;
+        c = mix(c, ox, cover);
+    }
+    c *= 1.0 - 0.6 * dark;
+    if (uSulfur > 0.0) {
+        float warm = 0.5 + 0.5 * tanh(fbm(d, 2.2, 6, 0.6));
+        float frost = 0.7 * smooth01(0.5 * fbm(d, 2.5, 6, 0.65) + 0.1);
+        vec3 base = mix(vec3(0.88, 0.80, 0.52), vec3(0.72, 0.54, 0.34), warm);
+        base = mix(base, vec3(0.95, 0.94, 0.86), frost);
+        float polar = smooth01((abs(d.y) - 0.7) / 0.25);
+        base = base * (1.0 - 0.6 * polar) + vec3(0.45, 0.28, 0.20) * 0.6 * polar;
+        c = mix(c, base, uSulfur);
+        c = c * (1.0 - 0.5 * plume) + vec3(0.62, 0.30, 0.18) * 0.5 * plume;
+        c = c * (1.0 - 0.85 * pit) + vec3(0.12, 0.10, 0.08) * 0.85 * pit;
+    }
+    if (uLineae > 0.0 || uChaos > 0.0) {
+        vec3 shell = vec3(0.93, 0.91, 0.86) * (0.85 + 0.25 * grain);
+        if (uChaos > 0.0) {
+            float ch = smooth01(fbm(d, 2.0, 5, 0.6) * 0.8 + uChaos - 0.9);
+            float bits = 0.5 + 0.5 * tanh(2.0 * fbm(d, 40.0, 3, 0.5));
+            vec3 brown = vec3(0.62, 0.44, 0.30) * bits + vec3(0.80, 0.75, 0.68) * (1.0 - bits);
+            shell = mix(shell, brown, ch);
+        }
+        c = mix(shell, vec3(0.60, 0.38, 0.24), lines);
+        c *= 1.0 + fresh;
+    }
+    if (uCaps > 0.0) {
+        float lat = degrees(asin(clamp(d.y, -1.0, 1.0)));
+        float edge = abs(lat) + 2.2 * fbm(d, 6.0, 4, 0.5);
+        float limit = lat > 0.0 ? uCaps : uCaps + 3.0;
+        c = mix(c, vec3(3.4, 3.4, 3.45), smooth01((edge - limit) / 3.0));
+    }
+    return c;
+}
+
+void main()
+{
+    ivec3 t = ivec3(gl_GlobalInvocationID.xy, face);
+    if (any(greaterThanEqual(t.xy, ivec2(size))))
+        return;
+    vec3 d = grid_dir(t, size);
+    uint i = grid_index(t, size);
+
+    // The normal from the height across neighbouring texels (on the next
+    // face past an edge): the plane through the four, in km.
+    vec3 a = (d_at(t, ivec2(1, 0)) - d_at(t, ivec2(-1, 0))) * uR;
+    vec3 b = (d_at(t, ivec2(0, 1)) - d_at(t, ivec2(0, -1))) * uR;
+    float hs = h_at(t, ivec2(1, 0)) - h_at(t, ivec2(-1, 0));
+    float ht = h_at(t, ivec2(0, 1)) - h_at(t, ivec2(0, -1));
+    float aa = dot(a, a), ab = dot(a, b), bb = dot(b, b);
+    float det = aa * bb - ab * ab;
+    float p = (bb * hs - ab * ht) / det, q = (aa * ht - ab * hs) / det;
+    vec3 n = normalize(d - p * a - q * b);
+    float cl = sqrt(max(1.0 - d.y * d.y, 0.0));
+    vec3 east = cl > 1e-6 ? normalize(cross(vec3(0.0, 1.0, 0.0), d)) : vec3(1.0, 0.0, 0.0);
+    vec3 north = cross(d, east);
+    vec3 tangent = normalize(vec3(dot(n, east), dot(n, north), dot(n, d)));
+    if (cl < 2.0 * QUARTER_PI / float(size))   // within a texel of a pole: east is undefined
+        tangent = vec3(0.0, 0.0, 1.0);
+
+    imageStore(uAlbedo, t.xy, vec4(albedo(d, i), 1.0));
+    imageStore(uNormal, t.xy, vec4(tangent, 0.0));
+    imageStore(uHeight, t.xy, vec4(height[i] * 1000.0, 0.0, 0.0, 0.0));
+    imageStore(uOrm, t.xy, vec4(1.0, 1.0, 0.0, 0.0));   // occlusion (set on the CPU), rough, not metal
+}

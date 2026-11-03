@@ -79,6 +79,7 @@ add_library(ecumene_core STATIC
   src/flow/solver.cpp
   src/flow/giant.cpp
   src/flow/look.cpp
+  src/rock/rocky.cpp
   "${ECUMENE_SHADER_CPP}")
 target_include_directories(ecumene_core PUBLIC src)
 # Lifted from fluid_advect as it was, so tests can hold it to fluid_advect bit for bit.
@@ -132,6 +133,12 @@ if(BUILD_TESTING)
   target_include_directories(test_finish PRIVATE tests)
   target_link_libraries(test_finish PRIVATE ecumene_core ecumene_warnings)
   add_test(NAME finish COMMAND test_finish "${CMAKE_SOURCE_DIR}/tests/data/finish_reference.bin")
+
+  add_executable(test_rocky tests/test_rocky.cpp)
+  target_include_directories(test_rocky PRIVATE tests)
+  target_link_libraries(test_rocky PRIVATE ecumene_core ecumene_warnings)
+  add_test(NAME rocky COMMAND test_rocky)
+  set_tests_properties(rocky PROPERTIES SKIP_RETURN_CODE 77)
 
   add_executable(test_giant tests/test_giant.cpp)
   target_include_directories(test_giant PRIVATE tests)

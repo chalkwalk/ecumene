@@ -1,0 +1,19 @@
+# mercury, from fluid_advect planets/desc/mercury.rock (6f601ac).
+# Heavily cratered, dark, with old smooth plains and bright young rays.
+look = 1
+seed = 2
+name = "mercury"
+
+[body]
+radius_km = 2440.0
+gravity = 3.7
+
+[rock]
+albedo = 0.09
+craters = 0.9
+largest_basin = 1550.0
+volcanism = 0.2
+flood_time = 0.55
+mare_dark = 0.3
+rays = 0.07
+iron = 0.25

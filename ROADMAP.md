@@ -131,8 +131,14 @@ here:
 
 ### Rocky worlds on the GPU
 
-- [ ] `rocky_planet.py` ported: crust, basins, flooding, craters with rays,
-      volcanoes, canyons, dust, caps
+- [x] `rocky_planet.py`'s airless history on the GPU (`src/rock/`): crust,
+      lowlands, craters stamped in levels (each level's craters share no
+      texel, so the result is the serial one exactly), the lava flood, bright
+      floors and rays, the surface's colours (iron, mare, ice lag, dust, rust,
+      sulfur, shell, caps). Craters drawn in size shells, so every bake size
+      has the same basins. Moon, Mercury and Callisto world files.
+- [ ] The rest of its history: shields, rift, valleys, calderas and plume
+      fall, lineae, clouds and dust storms
 - [ ] Polar caps with feathered, process-made edges (the cut-edged caps of
       `fluid_advect`'s last pass)
 - [ ] Io's volcanic craters and plume deposits less flat

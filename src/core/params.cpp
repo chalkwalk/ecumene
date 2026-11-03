@@ -4,6 +4,7 @@
 #include <sstream>
 
 #include "flow/giant.hpp"
+#include "rock/rocky.hpp"
 
 namespace ecumene {
 
@@ -35,6 +36,23 @@ void add_giant_params(std::vector<Param> &params)
                            : k == "hue" ? "deg" : k == "haze_scale" || k == "storm_max" ? "rad" : "";
         params.push_back({keys.back().c_str(), g.integer ? ParamKind::Integer : ParamKind::Number, unit, lo, hi,
                           g.effect, true});
+    }
+}
+
+// A rocky world's description (src/rock/rocky.hpp): rocky_planet.py's
+// parameters, as `rock.NAME`, but for the body's size and gravity. A world
+// with any `rock.*` key is a rocky world.
+void add_rock_params(std::vector<Param> &params)
+{
+    static std::deque<std::string> keys;
+    for (const rock::RockParam &r : rock::rock_params()) {
+        std::string k = r.key;
+        if (k == "radius_km" || k == "gravity")
+            continue;
+        keys.push_back("rock." + k);
+        params.push_back({keys.back().c_str(), r.integer ? ParamKind::Integer : ParamKind::Number,
+                          k == "largest_basin" || k == "roughness" ? "km" : k == "caps" ? "deg" : "", r.wild_low,
+                          r.wild_high, r.effect, r.lifted});
     }
 }
 
@@ -79,7 +97,7 @@ const std::vector<Param> &world_params()
         {"history.volcanism", K::Number, "", 0, 1, "How much of the surface lava has flooded and built.", false},
         {"history.tectonics", K::Number, "", 0, 1, "How far the crust has been cracked, folded and moved.", false},
     };
-    static const bool giants = (add_giant_params(params), true);
+    static const bool giants = (add_giant_params(params), add_rock_params(params), true);
     (void)giants;
     return params;
 }

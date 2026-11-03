@@ -1,0 +1,19 @@
+# moon, from fluid_advect planets/desc/moon.rock (6f601ac).
+# Highlands saturated with craters, and lava in the great basins.
+look = 1
+seed = 3
+name = "moon"
+
+[body]
+radius_km = 1737.0
+gravity = 1.62
+
+[rock]
+albedo = 0.12
+craters = 1.0
+largest_basin = 2500.0
+volcanism = 0.17
+flood_time = 0.8
+mare_dark = 0.55
+rays = 0.03
+iron = 0.1

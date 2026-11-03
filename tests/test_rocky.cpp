@@ -1,0 +1,139 @@
+// Rocky worlds (src/rock/): the noise lattice's prefilter interpolates as
+// scipy's does; on the GPU (skipped, 77, without one), craters stamped in
+// levels give exactly what stamping them one by one gives, bakes repeat, a
+// small bake has the large one's terrain, and the maps are well formed.
+
+#include <cmath>
+#include <vector>
+
+#include "check.hpp"
+#include "core/bake.hpp"
+#include "core/cube.hpp"
+#include "rock/rocky.hpp"
+
+using namespace ecumene;
+
+namespace {
+
+rock::RockyDescription moon()
+{
+    rock::RockyDescription d;
+    d.seed = 3;
+    d.values = {{"radius_km", 1737}, {"gravity", 1.62}, {"albedo", 0.12}, {"craters", 1}, {"largest_basin", 2500},
+                {"volcanism", 0.17}, {"flood_time", 0.8}, {"mare_dark", 0.55}, {"rays", 0.03}, {"iron", 0.1}};
+    return d;
+}
+
+// The interpolating cubic B-spline: coefficients c give back v at the knots.
+void prefilter_interpolates()
+{
+    const int n = 64;
+    std::vector<double> v(n), c(n);
+    for (int k = 0; k < n; k++)
+        v[std::size_t(k)] = c[std::size_t(k)] = std::sin(k * 0.7) + 0.3 * std::cos(k * 2.9) + (k % 5 == 0 ? 1 : 0);
+    rock::detail::prefilter(c.data(), n, 1);
+    double worst = 0;
+    for (int k = 0; k < n; k++) {
+        double at = (c[std::size_t((k + n - 1) % n)] + 4 * c[std::size_t(k)] + c[std::size_t((k + 1) % n)]) / 6;
+        worst = std::max(worst, std::abs(at - v[std::size_t(k)]));
+    }
+    std::fprintf(stderr, "rocky: prefiltered spline at the knots, worst error %.2e\n", worst);
+    CHECK(worst < 1e-9);
+}
+
+// Height averaged down to half the size.
+std::vector<double> halve(const std::vector<float> &h, int n)
+{
+    int m = n / 2;
+    std::vector<double> out(std::size_t(6) * m * m);
+    for (int f = 0; f < 6; f++)
+        for (int j = 0; j < m; j++)
+            for (int i = 0; i < m; i++) {
+                double s = 0;
+                for (int b = 0; b < 2; b++)
+                    for (int a = 0; a < 2; a++)
+                        s += h[((std::size_t(f) * n + std::size_t(2 * j + b)) * n + std::size_t(2 * i + a)) * 4];
+                out[(std::size_t(f) * m + std::size_t(j)) * m + std::size_t(i)] = s / 4;
+            }
+    return out;
+}
+
+double correlation(const std::vector<double> &a, const std::vector<double> &b)
+{
+    double ma = 0, mb = 0;
+    for (std::size_t i = 0; i < a.size(); i++)
+        ma += a[i], mb += b[i];
+    ma /= double(a.size()), mb /= double(b.size());
+    double sab = 0, saa = 0, sbb = 0;
+    for (std::size_t i = 0; i < a.size(); i++)
+        sab += (a[i] - ma) * (b[i] - mb), saa += (a[i] - ma) * (a[i] - ma), sbb += (b[i] - mb) * (b[i] - mb);
+    return sab / std::sqrt(saa * sbb);
+}
+
+}   // namespace
+
+int main()
+{
+    prefilter_interpolates();
+
+    std::unique_ptr<Device> device;
+    try {
+        device = Device::create_headless();
+    } catch (const GpuError &e) {
+        std::fprintf(stderr, "rocky: GPU part skipped, %s\n", e.what());
+        return g_failures ? 1 : 77;
+    }
+    std::fprintf(stderr, "rocky: on %s (%s)\n", device->name().c_str(), device->driver().c_str());
+
+    // Levels against one crater a pass: bit for bit.
+    const int size = 96;
+    rock::RockyStats levelled, serial;
+    BakedWorld a = rock::bake_rocky(*device, moon(), size, &levelled);
+    rock::RockyDescription one = moon();
+    one.serial = true;
+    BakedWorld b = rock::bake_rocky(*device, one, size, &serial);
+    std::fprintf(stderr, "rocky: %d craters in %d passes, or %d one by one\n", levelled.craters, levelled.levels,
+                 serial.levels);
+    CHECK(levelled.craters > 100 && levelled.levels < levelled.craters / 2);
+    CHECK(a.height == b.height && a.albedo == b.albedo);
+
+    // A bake repeats.
+    BakedWorld again = rock::bake_rocky(*device, moon(), size);
+    CHECK(again.height == a.height && again.albedo == a.albedo && again.normal == a.normal);
+
+    const std::size_t texels = std::size_t(6) * size * size;
+    // A small bake has the large one's terrain: the same basins and craters,
+    // only without the smallest.
+    BakedWorld big = rock::bake_rocky(*device, moon(), 2 * size);
+    std::vector<double> small(texels);
+    for (std::size_t t = 0; t < texels; t++)
+        small[t] = a.height[t * 4];
+    double r = correlation(halve(big.height, 2 * size), small);
+    std::fprintf(stderr, "rocky: height at %d against %d, correlation %.3f\n", size, 2 * size, r);
+    CHECK(r > 0.9);
+
+    // Well formed: finite, unit normals, the albedo's mean is the world's.
+    bool finite = true;
+    double worst_normal = 0, mean = 0, area = 0;
+    for (int f = 0, t = 0; f < 6; f++)
+        for (int j = 0; j < size; j++)
+            for (int i = 0; i < size; i++, t++) {
+                const float *al = &a.albedo[std::size_t(t) * 4], *nm = &a.normal[std::size_t(t) * 4];
+                for (int k = 0; k < 4; k++)
+                    finite = finite && std::isfinite(al[k]) && std::isfinite(nm[k]) &&
+                             std::isfinite(a.height[std::size_t(t) * 4]) && std::isfinite(a.orm[std::size_t(t) * 4]);
+                worst_normal = std::max(worst_normal, std::abs(std::sqrt(nm[0] * nm[0] + nm[1] * nm[1] + nm[2] * nm[2]) - 1.0));
+                double w = cube_texel_solid_angle(i, j, size);
+                mean += w * (0.2126 * al[0] + 0.7152 * al[1] + 0.0722 * al[2]);
+                area += w;
+            }
+    mean /= area;
+    std::fprintf(stderr, "rocky: mean albedo %.4f (asked 0.12), heights %.1f to %.1f km\n", mean, a.height_min_m / 1000,
+                 a.height_max_m / 1000);
+    CHECK(finite);
+    CHECK(worst_normal < 1e-4);
+    CHECK(std::abs(mean - 0.12) < 0.006);
+    CHECK(a.height_max_m - a.height_min_m > 2000 && a.height_max_m - a.height_min_m < 30000);
+
+    return test_result("rocky");
+}

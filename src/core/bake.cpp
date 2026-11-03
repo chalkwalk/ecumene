@@ -9,6 +9,7 @@
 #include "flow/giant.hpp"
 #include "flow/look.hpp"
 #include "flow/sim.hpp"
+#include "rock/rocky.hpp"
 
 namespace ecumene {
 
@@ -122,16 +123,40 @@ BakedWorld bake_giant(Device &device, const World &world, int size, const BakeOp
 
 }   // namespace
 
-bool is_giant(const World &world)
+namespace {
+
+bool has_table(const World &world, const char *prefix)
 {
     for (const auto &[k, v] : world.numbers)
-        if (k.rfind("giant.", 0) == 0)
+        if (k.rfind(prefix, 0) == 0)
             return true;
     for (const auto &[k, v] : world.texts)
-        if (k.rfind("giant.", 0) == 0)
+        if (k.rfind(prefix, 0) == 0)
             return true;
     return false;
 }
+
+// A rocky world's description: its `rock.*` keys, the body's size and
+// gravity, and the seed.
+rock::RockyDescription rocky_description(const World &world)
+{
+    rock::RockyDescription d;
+    d.seed = world.seed;
+    for (const auto &[k, v] : world.numbers) {
+        if (k.rfind("rock.", 0) == 0)
+            d.values[k.substr(5)] = v;
+        else if (k == "body.radius_km")
+            d.values["radius_km"] = v;
+        else if (k == "body.gravity")
+            d.values["gravity"] = v;
+    }
+    return d;
+}
+
+}   // namespace
+
+bool is_giant(const World &world) { return has_table(world, "giant."); }
+bool is_rocky(const World &world) { return has_table(world, "rock."); }
 
 flow::GiantDescription giant_description(const World &world)
 {
@@ -157,7 +182,17 @@ BakedWorld bake_world(Device &device, const World &world, int size, const BakeOp
 {
     if (size < 8 || size > 8192)
         throw std::invalid_argument("face size must be 8 to 8192 texels");
-    return is_giant(world) ? bake_giant(device, world, size, options) : bake_empty(device, size);
+    if (is_giant(world))
+        return bake_giant(device, world, size, options);
+    if (is_rocky(world)) {
+        rock::RockyStats stats;
+        BakedWorld out = rock::bake_rocky(device, rocky_description(world), size, &stats);
+        std::fprintf(stderr, "%s: rocky world, %d craters (down to %.1f km) in %d passes, %d bright\n",
+                     world.name.c_str(), stats.craters, stats.smallest_km, stats.levels, stats.bright);
+        out.direction = directions(size);
+        return out;
+    }
+    return bake_empty(device, size);
 }
 
 }   // namespace ecumene

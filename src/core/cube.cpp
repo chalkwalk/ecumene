@@ -1,5 +1,7 @@
 #include "core/cube.hpp"
 
+#include <algorithm>
+
 #include <cmath>
 
 namespace ecumene {
@@ -101,5 +103,30 @@ Vec3 direction_from_lat_lon(double lat, double lon)
 {
     return {std::cos(lat) * std::sin(lon), std::sin(lat), std::cos(lat) * std::cos(lon)};
 }
+
+std::vector<float> box_faces(const std::vector<float> &v, int n, int width)
+{
+    int r = width / 2;
+    std::vector<float> tmp(v.size()), out(v.size());
+    auto at = [n](int f, int j, int i) { return (std::size_t(f) * std::size_t(n) + std::size_t(j)) * std::size_t(n) + std::size_t(i); };
+    for (int f = 0; f < 6; f++) {
+        for (int j = 0; j < n; j++)
+            for (int i = 0; i < n; i++) {
+                double s = 0;
+                for (int k = -r; k <= r; k++)
+                    s += v[at(f, j, std::clamp(i + k, 0, n - 1))];
+                tmp[at(f, j, i)] = float(s / width);
+            }
+        for (int j = 0; j < n; j++)
+            for (int i = 0; i < n; i++) {
+                double s = 0;
+                for (int k = -r; k <= r; k++)
+                    s += tmp[at(f, std::clamp(j + k, 0, n - 1), i)];
+                out[at(f, j, i)] = float(s / width);
+            }
+    }
+    return out;
+}
+
 
 }   // namespace ecumene

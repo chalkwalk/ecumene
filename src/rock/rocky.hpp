@@ -1,0 +1,66 @@
+// Rocky worlds (DESIGN.md §5): terrain made in the order the world made it,
+// lifted from fluid_advect's tools/rocky_planet.py (6f601ac) onto the GPU.
+//
+// History runs oldest first, so later events lie on top of earlier ones: the
+// crust (and a lowland hemisphere with `dichotomy`), old craters, lava in the
+// broad lows at `flood_time`, young craters on the lava, the newest bright
+// with rays. Then shields, a rift, valleys, calderas and lineae (not yet
+// lifted: see ROADMAP.md).
+//
+// Changed from rocky_planet.py, on purpose:
+// - Craters are drawn in size shells, each with its own random stream, so the
+//   craters above any size are the same at every bake size: a preview shows
+//   the full bake's basins, only without its smallest craters.
+// - The crater count above a radius r follows N(>r) = craters * 1.2 (R/r)^2
+//   (r/10 km)^(2 - crater_slope), which is rocky_planet.py's at a smallest
+//   crater of 10 km and does not depend on the bake size.
+// - Its own random numbers (not numpy's): the same kinds of world, other draws.
+#pragma once
+
+#include <cstdint>
+#include <map>
+#include <string>
+#include <vector>
+
+#include "core/bake.hpp"
+#include "core/gpu.hpp"
+
+namespace ecumene::rock {
+
+struct RockParam {
+    const char *key;                // rocky_planet.py's name
+    double value;                   // the default
+    double low, high;               // the realistic range
+    double wild_low, wild_high;
+    bool log;                       // drawn on a log scale
+    bool integer;                   // a count
+    bool lifted;                    // used by Ecumene yet
+    const char *effect;
+};
+
+const std::vector<RockParam> &rock_params();
+
+// A description: rocky_planet.py's keys (radius_km and gravity included);
+// keys not given take their defaults.
+struct RockyDescription {
+    uint32_t seed = 1;
+    std::map<std::string, double> values;
+    bool serial = false;   // tests: one crater a GPU pass, as rocky_planet.py stamps them
+};
+
+// What a bake did, for logs and tests.
+struct RockyStats {
+    int craters = 0;          // stamped (after the lowlands' share was skipped)
+    int levels = 0;           // GPU passes they needed
+    int bright = 0;           // young craters with bright floors or rays
+    double smallest_km = 0;   // radius of the smallest crater drawn
+};
+
+BakedWorld bake_rocky(Device &device, const RockyDescription &d, int size, RockyStats *stats = nullptr);
+
+namespace detail {
+// scipy's spline_filter along one periodic line, in place (for tests).
+void prefilter(double *v, int n, int stride);
+}
+
+}   // namespace ecumene::rock

@@ -1,0 +1,19 @@
+# callisto, from fluid_advect planets/desc/callisto.rock (6f601ac).
+# Saturated with craters; a dark lag over ice, with bright fresh craters.
+look = 1
+seed = 5
+name = "callisto"
+
+[body]
+radius_km = 2410.0
+gravity = 1.24
+
+[rock]
+albedo = 0.17
+craters = 1.0
+largest_basin = 3000.0
+degradation = 0.8
+volcanism = 0.0
+rays = 0.08
+iron = 0.3
+ice = 0.6

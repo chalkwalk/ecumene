@@ -1,0 +1,43 @@
+#version 450
+// The crust (rocky_planet.py's World.crust and the fields made with it):
+// large-scale roughness, a lowland hemisphere with `dichotomy`, the wobble
+// that roughens crater rims, and the two noises the lava flood uses. Clears
+// the marks. One dispatch over all faces (Kernel::run_all_faces).
+#extension GL_GOOGLE_include_directive : require
+#define ROCK_LATTICE_BINDING 0
+#include "cube.glsl"
+#include "face.glsl"
+#include "grid.glsl"
+#include "rock_cap.glsl"
+#include "rock_noise.glsl"
+
+layout(local_size_x = 8, local_size_y = 8) in;
+layout(std430, set = 1, binding = 0) writeonly buffer Height { float height[]; };   // km
+layout(std430, set = 1, binding = 1) writeonly buffer Marks { vec4 marks[]; };     // mare, fresh, dark, pit
+layout(std430, set = 1, binding = 2) writeonly buffer More { vec4 more[]; };       // plume, lines, low, wobble
+layout(std430, set = 1, binding = 3) writeonly buffer Flood { vec4 flood[]; };     // fbm(3, 3), at(30)
+layout(set = 2, binding = 1) uniform Crust {
+    vec4 uPole;          // xyz: the lowlands' pole
+    float uRoughness;    // km
+    float uDichotomy;
+};
+
+void main()
+{
+    ivec3 c = ivec3(gl_GlobalInvocationID.xy, int(gl_WorkGroupID.z));
+    if (any(greaterThanEqual(c.xy, ivec2(size))))
+        return;
+    vec3 d = grid_dir(c, size);
+    uint i = grid_index(c, size);
+    float h = uRoughness * fbm(d, 1.2, 7, 0.55);
+    float low = 0.0;
+    if (uDichotomy > 0.0) {
+        float edge = dot(d, uPole.xyz) + 0.25 * fbm(d, 1.5, 4, 0.5);
+        low = smooth01((edge + 0.1) / 0.35);
+        h -= 4.0 * uDichotomy * low;
+    }
+    height[i] = h;
+    marks[i] = vec4(0.0);
+    more[i] = vec4(0.0, 0.0, low, fbm(d, 14.0, 3, 0.5));
+    flood[i] = vec4(fbm(d, 3.0, 3, 0.5), noise_at(d, 30.0, 0.0), 0.0, 0.0);
+}
