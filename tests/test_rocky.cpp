@@ -9,6 +9,7 @@
 #include "check.hpp"
 #include "core/bake.hpp"
 #include "core/cube.hpp"
+#include "core/world.hpp"
 #include "rock/rocky.hpp"
 
 using namespace ecumene;
@@ -156,6 +157,29 @@ int main()
     CHECK(late_finite);
     CHECK(cover > 0.01 && cover < 0.9);
     CHECK(l1.height_max_m > a.height_max_m);   // the shields stand above the Moon's highlands
+
+    // Under an atmosphere: the surface fades into a plain veil as the
+    // pressure rises, smoothly, and the height stays the surface's.
+    auto at = [&](double bar) {
+        std::string toml = "look = 1\nseed = 3\n[body]\nradius_km = 1737\ngravity = 1.62\n[rock]\ncraters = 1\n"
+                           "[composition]\natmosphere_bar = " + std::to_string(bar) + "\n";
+        return bake_world(*device, parse_world(toml, "veiled"), 32);
+    };
+    auto spread = [](const BakedWorld &w) {   // rms deviation of the albedo's green channel
+        double m = 0, v = 0;
+        std::size_t n = w.albedo.size() / 4;
+        for (std::size_t t = 0; t < n; t++)
+            m += w.albedo[t * 4 + 1];
+        m /= double(n);
+        for (std::size_t t = 0; t < n; t++)
+            v += (w.albedo[t * 4 + 1] - m) * (w.albedo[t * 4 + 1] - m);
+        return std::sqrt(v / double(n));
+    };
+    BakedWorld clear = at(0), thin = at(1), mid = at(4), thick = at(100);
+    double s0 = spread(clear), s1 = spread(thin), s2 = spread(mid), s3 = spread(thick);
+    std::fprintf(stderr, "rocky: albedo spread under 0, 1, 4, 100 bar: %.4f %.4f %.4f %.4f\n", s0, s1, s2, s3);
+    CHECK(s0 > s1 && s1 > s2 && s2 > s3 && s3 < 1e-4);
+    CHECK(thick.height == clear.height);
 
     return test_result("rocky");
 }

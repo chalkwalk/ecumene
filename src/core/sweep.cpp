@@ -89,23 +89,33 @@ std::vector<SweepStep> sweep(Device &device, const World &world, const SweepOpti
     if (!o.strip.empty())
         strip.assign(std::size_t(w) * std::size_t(o.steps * (h + gap) - gap) * 3, 0);
     std::vector<SweepStep> out;
-    std::vector<float> prev;
-    for (int i = 0; i < o.steps; i++) {
+    std::vector<std::vector<float>> smoothed;
+    auto value_of = [&](double v) { return p->kind == ParamKind::Integer ? std::round(v) : v; };
+    auto bake_at = [&](double v, std::string *note, std::vector<float> *img) {
         World wd = world;
-        wd.numbers[o.key] = p->kind == ParamKind::Integer ? std::round(values[std::size_t(i)]) : values[std::size_t(i)];
+        wd.numbers[o.key] = v;
         BakedWorld b = bake_world(device, wd, o.size, o.bake);
+        if (note)
+            *note = b.note;
+        std::vector<float> im = equirect(b, w);
+        std::vector<float> sm = blur(im, w, h, std::max(1, w / 128));
+        if (img)
+            *img = std::move(im);
+        return sm;
+    };
+    auto difference = [](const std::vector<float> &a, const std::vector<float> &b) {
+        double sum = 0;
+        for (std::size_t k = 0; k < a.size(); k++)
+            sum += std::abs(a[k] - b[k]);
+        return sum / double(a.size());
+    };
+    for (int i = 0; i < o.steps; i++) {
         SweepStep s;
-        s.value = wd.numbers[o.key];
-        s.note = b.note;
-        std::vector<float> img = equirect(b, w);
-        std::vector<float> smooth = blur(img, w, h, std::max(1, w / 128));
-        if (!prev.empty()) {
-            double sum = 0;
-            for (std::size_t k = 0; k < smooth.size(); k++)
-                sum += std::abs(smooth[k] - prev[k]);
-            s.change = sum / double(smooth.size());
-        }
-        prev = smooth;
+        s.value = value_of(values[std::size_t(i)]);
+        std::vector<float> img;
+        smoothed.push_back(bake_at(s.value, &s.note, &img));
+        if (i > 0)
+            s.change = difference(smoothed[std::size_t(i)], smoothed[std::size_t(i - 1)]);
         if (!strip.empty())
             for (int y = 0; y < h; y++)
                 for (int x = 0; x < w * 3; x++)
@@ -117,23 +127,39 @@ std::vector<SweepStep> sweep(Device &device, const World &world, const SweepOpti
     }
     if (!strip.empty())
         write_png8(o.strip, w, o.steps * (h + gap) - gap, 3, strip);
+
+    // Candidates, looked at closer.
+    std::vector<double> c;
+    for (std::size_t i = 1; i < out.size(); i++)
+        c.push_back(out[i].change);
+    std::sort(c.begin(), c.end());
+    double median = c.empty() ? 0 : c[c.size() / 2];
+    for (std::size_t i = 1; i < out.size(); i++) {
+        SweepStep &s = out[i];
+        if (!(s.change > 3 * median && s.change > 1.0))
+            continue;
+        double a = out[i - 1].value, b = s.value;
+        double mid = value_of(o.log ? std::sqrt(a * b) : (a + b) / 2);
+        if (mid == a || mid == b) {   // a count: nothing between
+            s.split = 1;
+        } else {
+            std::vector<float> m = bake_at(mid, nullptr, nullptr);
+            double h1 = difference(m, smoothed[i - 1]), h2 = difference(smoothed[i], m);
+            s.split = std::max(h1, h2) / std::max(h1 + h2, 1e-9);
+        }
+        s.seam = s.split > SEAM_SPLIT;
+        if (progress)
+            progress(s, -1, o.steps);
+    }
     return out;
 }
 
-std::vector<int> sweep_seams(const std::vector<SweepStep> &steps, double factor, double floor)
+std::vector<int> sweep_seams(const std::vector<SweepStep> &steps)
 {
-    std::vector<double> c;
-    for (std::size_t i = 1; i < steps.size(); i++)
-        c.push_back(steps[i].change);
-    if (c.empty())
-        return {};
-    std::vector<double> sorted = c;
-    std::sort(sorted.begin(), sorted.end());
-    double median = sorted[sorted.size() / 2];
     std::vector<int> seams;
-    for (std::size_t i = 0; i < c.size(); i++)
-        if (c[i] > factor * median && c[i] > floor)
-            seams.push_back(int(i + 1));
+    for (std::size_t i = 1; i < steps.size(); i++)
+        if (steps[i].seam)
+            seams.push_back(int(i));
     return seams;
 }
 

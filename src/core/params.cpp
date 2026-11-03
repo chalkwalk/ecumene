@@ -90,7 +90,13 @@ const std::vector<Param> &world_params()
         {"composition.water", K::Number, "km", 0, 500,
          "Water as a global layer. From dry, through lakes and seas, to an ocean world.", false},
         {"composition.atmosphere_bar", K::Number, "bar", 0, 1000,
-         "Surface pressure. Above about 10 bar the surface is hidden and the cloud tops are what is seen.", false},
+         "Surface pressure. The air veils a rocky surface by its optical depth: Earth's a little, above about "
+         "10 bar entirely, so the cloud tops (the `giant.*` deck, or a plain veil) are what is seen.",
+         true},
+        {"composition.haze", K::Number, "per bar", 0, 20,
+         "Haze, as optical depth per bar beyond the clear gas's 0.1: photochemical smog such as Titan's "
+         "(about 4). It veils the surface and turns a plain veil from blue to orange.",
+         true},
         {"composition.atmosphere", K::Text, "", 0, 0, "The main gas: \"co2\", \"n2\", \"h2\", ...", false},
 
         {"history.crater_density", K::Number, "", 0, 1, "0 a young surface, 1 saturated with craters.", false},

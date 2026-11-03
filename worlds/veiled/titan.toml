@@ -1,0 +1,20 @@
+# titan: an icy surface under 1.5 bar of nitrogen and thick orange haze
+# (composition.haze = 4 a bar, optical depth about 6): nearly all veil.
+look = 1
+seed = 1
+name = "titan"
+
+[body]
+radius_km = 2575.0
+gravity = 1.35
+
+[composition]
+atmosphere_bar = 1.5
+haze = 4.0
+
+[rock]
+albedo = 0.2
+craters = 0.1
+volcanism = 0
+ice = 0.6
+roughness = 0.4

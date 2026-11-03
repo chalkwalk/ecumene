@@ -24,6 +24,18 @@ constexpr float EMPTY_GREY = 0.25f;
 constexpr int GIANT_PARTICLES_AT_512 = 500000;
 constexpr int GIANT_WARMUP = 4000;
 
+// The air over a rocky surface (docs/unified_space.md, surface visibility).
+// Vertical optical depth: clear gas 0.1 a bar (Rayleigh scattering, Earth's
+// at 550 nm), plus `composition.haze` a bar. Light crosses it twice.
+constexpr double CLEAR_TAU_PER_BAR = 0.1;
+constexpr double DECK_SKIPPED_ABOVE = 0.99;    // surface visibility above which no deck is baked
+constexpr double VEIL_SKIPPED_ABOVE = 0.999;   // and above which nothing is veiled at all
+// A plain veil (no `giant.*` deck): its mean albedo, and its colour from
+// clear gas (Rayleigh blue-white) to haze (tholin orange), linear.
+constexpr double VEIL_ALBEDO = 0.6;
+constexpr double VEIL_GAS[3] = {0.62, 0.70, 0.88};
+constexpr double VEIL_HAZE[3] = {0.80, 0.55, 0.30};
+
 float srgb_decode(float v)
 {
     return v <= 0.04045f ? v / 12.92f : std::pow((v + 0.055f) / 1.055f, 2.4f);
@@ -121,6 +133,58 @@ BakedWorld bake_giant(Device &device, const World &world, int size, const BakeOp
     return out;
 }
 
+// A deck of uniform haze over the whole world.
+BakedWorld plain_veil(int size, double haze_share)
+{
+    BakedWorld v;
+    v.size = size;
+    const std::size_t n = std::size_t(6) * std::size_t(size) * std::size_t(size);
+    double c[3], lum = 0;
+    for (int k = 0; k < 3; k++)
+        c[k] = VEIL_GAS[k] + (VEIL_HAZE[k] - VEIL_GAS[k]) * haze_share;
+    lum = 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2];
+    v.albedo.resize(n * 4);
+    v.normal.resize(n * 4);
+    v.orm.resize(n * 4);
+    for (std::size_t t = 0; t < n; t++) {
+        for (int k = 0; k < 3; k++)
+            v.albedo[t * 4 + std::size_t(k)] = float(c[k] * VEIL_ALBEDO / lum);
+        v.albedo[t * 4 + 3] = 1;
+        v.normal[t * 4 + 2] = 1;
+        v.orm[t * 4] = 1, v.orm[t * 4 + 1] = 1;
+    }
+    return v;
+}
+
+// The surface seen through the air: each map the surface's by `visible`, the
+// deck's by the rest. The height stays the solid surface's; clouds within the
+// air thin with it.
+void compose(BakedWorld &surface, const BakedWorld &deck, double visible)
+{
+    const std::size_t n = surface.albedo.size() / 4;
+    const float v = float(visible), w = 1 - v;
+    for (std::size_t t = 0; t < n; t++) {
+        for (int k = 0; k < 3; k++) {
+            std::size_t i = t * 4 + std::size_t(k);
+            surface.albedo[i] = v * surface.albedo[i] + w * deck.albedo[i];
+            surface.normal[i] = v * surface.normal[i] + w * deck.normal[i];
+        }
+        float *nm = &surface.normal[t * 4];
+        float len = std::sqrt(nm[0] * nm[0] + nm[1] * nm[1] + nm[2] * nm[2]);
+        for (int k = 0; k < 3; k++)
+            nm[k] /= std::max(len, 1e-6f);
+        surface.orm[t * 4] = v * surface.orm[t * 4] + w * deck.orm[t * 4];
+        if (!surface.clouds.empty())
+            surface.clouds[t * 4 + 3] *= v;
+    }
+}
+
+double number(const World &world, const char *key, double fallback)
+{
+    auto it = world.numbers.find(key);
+    return it == world.numbers.end() ? fallback : it->second;
+}
+
 }   // namespace
 
 namespace {
@@ -182,16 +246,30 @@ BakedWorld bake_world(Device &device, const World &world, int size, const BakeOp
 {
     if (size < 8 || size > 8192)
         throw std::invalid_argument("face size must be 8 to 8192 texels");
-    if (is_giant(world))
-        return bake_giant(device, world, size, options);
     if (is_rocky(world)) {
         rock::RockyStats stats;
         BakedWorld out = rock::bake_rocky(device, rocky_description(world), size, &stats);
         std::fprintf(stderr, "%s: rocky world, %d craters (down to %.1f km) in %d passes, %d bright\n",
                      world.name.c_str(), stats.craters, stats.smallest_km, stats.levels, stats.bright);
+        double bar = number(world, "composition.atmosphere_bar", 0), haze = number(world, "composition.haze", 0);
+        double tau = bar * (CLEAR_TAU_PER_BAR + haze), visible = std::exp(-2 * tau);
+        if (visible < VEIL_SKIPPED_ABOVE) {
+            bool flow = is_giant(world) && visible < DECK_SKIPPED_ABOVE;
+            BakedWorld deck = flow ? bake_giant(device, world, size, options)
+                                   : plain_veil(size, haze / (CLEAR_TAU_PER_BAR + haze));
+            compose(out, deck, visible);
+            char buf[80];
+            std::snprintf(buf, sizeof buf, ", surface %.0f%% seen through %s", 100 * visible,
+                          flow ? "the cloud deck" : "a veil");
+            out.note += buf;
+            std::fprintf(stderr, "%s: optical depth %.3g, surface %.1f%% visible\n", world.name.c_str(), tau,
+                         100 * visible);
+        }
         out.direction = directions(size);
         return out;
     }
+    if (is_giant(world))
+        return bake_giant(device, world, size, options);
     return bake_empty(device, size);
 }
 

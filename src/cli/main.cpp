@@ -25,7 +25,8 @@ const char *USAGE =
     "      --warped writes faces in Ecumene's own equi-angular layout, not as cube maps.\n"
     "  ecumene sweep WORLD.toml KEY FROM TO [--steps N] [--log] [--size N] [-o STRIP.png] [--driver NAME]\n"
     "      Bake the world at N values of KEY (default 8, size 128) and report how much its look\n"
-    "      changes between neighbours; steps that change far more than the rest are flagged as seams.\n"
+    "      changes between neighbours; a step that changes far more than the rest is baked again at its\n"
+    "      midpoint, and flagged as a seam if one half still holds nearly all of the change.\n"
     "  ecumene check WORLD.toml\n"
     "      Read a world file and report what is wrong or doubtful in it.\n"
     "  ecumene params [--markdown]\n"
@@ -107,7 +108,11 @@ int cmd_check(int argc, char **argv)
 
 void sweep_progress(const ecumene::SweepStep &s, int i, int n)
 {
-    std::fprintf(stderr, "step %2d/%d  %-14g change %6.2f/255  %s\n", i + 1, n, s.value, s.change, s.note.c_str());
+    if (i < 0)   // a large step, looked at closer
+        std::fprintf(stderr, "  to %-12g midpoint baked: the larger half holds %.0f%% of the change: %s\n", s.value,
+                     100 * s.split, s.seam ? "a jump" : "smooth");
+    else
+        std::fprintf(stderr, "step %2d/%d  %-14g change %6.2f/255  %s\n", i + 1, n, s.value, s.change, s.note.c_str());
 }
 
 int cmd_sweep(int argc, char **argv)
@@ -148,7 +153,7 @@ int cmd_sweep(int argc, char **argv)
     auto steps = ecumene::sweep(*device, world, o, sweep_progress);
     auto seams = ecumene::sweep_seams(steps);
     if (seams.empty())
-        std::fprintf(stderr, "no seams: no step changes the world much more than the others\n");
+        std::fprintf(stderr, "no seams: no step jumps (large steps spread out when looked at closer)\n");
     for (int k : seams)
         std::fprintf(stderr, "seam between %g and %g: change %.2f/255\n", steps[std::size_t(k - 1)].value,
                      steps[std::size_t(k)].value, steps[std::size_t(k)].change);

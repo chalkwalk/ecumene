@@ -89,3 +89,20 @@ space is continuous along it:
 - **Every threshold blends** over a physically sensible band: no seams anywhere.
 - **First step**: the derivation as weights and `ecumene sweep` on the giants,
   with the cloud-family seam measured and then removed.
+
+## Done so far
+
+- **Giants** (2026-11-02, 01bf4ec): cloud families blend over +-10% in
+  temperature, jets are fractional, the equator's sign blends; no seam along
+  any continuous `giant.*` key (test_giant). `ecumene sweep` bakes a key's
+  path and bakes a large step's midpoint again: a seam is a step one half of
+  which still holds over 85% of the change.
+- **Rocky worlds** (1f15e49, 1f2f262): rocky_planet.py on the GPU, `rock.*`
+  keys (style keys; the physical derivation is still to come).
+- **Surface visibility** (this step): `composition.atmosphere_bar` and
+  `composition.haze` give the air's optical depth tau = bar x (0.1 + haze);
+  the surface is seen by exp(-2 tau) and the rest is the deck: the flow's
+  cloud tops if the world has `giant.*` keys, otherwise a plain veil, blue
+  for clear gas, orange for haze. A deck is not baked while more than 99% of
+  the surface shows. Mars to Venus at 0.006 to 100 bar sweeps with no seam;
+  `worlds/veiled/` holds Venus and Titan with their surfaces underneath.

@@ -25,6 +25,9 @@ struct SweepStep {
     double value = 0;
     std::string note;           // what the derivation chose (family, jets), if anything
     double change = 0;          // large-scale albedo change from the previous step, /255
+    double split = -1;          // for a step checked as a seam: the larger half's share of its
+                                // change, with the midpoint baked (near 1: a jump; -1: not checked)
+    bool seam = false;
 };
 
 // The values a sweep visits.
@@ -36,6 +39,12 @@ std::vector<SweepStep> sweep(Device &device, const World &world, const SweepOpti
 
 // The steps whose change stands out from the rest: above `factor` times the
 // median change and above `floor`/255. A seam to look for.
-std::vector<int> sweep_seams(const std::vector<SweepStep> &steps, double factor = 3.0, double floor = 1.0);
+// Steps flagged as seams by sweep(): a step that changes far more than the
+// typical one (factor x the median, and above floor /255) is a candidate; the
+// midpoint is baked, and it is a seam if one half still holds more than
+// SEAM_SPLIT of the change (a jump stays a jump when looked at closer; a
+// steep but smooth change spreads over both halves).
+constexpr double SEAM_SPLIT = 0.85;
+std::vector<int> sweep_seams(const std::vector<SweepStep> &steps);
 
 }   // namespace ecumene
