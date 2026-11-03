@@ -3,6 +3,9 @@ look = 1
 seed = 1
 name = "uranus"
 
+[star]
+insolation = 0.00272      # Earth = 1 (19.2 AU)
+
 [body]
 radius_km = 25559.0
 rotation_hours = 17.24

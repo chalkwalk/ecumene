@@ -4,6 +4,9 @@ look = 1
 seed = 1
 name = "saturn"
 
+[star]
+insolation = 0.011      # Earth = 1 (9.54 AU)
+
 [body]
 radius_km = 60268.0
 rotation_hours = 10.66

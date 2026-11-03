@@ -5,6 +5,9 @@ look = 1
 seed = 1
 name = "venus"
 
+[star]
+insolation = 1.91      # Earth = 1 (0.723 AU)
+
 [body]
 radius_km = 6052.0
 rotation_hours = 96.0

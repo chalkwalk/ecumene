@@ -6,6 +6,9 @@ look = 1
 seed = 9
 name = "pluto"
 
+[star]
+insolation = 0.000642      # Earth = 1 (39.5 AU, its mean)
+
 [body]
 radius_km = 1188.0
 gravity = 0.62

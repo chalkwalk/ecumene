@@ -4,6 +4,9 @@ look = 1
 seed = 1
 name = "jupiter"
 
+[star]
+insolation = 0.0369      # Earth = 1 (5.20 AU)
+
 [body]
 radius_km = 71492.0
 rotation_hours = 9.925

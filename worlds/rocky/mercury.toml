@@ -4,6 +4,9 @@ look = 1
 seed = 2
 name = "mercury"
 
+[star]
+insolation = 6.67      # Earth = 1 (0.387 AU)
+
 [body]
 radius_km = 2440.0
 gravity = 3.7

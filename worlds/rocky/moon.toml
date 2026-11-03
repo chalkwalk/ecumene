@@ -4,6 +4,9 @@ look = 1
 seed = 3
 name = "moon"
 
+[star]
+insolation = 1      # Earth = 1 (1 AU)
+
 [body]
 radius_km = 1737.0
 gravity = 1.62

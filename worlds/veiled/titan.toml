@@ -4,6 +4,9 @@ look = 1
 seed = 1
 name = "titan"
 
+[star]
+insolation = 0.011      # Earth = 1 (9.54 AU, with Saturn)
+
 [body]
 radius_km = 2575.0
 gravity = 1.35

@@ -4,6 +4,9 @@ look = 1
 seed = 4
 name = "mars"
 
+[star]
+insolation = 0.431      # Earth = 1 (1.524 AU)
+
 [body]
 radius_km = 3390.0
 gravity = 3.71

@@ -4,6 +4,9 @@ look = 1
 seed = 6
 name = "io"
 
+[star]
+insolation = 0.0369      # Earth = 1 (5.20 AU, with Jupiter)
+
 [body]
 radius_km = 1822.0
 gravity = 1.8
