@@ -57,6 +57,10 @@ constexpr int MAX_CRATERS = 160000;      // rocky_planet.py's cap
 constexpr double CRATER_REACH = 3.5;     // crater radii a crater can change (x < 3 with the rim's wobble)
 constexpr uint32_t CRATER_THREADS = 64;  // shaders/rock_crater.comp
 constexpr uint32_t MAX_GROUPS = 65535;   // workgroups in one dispatch
+// Crater texels (box area, summed over a level) to queue in one submission. A
+// whole-sphere basin is ~40 ms at 512 and four times that at 1024; 256 such
+// dispatches in one submission ran past the driver's timeout (device lost).
+constexpr double CRATER_WORK_PER_SUBMIT = 8.0e6;
 constexpr int RAY_WAVES = 14;
 
 // rocky_planet.py's PARAMS (6f601ac): default, realistic and wild ranges.
@@ -550,6 +554,14 @@ BakedWorld bake_rocky(Device &device, const RockyDescription &desc, int size, Ro
         std::fprintf(stderr, "rock: %-12s height %.2f to %.2f km\n", when, double(*lo), double(*hi));
     };
     report("crust");
+    // Each crater's texels (its boxes), to bound the work in one submission.
+    std::vector<double> work(record.size(), 0.0);
+    for (std::size_t k = 0; k < record.size(); k++)
+        for (int f = 0; f < 6; f++) {
+            std::array<int, 4> b = cap_box(f, record[k].c, CRATER_REACH * record[k].radius / R, n);
+            work[k] += double(std::max(0, b[2] - b[0])) * double(std::max(0, b[3] - b[1]));
+        }
+    double queued = 0;
     uint32_t first = 0;
     for (std::size_t r = 0; r <= runs.size(); r++) {
         if (r > 0)
@@ -568,6 +580,10 @@ BakedWorld bake_rocky(Device &device, const RockyDescription &desc, int size, Ro
                 cu.first = first + done;
                 cu.craters = std::min(MAX_GROUPS, count - done);
                 crater_kernel.run_items(cb, std::size_t(cu.craters) * CRATER_THREADS);
+                for (uint32_t k = cu.first; k < cu.first + cu.craters; k++)
+                    queued += work[order[k]];
+                if (queued > CRATER_WORK_PER_SUBMIT)
+                    device.flush(false), queued = 0;
             }
             first += count;
         }
