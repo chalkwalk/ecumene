@@ -44,7 +44,7 @@ const std::vector<GiantParam> &giant_params()
     {"patchiness", 0.08, false, 0.03, 0.14, 0.01, 0.25, false, false, "Large patches in the starting colours."},
     {"detail", 0.6, false, 0.35, 0.8, 0.2, 1, false, false, "Colour variation within a band, at all scales."},
     {"clumping", 0.01, false, 0, 0.03, 0, 0.08, false, false, "Colours stay in dense patches rather than mix out. Above 0.03: pepper grain, worse at low --res."},
-    {"turbulence", 0.75, false, 0.5, 0.9, 0.2, 1, false, false, "Strength of the forcing that makes eddies."},
+    {"turbulence", 0.75, false, 0.5, 0.9, 0.2, 1, false, false, "Strength of the forcing that makes eddies: 0.4 a calm, zonal world of fine bands (Saturn), 0.75 turbulent belts (Jupiter); four times steeper below 0.75."},
     {"eddy_size", 1, true, 0.6, 2.5, 0.4, 4, false, false, "Scale of the eddies: above 1 fewer and larger, so a coarser texture everywhere."},
     {"eddy_tail", 0.5, false, 0.1, 0.9, 0, 1, false, false, "Eddies from alike in size to a few big among many small."},
     {"intermittency", 0.6, false, 0.3, 0.9, 0, 1, false, false, "Calm stretches between outbreaks."},
@@ -405,6 +405,18 @@ class Derivation {
         return std::max(1.0, std::min(10.0, x));
     }
 
+    // The eddy forcing: 0.05 x 10^t at and above 0.75 (Jupiter's default, as
+    // new_planet.py had it), four times steeper below, so the low end reaches a
+    // calm, zonal world: Saturn's 0.4 is 0.011, where 0.126 kept its jets
+    // broken into swirls (OPAL and Cassini show ~25 laminar bands); the old
+    // curve's whole range, 0.05 to 0.5, made eddies of about one strength.
+    double solver_force(double t) const
+    {
+        if (compat_ || t >= 0.75)
+            return 0.05 * std::pow(10.0, t);
+        return 0.05 * std::pow(10.0, 0.75 + 4 * (t - 0.75));
+    }
+
     double deformation() const
     {
         double omega = 2 * M_PI / (d("rotation_h") * 3600);
@@ -718,7 +730,7 @@ GiantOptions Derivation::run()
         {"rotation-h", s("rotation_h")},
         {"gravity", s("gravity")},
         {"solver-deform", py_repr(py_round(deformation(), 4))},
-        {"solver-force", py_repr(py_round(0.05 * std::pow(10.0, turb), 4))},
+        {"solver-force", py_repr(py_round(solver_force(turb), 4))},
         {"jets", jets},
         {"palette", pal},
         {"band-spread", py_repr(py_round(spread, 4))},

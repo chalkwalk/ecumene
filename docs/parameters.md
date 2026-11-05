@@ -46,7 +46,7 @@
 | `giant.patchiness` | number |  | 0.01 to 0.25 | Large patches in the starting colours. |
 | `giant.detail` | number |  | 0.2 to 1 | Colour variation within a band, at all scales. |
 | `giant.clumping` | number |  | 0 to 0.08 | Colours stay in dense patches rather than mix out. Above 0.03: pepper grain, worse at low --res. |
-| `giant.turbulence` | number |  | 0.2 to 1 | Strength of the forcing that makes eddies. |
+| `giant.turbulence` | number |  | 0.2 to 1 | Strength of the forcing that makes eddies: 0.4 a calm, zonal world of fine bands (Saturn), 0.75 turbulent belts (Jupiter); four times steeper below 0.75. |
 | `giant.eddy_size` | number |  | 0.4 to 4 | Scale of the eddies: above 1 fewer and larger, so a coarser texture everywhere. |
 | `giant.eddy_tail` | number |  | 0 to 1 | Eddies from alike in size to a few big among many small. |
 | `giant.intermittency` | number |  | 0 to 1 | Calm stretches between outbreaks. |
