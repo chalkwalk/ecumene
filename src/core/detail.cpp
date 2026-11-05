@@ -217,7 +217,7 @@ DetailTiles make_detail_tiles(const World &world, double base_texel_km, int size
                 m[k] = std::max(tone * (1 + warm), 0.05), m[k + 1] = std::max(tone, 0.05), m[k + 2] = std::max(tone * (1 - warm), 0.05);
                 m[k + 3] = 1.0 - 0.3 * cavity;
             }
-        finish(h, 1.0, t.normal[0]);
+        finish(h, 0.6, t.normal[0]);
         finish_albedo(m, n, t.albedo[0]);
     }
 
@@ -297,7 +297,7 @@ DetailTiles make_detail_tiles(const World &world, double base_texel_km, int size
                 const double ox = 0.06 * fbm(seed + 26, 3, 4, 0.5, x, y);
                 m[k] = tone * (1 + ox), m[k + 1] = tone, m[k + 2] = tone * (1 - ox), m[k + 3] = 1.0;
             }
-        finish(h, 0.3 + 0.2 * craters, t.normal[1]);
+        finish(h, 0.15 + 0.1 * craters, t.normal[1]);
         finish_albedo(m, n, t.albedo[1]);
     }
 
@@ -344,7 +344,7 @@ DetailTiles make_detail_tiles(const World &world, double base_texel_km, int size
                 m[k] = lit * (1 + 0.15 * hue + 0.2 * (1 - clump)), m[k + 1] = lit, m[k + 2] = lit * (1 - 0.15 * hue);
                 m[k + 3] = 1.0;
             }
-        finish(h, 0.5, t.normal[3]);
+        finish(h, 0.3, t.normal[3]);
         finish_albedo(m, n, t.albedo[3]);
     }
 

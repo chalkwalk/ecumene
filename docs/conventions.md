@@ -77,23 +77,30 @@ and for engines that want it; the cube faces are the primary output.
 | `detail_mask` | 8-bit linear RGBA | linear RGBA | Rocky worlds: how much of each texel each detail tile continues, R rock, G soil (regolith, sand), B ice and snow, A plants. They sum to 1 on land and less over open water and open lava |
 
 **Detail tiles** carry a world below its base map's texel, for close range
-(`DESIGN.md §8`). Each material has a tileable `512 x 512` tile: `albedo` RGBA, the
-base colour times `2 x rgb` (0.5 changes nothing; each tile's mean is 0.5), A the
-roughness likewise; `normal` RGB as `n * 0.5 + 0.5`, in the tile's own frame (X along
-its u, Y along its v). The tile spans `tile_km` (`_world.json`'s `detail_tiles`), a power
-of two near 16 base texels, and is sampled again at 1/8 and 1/64 of that span. The blend:
+(`DESIGN.md §8`). Each material (rock, soil, ice, plants) and the cloud layer has a
+tileable `1024 x 1024` tile: `albedo` RGBA, the base colour times `2 x rgb` (0.5 changes
+nothing; each tile's mean is 0.5), A the roughness likewise (the cloud tile's RGB is a
+density, mean 0.5); `normal` RGB as `n * 0.5 + 0.5`, in the tile's own frame. The tile is
+laid over each cube face in layers of 2, 3, 4, 6, 9, 13, 19, 28, 41, 60, 88, 129, 190, 279
+and 410 repeats a face edge (x1.47 a step, so no two share a period), and the two or three
+layers whose texels are nearest the pixel are crossfaded, so there is structure at every
+range and no one repeat shows. Layers coarser than a quarter of a base texel are left out;
+the base map holds there. The blend:
 
-    for each octave k in 0, 1, 2:
-        P = direction * radius_km / tile_km * 8^k        (object space, on the unit sphere)
-        a = clamp(1 - (log2(tile texels per pixel) - 1) / 3, 0, 1)   (fade below the pixel)
-        t = sum over materials of mask[m] * triplanar(tile[m], P), plus (1 - sum mask) * 0.5
-        albedo *= mix(1, 2 * t.rgb, a); roughness *= mix(1, 2 * t.a, a)
-        normal bends by a * the tiles' slopes, laid along the ground
+    p = the surface's direction (object space, unit sphere); foot = its change a pixel
+    for each layer i:   tp = foot * reps[i] / 2 * 1024     (tile texels a pixel)
+                        g[i] = exp(-(log2 tp / 1.3)^2), 0 if reps[i] < 4 * base_size / 1024;
+                        the finest stays 1 once magnified
+    for each layer:     a = g[i] / max(sum g, 1)
+                        P = p * reps[i] / 2, turned by 1.1 + 2.399 i radians and shifted in each plane
+                        t = sum over materials of mask[m] * triplanar(tile[m], P), plus (1 - sum mask) * 0.5
+                        albedo *= mix(1, 2 * t.rgb, a); roughness *= mix(1, 2 * t.a, a)
+                        normal bends by a * the tiles' slopes, laid along the ground
+    clouds:             cover -= a * 1.4 * (0.5 - density) * (1 - 0.75 cover), tops bent likewise
 
 Triplanar: the x plane reads (P.y, P.z), y reads (P.x, P.z), z reads (P.x, P.y), weighted by
-|normal|^8; a tile's normal (nx, ny) bends the surface along that plane's two axes. SNIS's
-`--snis` export writes the mask premultiplied (RGB rock, soil and ice as shares of A, the
-ground with any tile) and `detail_km` in `PREFIX-planet.txt`.
+|normal|^8. SNIS's `--snis` export writes the mask premultiplied (RGB rock, soil and ice as
+shares of A, the ground with any tile).
 
 **Normals** are in a tangent space tied to the globe, not to faces, so they are
 the same in every layout: X east, Y north, Z up (out of the surface). This is the

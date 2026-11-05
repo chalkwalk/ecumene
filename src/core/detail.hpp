@@ -26,12 +26,15 @@ struct DetailTiles {
     std::array<std::vector<float>, DETAIL_TILES> albedo, normal;
 };
 
-// The tiles for a world whose base maps have texels of base_texel_km. The
-// tile spans a power of two km near 4 base texels; a renderer samples it at
-// that scale and at 1/6, 1/36 and 1/216 of it (the models are self-similar
-// enough over that range; 6, not 8, so the octaves' repeats don't line up),
-// mipmapped, fading an octave only once its texels are far below a pixel.
-DetailTiles make_detail_tiles(const World &world, double base_texel_km, int size = 512);
+// The tiles for a world whose base maps have texels of base_texel_km. A
+// renderer lays a tile over each cube face a few times at several repeat
+// counts that share no period (2, 3, 4, 6, 9, 13, ... per face edge, x1.47 a
+// step) and crossfades the two or three whose texels are near the pixel, so
+// there is structure at every range and no one repeat dominates; the layers
+// coarser than half a base texel are left to the base map. tile_km is the
+// tile's span at Earth-like scale, for the slopes (the models are
+// self-similar enough to reuse at every layer).
+DetailTiles make_detail_tiles(const World &world, double base_texel_km, int size = 1024);
 
 // Writes PREFIX + "detail" SEP MATERIAL SEP {"albedo", "normal"} ".png" (albedo
 // RGBA, normal RGB as 0.5 + 0.5 n, both linear 8-bit), adding each to files.
