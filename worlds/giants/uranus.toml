@@ -9,6 +9,7 @@ insolation = 0.00272      # Earth = 1 (19.2 AU)
 [body]
 radius_km = 25559.0
 rotation_hours = 17.24
+obliquity_deg = 97.77   # the pole's tilt to the orbit; read by exports, not the bake
 gravity = 8.87
 
 [giant]

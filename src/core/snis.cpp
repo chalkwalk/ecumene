@@ -157,6 +157,7 @@ std::vector<std::string> write_snis(const World &world, const BakedWorld &b, con
                 float o[4];
                 sample_map(b.orm, n, e.x, e.y, e.z, o);
                 const double rough = (1 - deck) * o[1] + deck * 0.9;
+                o[0] = float((1 - deck) * o[0] + deck);   // a deck's tops are unoccluded
                 orm[k * 4 + 0] = byte(o[0]);
                 orm[k * 4 + 1] = byte(rough);
                 orm[k * 4 + 2] = 0;

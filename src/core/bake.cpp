@@ -29,16 +29,18 @@ constexpr int GIANT_WARMUP = 4000;
 // The air over a rocky surface (docs/unified_space.md, surface visibility).
 constexpr double DECK_SKIPPED_ABOVE = 0.99;    // surface visibility above which no deck is baked
 constexpr double VEIL_SKIPPED_ABOVE = 0.999;   // and above which nothing is veiled at all
-// A plain veil (no `giant.*` deck): its mean albedo, and its colour from
-// clear gas (Rayleigh blue-white) to haze (tholin orange), linear.
-constexpr double VEIL_ALBEDO = 0.6;
+// A plain veil (no `giant.*` deck): its mean albedo and its colour, from
+// clear gas (Rayleigh blue-white, 0.6) to haze (tholin orange, which absorbs:
+// Titan's Bond albedo is 0.27), linear.
+constexpr double VEIL_ALBEDO_GAS = 0.6;
+constexpr double VEIL_ALBEDO_HAZE = 0.3;
 // Glow fainter than this (in the emission map's unit) is left out: ~1e-4 of
 // sunlit white, invisible next to it (rock below about 900 K).
 constexpr double EMISSION_FLOOR = 1e-4;
 
 double luminance(const float *rgb) { return 0.2126 * rgb[0] + 0.7152 * rgb[1] + 0.0722 * rgb[2]; }
 constexpr double VEIL_GAS[3] = {0.45, 0.62, 1.0};   // Rayleigh: the sky's blue seen from above
-constexpr double VEIL_HAZE[3] = {0.80, 0.55, 0.30};
+constexpr double VEIL_HAZE[3] = {0.80, 0.45, 0.12};   // Titan's butterscotch, as Cassini saw it
 
 float srgb_decode(float v)
 {
@@ -172,12 +174,13 @@ BakedWorld plain_veil(int size, double haze_share)
     for (int k = 0; k < 3; k++)
         c[k] = VEIL_GAS[k] + (VEIL_HAZE[k] - VEIL_GAS[k]) * haze_share;
     lum = 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2];
+    const double albedo = VEIL_ALBEDO_GAS + (VEIL_ALBEDO_HAZE - VEIL_ALBEDO_GAS) * haze_share;
     v.albedo.resize(n * 4);
     v.normal.resize(n * 4);
     v.orm.resize(n * 4);
     for (std::size_t t = 0; t < n; t++) {
         for (int k = 0; k < 3; k++)
-            v.albedo[t * 4 + std::size_t(k)] = float(c[k] * VEIL_ALBEDO / lum);
+            v.albedo[t * 4 + std::size_t(k)] = float(c[k] * albedo / lum);
         v.albedo[t * 4 + 3] = 1;
         v.normal[t * 4 + 2] = 1;
         v.orm[t * 4] = 1, v.orm[t * 4 + 1] = 1;
