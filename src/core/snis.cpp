@@ -228,8 +228,11 @@ std::vector<std::string> write_snis(const World &world, const BakedWorld &b, con
         kind = "earthlike";
     std::string gas = world.texts.count("composition.atmosphere") ? world.texts.at("composition.atmosphere") : "";
     const double mu = gas == "co2" ? 44 : gas == "h2" ? 2.3 : gas == "n2" ? 28 : giant ? 2.3 : 29;
+    // The air the limb shows: over a deck, the cold air above the cloud tops
+    // (Venus's upper haze at ~230 K, not its 740 K surface).
+    const double top_k = number(world, "giant.temperature", giant_top_k(number(world, "star.insolation", 1)));
     const double tk = giant ? giant_top_k(number(world, "star.insolation", 1))
-                            : mean_surface_k(number(world, "star.insolation", 1), bar);
+                            : deck * top_k + (1 - deck) * mean_surface_k(number(world, "star.insolation", 1), bar);
     // The column of molecules over Earth's: pressure over gravity, by the
     // molecules' mass.
     const double column = giant ? 0.3 : bar * (9.81 / g) * (29 / mu);
@@ -254,8 +257,12 @@ std::vector<std::string> write_snis(const World &world, const BakedWorld &b, con
     double whiten = dust > 0 ? 0.7 : 0.0;
     if (giant && !ice_giant)
         whiten = 0.85, air_haze = std::max(air_haze, 0.06);
+    // Over a deck, the haze's droplets decide the colour: sulfuric acid
+    // droplets of about a micron (Venus) scatter nearly grey; small organic
+    // aggregates (Titan's tholins) leave the limb blue.
+    const std::string family = world.texts.count("giant.family") ? world.texts.at("giant.family") : "";
     if (deck > 0)
-        whiten = std::max(whiten, deck * 0.6);
+        whiten = std::max(whiten, deck * (family == "sulfuric" ? 0.9 : 0.6));
     t << "air_density " << air_col << "\n";
     t << "air_haze " << air_haze << "\n";
     t << "air_whiten " << whiten << "\n";
