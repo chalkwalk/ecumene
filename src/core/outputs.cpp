@@ -273,7 +273,7 @@ std::vector<std::string> write_world(const World &world, const BakedWorld &b, co
               : ",\n    \"detail_mask\": {\"encoding\": \"linear\", \"channels\": \"rock,soil,ice,plants\"},\n"
                 "    \"detail_tiles\": {\"size\": " + std::to_string(tiles.size) + ", \"tile_km\": " +
                     std::to_string(tiles.tile_km) +
-                    ", \"scales\": [1, 0.125, 0.015625], \"albedo\": \"base x 2 x rgb (0.5: none); a: roughness "
+                    ", \"scales\": [1, 0.1666667, 0.02777778, 0.00462963], \"albedo\": \"base x 2 x rgb (0.5: none); a: roughness "
                     "likewise\", \"normal\": \"tangent, OpenGL\"}");
     if (b.ring.size > 0)
         j << ",\n    \"ring\": {\"encoding\": \"srgb\", \"channels\": \"rgb,cover\", "

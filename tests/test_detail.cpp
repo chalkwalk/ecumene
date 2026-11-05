@@ -16,8 +16,8 @@ int main()
     const World mars = parse_world("look = 1\nseed = 3\n[composition]\natmosphere_bar = 0.006\n[rock]\ndust = 1\n", "mars");
     const int n = 128;
     DetailTiles a = make_detail_tiles(moon, 2.67, n), b = make_detail_tiles(moon, 2.67, n);
-    CHECK(a.tile_km == 32);   // 16 base texels of 2.67 km, to a power of two
-    for (int m = 0; m < DETAIL_MATERIALS; m++) {
+    CHECK(a.tile_km == 8);   // 4 base texels of 2.67 km, to a power of two
+    for (int m = 0; m < DETAIL_TILES; m++) {
         const auto &al = a.albedo[std::size_t(m)], &no = a.normal[std::size_t(m)];
         CHECK(al == b.albedo[std::size_t(m)] && no == b.normal[std::size_t(m)]);
         double mean = 0, unit_err = 0, seam = 0, inner = 0;

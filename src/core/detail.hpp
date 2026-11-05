@@ -12,8 +12,9 @@
 
 namespace ecumene {
 
-constexpr int DETAIL_MATERIALS = 4;
-extern const char *const DETAIL_NAMES[DETAIL_MATERIALS];   // rock, soil, ice, plants
+constexpr int DETAIL_MATERIALS = 4;   // the ground's, as the mask weights them
+constexpr int DETAIL_TILES = 5;       // and a cloud tile, for the cloud layer's edges and tops
+extern const char *const DETAIL_NAMES[DETAIL_TILES];   // rock, soil, ice, plants, cloud
 
 struct DetailTiles {
     int size = 0;          // texels a side; 0: none
@@ -21,13 +22,15 @@ struct DetailTiles {
     // Per material: albedo as a modulation, RGBA, linear: the base colour
     // times 2 x rgb (0.5 = no change, a tile's mean is 0.5), a: roughness
     // likewise. Normal: tangent space (+x along the tile's u, +y its v), xyz.
-    std::array<std::vector<float>, DETAIL_MATERIALS> albedo, normal;
+    // The cloud tile's albedo is a density, mean 0.5, that erodes the cover's edges.
+    std::array<std::vector<float>, DETAIL_TILES> albedo, normal;
 };
 
 // The tiles for a world whose base maps have texels of base_texel_km. The
-// tile spans a power of two km near 16 base texels; a renderer samples it at
-// that scale and at 1/8 and 1/64 of it (the models are self-similar enough
-// over that range), fading each out as its texels fall below a pixel.
+// tile spans a power of two km near 4 base texels; a renderer samples it at
+// that scale and at 1/6, 1/36 and 1/216 of it (the models are self-similar
+// enough over that range; 6, not 8, so the octaves' repeats don't line up),
+// mipmapped, fading an octave only once its texels are far below a pixel.
 DetailTiles make_detail_tiles(const World &world, double base_texel_km, int size = 512);
 
 // Writes PREFIX + "detail" SEP MATERIAL SEP {"albedo", "normal"} ".png" (albedo

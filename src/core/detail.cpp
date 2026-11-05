@@ -19,7 +19,7 @@
 
 namespace ecumene {
 
-const char *const DETAIL_NAMES[DETAIL_MATERIALS] = {"rock", "soil", "ice", "plants"};
+const char *const DETAIL_NAMES[DETAIL_TILES] = {"rock", "soil", "ice", "plants", "cloud"};
 
 namespace {
 
@@ -184,7 +184,7 @@ DetailTiles make_detail_tiles(const World &world, double base_texel_km, int size
 {
     DetailTiles t;
     t.size = size;
-    t.tile_km = std::exp2(std::round(std::log2(16 * base_texel_km)));
+    t.tile_km = std::exp2(std::round(std::log2(4 * base_texel_km)));
     const int n = size;
     const uint64_t seed = mix64(0x64657461696cULL ^ (uint64_t(world.seed) << 20));
     const double bar = num(world, "composition.atmosphere_bar", 0);
@@ -211,13 +211,13 @@ DetailTiles make_detail_tiles(const World &world, double base_texel_km, int size
                 double x, y;
                 xy(i, j, x, y);
                 const double cavity = std::clamp((h.at(i, j) - low.at(i, j)) * 6.0, -0.5, 0.5);
-                const double tone = 1.0 + 0.18 * fbm(seed + 13, 6, 5, 0.6, x, y) + 0.35 * cavity;
+                const double tone = 1.0 + 0.3 * fbm(seed + 13, 6, 5, 0.6, x, y) + 0.5 * cavity;
                 const double warm = 0.05 * fbm(seed + 14, 3, 4, 0.5, x, y);
                 const std::size_t k = (std::size_t(j) * std::size_t(n) + std::size_t(i)) * 4;
                 m[k] = std::max(tone * (1 + warm), 0.05), m[k + 1] = std::max(tone, 0.05), m[k + 2] = std::max(tone * (1 - warm), 0.05);
                 m[k + 3] = 1.0 - 0.3 * cavity;
             }
-        finish(h, 0.75, t.normal[0]);
+        finish(h, 1.0, t.normal[0]);
         finish_albedo(m, n, t.albedo[0]);
     }
 
@@ -293,11 +293,11 @@ DetailTiles make_detail_tiles(const World &world, double base_texel_km, int size
                 double x, y;
                 xy(i, j, x, y);
                 const std::size_t q = std::size_t(j) * std::size_t(n) + std::size_t(i), k = q * 4;
-                const double tone = 1.0 + 0.12 * fbm(seed + 25, 4, 5, 0.6, x, y) + std::min(bright[q], 0.35) * craters;
+                const double tone = 1.0 + 0.25 * fbm(seed + 25, 4, 5, 0.6, x, y) + std::min(bright[q], 0.35) * craters;
                 const double ox = 0.06 * fbm(seed + 26, 3, 4, 0.5, x, y);
                 m[k] = tone * (1 + ox), m[k + 1] = tone, m[k + 2] = tone * (1 - ox), m[k + 3] = 1.0;
             }
-        finish(h, 0.18 + 0.12 * craters, t.normal[1]);
+        finish(h, 0.3 + 0.2 * craters, t.normal[1]);
         finish_albedo(m, n, t.albedo[1]);
     }
 
@@ -320,7 +320,7 @@ DetailTiles make_detail_tiles(const World &world, double base_texel_km, int size
                 m[k] = tone * (1 - 0.12 * c), m[k + 1] = tone * (1 - 0.04 * c), m[k + 2] = tone * (1 + 0.06 * c);
                 m[k + 3] = 1.0 + 0.6 * c;
             }
-        finish(h, 0.08, t.normal[2]);
+        finish(h, 0.15, t.normal[2]);
         finish_albedo(m, n, t.albedo[2]);
     }
 
@@ -344,8 +344,32 @@ DetailTiles make_detail_tiles(const World &world, double base_texel_km, int size
                 m[k] = lit * (1 + 0.15 * hue + 0.2 * (1 - clump)), m[k + 1] = lit, m[k + 2] = lit * (1 - 0.15 * hue);
                 m[k + 3] = 1.0;
             }
-        finish(h, 0.35, t.normal[3]);
+        finish(h, 0.5, t.normal[3]);
         finish_albedo(m, n, t.albedo[3]);
+    }
+
+    // Cloud: cumulus cells in rows and clumps, billowing (Worley cells at two
+    // scales over a warped field), as a density that erodes the cover's thin
+    // parts and leaves thick cloud whole; its tops bulge where it is dense.
+    {
+        Field h(n);
+        std::vector<double> m(px * 4);
+        for (int j = 0; j < n; j++)
+            for (int i = 0; i < n; i++) {
+                double x, y;
+                xy(i, j, x, y);
+                const double wx = x + 0.04 * fbm(seed + 51, 4, 3, 0.5, x, y), wy = y + 0.04 * fbm(seed + 52, 4, 3, 0.5, x, y);
+                double f1, f2, g1, g2;
+                worley(seed + 53, 12, wx - std::floor(wx), wy - std::floor(wy), f1, f2);
+                worley(seed + 54, 40, wx - std::floor(wx), wy - std::floor(wy), g1, g2);
+                const double cells = 0.65 * std::max(1 - f1 / 0.8, 0.0) + 0.35 * std::max(1 - g1 / 0.8, 0.0);
+                const double dens = std::clamp(0.15 + 0.85 * cells + 0.25 * fbm(seed + 55, 6, 5, 0.55, x, y), 0.02, 1.5);
+                h.at(i, j) = dens;
+                const std::size_t k = (std::size_t(j) * std::size_t(n) + std::size_t(i)) * 4;
+                m[k] = m[k + 1] = m[k + 2] = dens, m[k + 3] = 1.0;
+            }
+        finish(h, 0.6, t.normal[4]);
+        finish_albedo(m, n, t.albedo[4]);
     }
     return t;
 }
@@ -355,7 +379,7 @@ void write_detail_tiles(const DetailTiles &tiles, const std::string &prefix, con
 {
     const std::size_t px = std::size_t(tiles.size) * std::size_t(tiles.size);
     auto byte = [](double v) { return uint8_t(std::lround(std::clamp(v, 0.0, 1.0) * 255.0)); };
-    for (int m = 0; m < DETAIL_MATERIALS; m++) {
+    for (int m = 0; m < DETAIL_TILES; m++) {
         const std::string stem = prefix + "detail" + sep + DETAIL_NAMES[m] + sep;
         std::vector<uint8_t> a(px * 4), nrm(px * 3);
         for (std::size_t t = 0; t < px * 4; t++)
