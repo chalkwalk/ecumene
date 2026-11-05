@@ -505,7 +505,11 @@ std::string Derivation::palette(const Palette &fam, const std::vector<double> &b
         const std::optional<double> &edge = pole_[la > 0 ? 0 : 1];
         if (edge && std::abs(la) > *edge)
             c = mix(c, polar, 0.8);
-        c = mix(c, veil, d("haze") * 0.8);
+        // The haze: new_planet.py veiled the palette here and the flow's veil
+        // layer veils it again; native mode leaves it to the layer, the
+        // physical one, so a hazy world's bands are not washed out twice.
+        if (compat_)
+            c = mix(c, veil, d("haze") * 0.8);
         for (double &x : c)
             x = std::min(1.0, x * (1 + 0.04 * rng(PALETTE).uniform(-1, 1)));
         if (!out.empty())
@@ -633,8 +637,14 @@ GiantOptions Derivation::run()
         bright = pro * (0.3 + 0.7 * u01) + (1 - pro) * (-0.2 + 0.7 * u01);
     }
     band.resize(std::min(band.size(), lats_.size()));
-    for (std::size_t i = 0; i < band.size(); i++)
-        band[i] = std::max(-1.0, std::min(1.0, band[i] + bright * std::exp(-std::pow(lats_[i] / w, 2.0))));
+    // Native mode: within the equatorial jet's core the zone is the jet's own
+    // (upwelling) brightness, not the shear's sign: a broad prograde jet's
+    // flanks are cyclonic all the way out, and adding the two left Saturn's
+    // equator, bright yellow in OPAL and Cassini, a belt from 5 to 20 degrees.
+    for (std::size_t i = 0; i < band.size(); i++) {
+        double e = std::exp(-std::pow(lats_[i] / w, 2.0));
+        band[i] = std::max(-1.0, std::min(1.0, compat_ ? band[i] + bright * e : band[i] * (1 - e) + bright * e));
+    }
     for (std::size_t i = 0; i < band.size(); i++) {
         int la = lats_[i];
         double style = la > 0 ? d("polar_north") : d("polar_south");
