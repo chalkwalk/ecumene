@@ -242,9 +242,23 @@ std::vector<std::string> write_snis(const World &world, const BakedWorld &b, con
     // The pole's tilt from the orbit's axis, degrees: the lab leans the game's z
     // (the pole) this far off its scene's up.
     t << "obliquity_deg " << number(world, "body.obliquity_deg", giant ? 3.1 : 23.44) << "\n";
-    t << "air_density " << column * (1 - deck) << "\n";
-    t << "air_haze " << (dust > 0 && bar > 0 ? std::max(haze, 0.3 * dust) : haze) << "\n";
-    t << "air_whiten " << (dust > 0 ? 0.7 : 0.0) << "\n";
+    // The limb. A world drawn as its deck still has air above the deck: thin
+    // gas and the haze over it (Titan's detached haze, Venus's upper haze),
+    // which is what lights its limb. A gas giant's limb is its stratospheric
+    // haze, pale, not Rayleigh blue (Jupiter, Saturn); an ice giant's keeps
+    // the blue of its clear upper air (Uranus, Neptune).
+    const bool ice_giant = kind == "ice-giant";
+    double air_col = column * (1 - deck) + deck * 0.12;
+    double air_haze = (dust > 0 && bar > 0 ? std::max(haze, 0.3 * dust) : haze) * (1 - deck) +
+                      deck * std::clamp(0.03 * number(world, "composition.haze", 1) * bar, 0.05, 0.25);
+    double whiten = dust > 0 ? 0.7 : 0.0;
+    if (giant && !ice_giant)
+        whiten = 0.85, air_haze = std::max(air_haze, 0.06);
+    if (deck > 0)
+        whiten = std::max(whiten, deck * 0.6);
+    t << "air_density " << air_col << "\n";
+    t << "air_haze " << air_haze << "\n";
+    t << "air_whiten " << whiten << "\n";
     t << "air_scale_height_km " << 8.314 * tk / (mu / 1000 * g) / 1000 << "\n";
     t << "surface_visible " << vis.visible << "\n";
     t << "cloud_height " << (b.clouds.empty() || deck >= 1 ? 0.0 : CLOUD_TOP_KM / radius) << "\n";
