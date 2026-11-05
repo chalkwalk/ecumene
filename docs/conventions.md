@@ -12,8 +12,9 @@
 
 - `NAME` is the world's name (`name` in its world file, or the file's name)
 - `MAP` is `albedo`, `normal`, `height`, `orm`, and where a world has them
-  `clouds` and `emission`; later `detail_*`. A ringed world also has
-  `NAME_ring.png`, one image (no faces)
+  `clouds` and `emission`, and on a rocky world `detail_mask`. A ringed world also has
+  `NAME_ring.png`, one image (no faces); a rocky world also has its detail tiles,
+  `NAME_detail_MATERIAL_{albedo,normal}.png` (no faces; see Detail tiles below)
 - `FACE` is `px`, `nx`, `py`, `ny`, `pz` or `nz`, or `equirect` for the
   equirectangular view
 - `EXT` is `png` (always) or `exr` (linear half float, on by default)
@@ -72,6 +73,27 @@ and for engines that want it; the cube faces are the primary output.
 | `emission` | 8-bit sRGB RGB, over `scale` | linear RGB | Optional, only where something glows (lava, hot giants): radiance in units of a white surface lit face-on by the Sun at Earth, so add it to the lit colour as it is. The PNG holds it divided by `scale` in `_world.json`; rock under ~900 K is left out |
 | `ring` | 8-bit sRGB RGB, cover in A | 512 x 512, radius across, azimuth down | Optional, a ringed world's: particle albedo in RGB, cover 1 - exp(-tau) in A. Columns run from `inner_r` to `outer_r` planet radii (`_world.json`), rows round the ring from -pi; the ring's own edges, its Roche limit and ice fraction are there too. Every row alike but for arcs and spokes |
 | `air_*` | as the surface's maps | as the surface's maps | Optional, a rocky world under air (a veil, or a giant's deck over a sub-Neptune): the air as its own layer, `NAME_air_albedo_FACE` and so on (albedo, normal, orm, and height, clouds, emission where it has them). `_world.json`'s `air` entry gives its `cover`, 1 - the surface's visibility: seen = surface x (1 - cover) + air x cover, the surface's clouds thinned by 1 - cover. `--bake-down` composes it into the surface maps instead and writes no `air_*` |
+
+| `detail_mask` | 8-bit linear RGBA | linear RGBA | Rocky worlds: how much of each texel each detail tile continues, R rock, G soil (regolith, sand), B ice and snow, A plants. They sum to 1 on land and less over open water and open lava |
+
+**Detail tiles** carry a world below its base map's texel, for close range
+(`DESIGN.md §8`). Each material has a tileable `512 x 512` tile: `albedo` RGBA, the
+base colour times `2 x rgb` (0.5 changes nothing; each tile's mean is 0.5), A the
+roughness likewise; `normal` RGB as `n * 0.5 + 0.5`, in the tile's own frame (X along
+its u, Y along its v). The tile spans `tile_km` (`_world.json`'s `detail_tiles`), a power
+of two near 16 base texels, and is sampled again at 1/8 and 1/64 of that span. The blend:
+
+    for each octave k in 0, 1, 2:
+        P = direction * radius_km / tile_km * 8^k        (object space, on the unit sphere)
+        a = clamp(1 - (log2(tile texels per pixel) - 1) / 3, 0, 1)   (fade below the pixel)
+        t = sum over materials of mask[m] * triplanar(tile[m], P), plus (1 - sum mask) * 0.5
+        albedo *= mix(1, 2 * t.rgb, a); roughness *= mix(1, 2 * t.a, a)
+        normal bends by a * the tiles' slopes, laid along the ground
+
+Triplanar: the x plane reads (P.y, P.z), y reads (P.x, P.z), z reads (P.x, P.y), weighted by
+|normal|^8; a tile's normal (nx, ny) bends the surface along that plane's two axes. SNIS's
+`--snis` export writes the mask premultiplied (RGB rock, soil and ice as shares of A, the
+ground with any tile) and `detail_km` in `PREFIX-planet.txt`.
 
 **Normals** are in a tangent space tied to the globe, not to faces, so they are
 the same in every layout: X east, Y north, Z up (out of the surface). This is the

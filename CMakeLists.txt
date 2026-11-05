@@ -75,6 +75,7 @@ add_library(ecumene_core STATIC
   src/core/sweep.cpp
   src/core/bake.cpp
   src/core/derive.cpp
+  src/core/detail.cpp
   src/flow/flow_model.cpp
   src/flow/sim.cpp
   src/flow/surface.cpp
@@ -106,6 +107,9 @@ if(BUILD_TESTING)
   add_executable(test_world tests/test_world.cpp)
   target_link_libraries(test_world PRIVATE ecumene_core ecumene_warnings)
   add_test(NAME world COMMAND test_world "${CMAKE_SOURCE_DIR}/worlds")
+  add_executable(test_detail tests/test_detail.cpp)
+  target_link_libraries(test_detail PRIVATE ecumene_core ecumene_warnings)
+  add_test(NAME detail COMMAND test_detail)
 
   add_executable(test_gpu tests/test_gpu.cpp)
   target_link_libraries(test_gpu PRIVATE ecumene_core ecumene_warnings)

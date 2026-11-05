@@ -9,6 +9,7 @@
 #include <sstream>
 
 #include "core/cube.hpp"
+#include "core/detail.hpp"
 #include "core/png.hpp"
 #include "tinyexr.h"
 
@@ -32,6 +33,7 @@ const MapSpec MAPS[] = {
     {"orm", &BakedWorld::orm, 3, Encoding::Linear8},
     {"clouds", &BakedWorld::clouds, 4, Encoding::Linear8},   // only if baked
     {"emission", &BakedWorld::emission, 3, Encoding::Srgb8}, // only if baked; PNG over its scale
+    {"detail_mask", &BakedWorld::detail, 4, Encoding::Linear8},   // rocky worlds: rock, soil, ice, plants
 };
 
 double clamp01(double v) { return std::min(1.0, std::max(0.0, v)); }
@@ -227,6 +229,15 @@ std::vector<std::string> write_world(const World &world, const BakedWorld &b, co
     if (b.air)
         write_maps(*b.air, "air_");
 
+    // Detail tiles, for close range: NAME_detail_MATERIAL_{albedo,normal}.png.
+    DetailTiles tiles;
+    if (!b.detail.empty()) {
+        auto r = world.numbers.find("body.radius_km");
+        const double radius = r == world.numbers.end() ? 6371.0 : r->second;
+        tiles = make_detail_tiles(world, radius * 1.5707963267948966 / b.size);
+        write_detail_tiles(tiles, path_of(world.name + "_"), "_", files);
+    }
+
     if (b.ring.size > 0) {
         files.push_back(path_of(world.name + "_ring.png"));
         write_png8(files.back(), b.ring.size, b.ring.size, 4, b.ring.rgba);
@@ -256,7 +267,14 @@ std::vector<std::string> write_world(const World &world, const BakedWorld &b, co
       << (b.emission.empty()
               ? std::string()
               : ",\n    \"emission\": {\"encoding\": \"srgb\", \"channels\": \"rgb\", \"scale\": " +
-                    std::to_string(emission_scale(b)) + ", \"unit\": \"white surface under the Sun at Earth\"}");
+                    std::to_string(emission_scale(b)) + ", \"unit\": \"white surface under the Sun at Earth\"}")
+      << (tiles.size == 0
+              ? std::string()
+              : ",\n    \"detail_mask\": {\"encoding\": \"linear\", \"channels\": \"rock,soil,ice,plants\"},\n"
+                "    \"detail_tiles\": {\"size\": " + std::to_string(tiles.size) + ", \"tile_km\": " +
+                    std::to_string(tiles.tile_km) +
+                    ", \"scales\": [1, 0.125, 0.015625], \"albedo\": \"base x 2 x rgb (0.5: none); a: roughness "
+                    "likewise\", \"normal\": \"tangent, OpenGL\"}");
     if (b.ring.size > 0)
         j << ",\n    \"ring\": {\"encoding\": \"srgb\", \"channels\": \"rgb,cover\", "
              "\"layout\": \"radius across, azimuth down from -pi\", \"size\": " << b.ring.size

@@ -8,6 +8,7 @@
 
 #include "core/cube.hpp"
 #include "core/derive.hpp"
+#include "core/detail.hpp"
 #include "core/outputs.hpp"
 #include "core/png.hpp"
 
@@ -111,11 +112,11 @@ std::vector<std::string> write_snis(const World &world, const BakedWorld &b, con
     const double cover = b.air ? b.air_cover : 0.0;
     const double deck = smooth01((cover - 0.5) / 0.45);
 
-    std::vector<uint8_t> albedo, normal, orm, clouds, emission;
+    std::vector<uint8_t> albedo, normal, orm, clouds, emission, detail;
     const std::size_t px = static_cast<std::size_t>(size) * size;
     for (int file = 0; file < 6; file++) {
         albedo.assign(px * 3, 0), normal.assign(px * 3, 0), orm.assign(px * 4, 0);
-        clouds.assign(px * 4, 0), emission.assign(px * 4, 0);
+        clouds.assign(px * 4, 0), emission.assign(px * 4, 0), detail.assign(px * 4, 0);
         for (int j = 0; j < size; j++)
             for (int i = 0; i < size; i++) {
                 const std::size_t k = static_cast<std::size_t>(j) * size + i;
@@ -170,6 +171,19 @@ std::vector<std::string> write_snis(const World &world, const BakedWorld &b, con
                         clouds[k * 4 + ch] = srgb_byte(c[ch]);
                     clouds[k * 4 + 3] = byte(c[3] * (1 - deck));
                 }
+                if (!b.detail.empty()) {   // the detail tiles' mask; under a deck, none
+                    // The lab premultiplies a cube's colour by its alpha, so: alpha
+                    // the share of ground with any tile, rgb rock, soil and ice as
+                    // shares of that; premultiplied they are their own weights, and
+                    // plants are alpha less the three.
+                    float w[4];
+                    sample_map(b.detail, n, e.x, e.y, e.z, w);
+                    const double land = std::min(1.0, double(w[0]) + w[1] + w[2] + w[3]) * (1 - deck);
+                    const double sum = std::max(double(w[0]) + w[1] + w[2] + w[3], 1e-6);
+                    for (int ch = 0; ch < 3; ch++)
+                        detail[k * 4 + ch] = byte(w[ch] / sum);
+                    detail[k * 4 + 3] = byte(land);
+                }
                 if (!b.emission.empty()) {
                     float l[4];
                     sample_map(b.emission, n, e.x, e.y, e.z, l);
@@ -194,6 +208,8 @@ std::vector<std::string> write_snis(const World &world, const BakedWorld &b, con
             put("clouds", 4, clouds);
         if (!b.emission.empty())
             put("emission", 4, emission);
+        if (!b.detail.empty() && deck < 1)
+            put("detail", 4, detail);
     }
 
     // The planet: its kind, its air for the lab's scattering, its clouds'
@@ -234,6 +250,13 @@ std::vector<std::string> write_snis(const World &world, const BakedWorld &b, con
     t << "cloud_height " << (b.clouds.empty() || deck >= 1 ? 0.0 : CLOUD_TOP_KM / radius) << "\n";
     if (!b.emission.empty())
         t << "emission nits\n";
+    // The detail tiles: PREFIX-detail-MATERIAL-{albedo,normal}.png, the tile's
+    // span in km (sampled again at 1/8 and 1/64 of it), the mask's channels.
+    if (!b.detail.empty() && deck < 1) {
+        const DetailTiles tiles = make_detail_tiles(world, radius * 1.5707963267948966 / size);
+        write_detail_tiles(tiles, stem + "-", "-", files);
+        t << "detail_km " << tiles.tile_km << "\ndetail_mask premultiplied: rgb rock soil ice, plants a-r-g-b\n";
+    }
     if (b.ring.size > 0) {
         files.push_back(stem + "-ring.png");
         write_png8(files.back(), b.ring.size, b.ring.size, 4, b.ring.rgba);

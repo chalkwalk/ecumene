@@ -23,6 +23,7 @@ layout(set = 1, binding = 1, rgba32f) uniform writeonly image2D uNormal;
 layout(set = 1, binding = 2, rgba32f) uniform writeonly image2D uHeight;   // metres in r
 layout(set = 1, binding = 3, rgba32f) uniform writeonly image2D uOrm;
 layout(set = 1, binding = 4, rgba32f) uniform writeonly image2D uEmission;   // glow (src/core/glow.hpp's unit)
+layout(set = 1, binding = 5, rgba32f) uniform writeonly image2D uDetail;     // the detail tiles' mask: rock, soil, ice, plants
 layout(set = 2, binding = 1) uniform Surface {
     float uR;          // km
     float uIron, uMareDark, uIce;
@@ -65,6 +66,9 @@ float temperature(vec3 d, float h)
 // (make_planet_maps.py): sea 0.45 (its waves, seen from space), ice and
 // snow 0.5, plants 0.8, rock and sand 0.9. climate_colour sets it.
 float g_rough = 0.9;
+// What the ground is made of, for the detail tiles' mask (docs/conventions.md,
+// detail tiles): set by climate_colour and albedo as they choose a colour.
+float g_veg = 0.0, g_snow = 0.0, g_sea = 0.0, g_sea_ice = 0.0, g_ice = 0.0;
 
 // The season's swing from the year's mean, K: growing toward the poles,
 // largest far inland (Siberia swings ~30 K, the open sea a few).
@@ -140,6 +144,7 @@ vec3 climate_colour(vec3 d, uint i, float grain)
     ocean = mix(ocean, vec3(0.85, 0.88, 0.92), sea_ice);
     float sea = smooth01(depth / 0.02);
     g_rough = mix(rough_land, mix(0.45, 0.5, sea_ice), sea);
+    g_veg = veg * (1.0 - snow), g_snow = snow, g_sea = sea, g_sea_ice = sea_ice;
     return mix(land, ocean, sea);
 }
 
@@ -162,6 +167,7 @@ vec3 albedo(vec3 d, uint i)
     if (uIce > 0.0) {   // a dark lag over bright ice
         c *= 1.0 - 0.5 * uIce;
         c = c * (1.0 - fresh) + vec3(1.7, 1.75, 1.85) * uIce * 2.0 * fresh + c * 0.3 * fresh;
+        g_ice = max(g_ice, uIce * fresh);
     } else {
         c *= 1.0 + 1.6 * fresh;
     }
@@ -203,12 +209,14 @@ vec3 albedo(vec3 d, uint i)
             shell = mix(shell, brown, ch);
         }
         c = mix(shell, vec3(0.60, 0.38, 0.24), lines);
+        g_ice = max(g_ice, 1.0 - 0.5 * lines);
         c *= 1.0 + fresh;
     }
     // A nitrogen-ice sheet: bright, fresh, a little dusky in the troughs
     // between its cells. Tholins coat the low latitudes, but not fresh ice.
     vec4 fl = flood[i];
     c = mix(c, vec3(0.97, 0.95, 0.91) * (1.0 - 0.3 * fl.w), fl.z);
+    g_ice = max(g_ice, fl.z);
     if (uTholins > 0.0) {
         float belt = smooth01((0.6 - abs(d.y)) / 0.35) * (0.55 + 0.45 * tanh(2.0 * fbm(d, 2.0, 5, 0.55)));
         c = mix(c, vec3(0.40, 0.21, 0.11), clamp(uTholins * belt, 0.0, 1.0) * (1.0 - fl.z));
@@ -217,7 +225,9 @@ vec3 albedo(vec3 d, uint i)
         float lat = degrees(asin(clamp(d.y, -1.0, 1.0)));
         float edge = abs(lat) + 2.2 * fbm(d, 6.0, 4, 0.5);
         float limit = lat > 0.0 ? uCaps : uCaps + 3.0;
-        c = mix(c, vec3(3.4, 3.4, 3.45), smooth01((edge - limit) / 3.0));
+        float cap = smooth01((edge - limit) / 3.0);
+        c = mix(c, vec3(3.4, 3.4, 3.45), cap);
+        g_ice = max(g_ice, cap);
     }
     if (uClimate > 0.0)
         c = mix(c, climate_colour(d, i, grain), uClimate);
@@ -317,4 +327,29 @@ void main()
     // Fresh melt has a glassy skin (roughness ~0.3); the crust is rough.
     imageStore(uOrm, t.xy, vec4(1.0, mix(mix(0.9, g_rough, uClimate), 0.3, g_open * uHeatOn), 0.0, 0.0));
     imageStore(uEmission, t.xy, vec4(light, 0.0));   // occlusion (set on the CPU), roughness, not metal
+
+    // The detail tiles' mask: how much of the texel each tile continues.
+    // Rock where the ground is steep, or a lava crust; granular ground (regolith,
+    // soil, sand) elsewhere; ice and snow; plants. Open water and open melt take
+    // none (the mask sums to less than 1 there).
+    // Slopes steepen at smaller scales, as (L / l)^(1 - H) for self-affine
+    // ground (H ~ 0.7): from the texel's slope, the slope over ~100 m, rock
+    // past ~27 degrees (scree and bare cliffs; soil holds below).
+    float c_n = clamp(dot(n, d), 1e-3, 1.0);
+    float texel_km = uR * 1.5707963 / float(size);
+    float tan100 = sqrt(1.0 - c_n * c_n) / c_n * pow(max(texel_km / 0.1, 1.0), 0.3);
+    float steep = smooth01((tan100 - 0.4) / 0.3);
+    // Where water weathers the ground, soil thins on high ground: alpine rock
+    // and scree from ~1.5 km above the sea.
+    steep = max(steep, uClimate * smooth01((height[i] - uSea - 1.5) / 2.0));
+    float crust = uHeatOn * melt(d, i);
+    float ice = clamp(max(g_ice * (1.0 - uClimate), uClimate * g_snow), 0.0, 1.0);
+    float plants = uClimate * g_veg;
+    float rock = max(steep, crust) * (1.0 - ice) * (1.0 - plants);
+    float soil = max(1.0 - rock - ice - plants, 0.0);
+    float land = (1.0 - uClimate * g_sea * (1.0 - g_sea_ice)) * (1.0 - g_open * uHeatOn);
+    vec4 mask = vec4(rock, soil, ice, plants);
+    mask = mask / max(dot(mask, vec4(1.0)), 1e-6) * land;
+    mask.z += uClimate * g_sea * g_sea_ice * (1.0 - mask.z);   // sea ice
+    imageStore(uDetail, t.xy, mask);
 }
