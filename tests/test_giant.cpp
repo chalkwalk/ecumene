@@ -216,7 +216,16 @@ int main(int argc, char **argv)
             auto it = expected_by_name.find(w.name);
             CHECK(it != expected_by_name.end());
             if (it != expected_by_name.end()) {
-                bool same = derive_giant(giant_description(w), GiantRandom::Python).options == it->second;
+                // Keys a world file departs from its fluid_advect description on
+                // purpose, with the description's value: Saturn's band contrast
+                // matches OPAL's (the user's choice, 2026-11-05; 0.3 was an estimate).
+                static const std::map<std::string, std::map<std::string, double>> departures = {
+                    {"saturn", {{"band_contrast", 0.3}}}};
+                GiantDescription d = giant_description(w);
+                if (auto dep = departures.find(w.name); dep != departures.end())
+                    for (const auto &[key, was] : dep->second)
+                        d.values[key] = was;
+                bool same = derive_giant(d, GiantRandom::Python).options == it->second;
                 if (!same)
                     std::fprintf(stderr, "%s: the world file's options differ\n", w.name.c_str());
                 CHECK(same);
