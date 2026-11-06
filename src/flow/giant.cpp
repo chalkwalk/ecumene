@@ -501,7 +501,15 @@ std::string Derivation::palette(const Palette &fam, const std::vector<double> &b
         int la = lats_[i];
         double b = band[i];
         RGB c = mix(mid, b > 0 ? zone : belt, std::abs(b) * d("band_contrast"));
-        c = mix(c, polar, d("polar_dark") * std::pow(std::abs(la) / 90.0, 4.0));
+        // The polar haze: new_planet.py's (lat/90)^4 hardly began before 60
+        // degrees; Jupiter's polar stratospheric haze greys its disc from
+        // about 45 (Cassini, Juno), Saturn's from about 60 to its dark cap.
+        // Native mode ramps from 45 to 80.
+        double pw = compat_ ? std::pow(std::abs(la) / 90.0, 4.0) : [&] {
+            double t = std::clamp((std::abs(la) - 45.0) / 35.0, 0.0, 1.0);
+            return t * t * (3 - 2 * t);
+        }();
+        c = mix(c, polar, d("polar_dark") * pw);
         const std::optional<double> &edge = pole_[la > 0 ? 0 : 1];
         if (edge && std::abs(la) > *edge)
             c = mix(c, polar, 0.8);
