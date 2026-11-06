@@ -231,20 +231,26 @@ const Family FAMILIES[] = {
 
 using RGB = std::array<double, 3>;
 
-// Native mode's own colours where it departs from new_planet.py's table, from
-// the references downscaled: ammonia's zones near white, its belts a duller
-// brown and its poles grey, as Cassini's 2000 map shows Jupiter (zones
-// 195 203 206, belts 159 140 121, poles above 60 degrees 131 133 127). The
-// haze filter is what a unit of haze above the default 0.2 lets through,
-// per channel, as haze / 0.25 powers: ammonia giants' photochemical haze
-// absorbs blue, so Saturn (0.45) is butterscotch over the same deck as
-// Jupiter (OPAL: blue/red 0.72 against Jupiter's 0.9-1.0). The other
-// families' hazes have no measured colour yet and filter nothing.
+// Native mode's own colours, calibrated to what an eye would see: each
+// family's mean colour on its test world matches the chromaticity of that
+// world's measured full-disc spectrum (Karkoschka 1994, 300-1000 nm, through
+// the CIE 1931 observer under sunlight; tools/spectra/), with one factor over
+// zones, belts, poles and storms, so the palette's own contrasts stay (for
+// ammonia, Cassini's 2000 map's). Images processed for display disagree with
+// the spectra and each other: Cassini's map is near neutral, OPAL's orange.
+// The haze filter is what haze above the default 0.2 lets through, per
+// channel, as (haze - 0.2) / 0.25 powers, fitted from the hazier world of the
+// pair that shares a family: Saturn (0.45) over Jupiter's deck, Uranus (0.5)
+// over Neptune's. tools/spectra/tune.py redoes the fit. Brightness is not
+// yet calibrated: relative to Jupiter, Uranus and Neptune map dark, Titan light.
 struct NativeColours {
-    const char *name, *zone, *belt, *pole, *haze;
+    const char *name, *zone, *belt, *pole, *storm;
+    double haze[3];
 };
 const NativeColours NATIVE_COLOURS[] = {
-    {"ammonia", "e0e0d8", "9e8068", "82837f", "ffedd9"},
+    {"methane", "add3d9", "76a5c6", "97bed2", "2d4f8e", {1, 0.945, 0.894}},
+    {"ammonia", "d8e2d6", "998167", "7d847e", "b1613c", {1, 0.961, 0.884}},
+    {"hydrocarbon", "b6a381", "8c7853", "9b8d6a", "735f49", {1, 1, 1}},
 };
 
 RGB rgb(const char *hex)
@@ -278,7 +284,7 @@ Palette family_palette(const Family &f, bool native = false)
     if (native)
         for (const NativeColours &n : NATIVE_COLOURS)
             if (std::string(n.name) == f.name)
-                p.zone = rgb(n.zone), p.belt = rgb(n.belt), p.pole = rgb(n.pole), p.haze = rgb(n.haze);
+                p.zone = rgb(n.zone), p.belt = rgb(n.belt), p.pole = rgb(n.pole), p.storm = rgb(n.storm), p.haze = {n.haze[0], n.haze[1], n.haze[2]};
     return p;
 }
 

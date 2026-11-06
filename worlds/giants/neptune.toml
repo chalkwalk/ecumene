@@ -18,8 +18,8 @@ jet_speed = 250.0
 equator = -1.6
 equator_width = 25.0
 band_contrast = 0.3
-hue = 12.0
-saturation = 1.4
+# hue = 12.0 and saturation = 1.4 (fluid_advect) gave Voyager's enhanced blue; the measured
+# spectrum (Karkoschka 1994) is a pale cyan only a little bluer than Uranus.
 activity = 0.8
 cirrus = 0.8
 vortices = 10
