@@ -231,6 +231,22 @@ const Family FAMILIES[] = {
 
 using RGB = std::array<double, 3>;
 
+// Native mode's own colours where it departs from new_planet.py's table, from
+// the references downscaled: ammonia's zones near white, its belts a duller
+// brown and its poles grey, as Cassini's 2000 map shows Jupiter (zones
+// 195 203 206, belts 159 140 121, poles above 60 degrees 131 133 127). The
+// haze filter is what a unit of haze above the default 0.2 lets through,
+// per channel, as haze / 0.25 powers: ammonia giants' photochemical haze
+// absorbs blue, so Saturn (0.45) is butterscotch over the same deck as
+// Jupiter (OPAL: blue/red 0.72 against Jupiter's 0.9-1.0). The other
+// families' hazes have no measured colour yet and filter nothing.
+struct NativeColours {
+    const char *name, *zone, *belt, *pole, *haze;
+};
+const NativeColours NATIVE_COLOURS[] = {
+    {"ammonia", "e0e0d8", "9e8068", "82837f", "ffedd9"},
+};
+
 RGB rgb(const char *hex)
 {
     RGB c;
@@ -251,13 +267,19 @@ struct Palette {
     double bond = 0;
     std::string name;   // the family, or the one with the larger share of a blend
     bool veiled = false;
+    RGB haze = {1, 1, 1};   // native: the haze filter, as NativeColours
 };
 
 RGB rgb(const char *hex);
 
-Palette family_palette(const Family &f)
+Palette family_palette(const Family &f, bool native = false)
 {
-    return {rgb(f.zone), rgb(f.belt), rgb(f.pole), rgb(f.storm), f.bond, f.name, f.top < 0};
+    Palette p{rgb(f.zone), rgb(f.belt), rgb(f.pole), rgb(f.storm), f.bond, f.name, f.top < 0};
+    if (native)
+        for (const NativeColours &n : NATIVE_COLOURS)
+            if (std::string(n.name) == f.name)
+                p.zone = rgb(n.zone), p.belt = rgb(n.belt), p.pole = rgb(n.pole), p.haze = rgb(n.haze);
+    return p;
 }
 
 // Ecumene's own choice of family by temperature: each boundary is crossed
@@ -269,20 +291,21 @@ constexpr double EQUATOR_BAND = 0.5;
 Palette blended_palette(double temperature)
 {
     const int n = 6;   // the families temperature picks, coolest first
-    Palette p = family_palette(FAMILIES[0]);
+    Palette p = family_palette(FAMILIES[0], true);
     double best = 0, share_prev = 1;
     int best_k = 0;
     for (int k = 0; k + 1 < n; k++) {
         double x = std::log(temperature / FAMILIES[k].top) / FAMILY_BLEND;
         double t = std::clamp((x + 1) / 2, 0.0, 1.0);
         t = t * t * (3 - 2 * t);
-        Palette a = family_palette(FAMILIES[k]), b = family_palette(FAMILIES[k + 1]);
+        Palette a = family_palette(FAMILIES[k], true), b = family_palette(FAMILIES[k + 1], true);
         for (int c = 0; c < 3; c++) {
             std::size_t i = std::size_t(c);
             p.zone[i] += t * (b.zone[i] - a.zone[i]);
             p.belt[i] += t * (b.belt[i] - a.belt[i]);
             p.pole[i] += t * (b.pole[i] - a.pole[i]);
             p.storm[i] += t * (b.storm[i] - a.storm[i]);
+            p.haze[i] += t * (b.haze[i] - a.haze[i]);
         }
         p.bond += t * (b.bond - a.bond);
         // the share of family k is (previous t) - t
@@ -466,8 +489,16 @@ class Derivation {
     {
         RGB hsv = rgb_to_hsv(c);
         double sat = std::min(1.0, hsv[1] * d("saturation"));
-        return hsv_to_rgb(py_mod(hsv[0] + d("hue") / 360, 1), sat, hsv[2]);
+        RGB out = hsv_to_rgb(py_mod(hsv[0] + d("hue") / 360, 1), sat, hsv[2]);
+        if (!compat_) {
+            // the haze's colour, as its filter; the veil layer does its blur
+            double e = (d("haze") - 0.2) / 0.25;
+            for (std::size_t i = 0; i < 3; i++)
+                out[i] = std::min(1.0, out[i] * std::pow(haze_filter_[i], e));
+        }
+        return out;
     }
+    RGB haze_filter_ = {1, 1, 1};
 
     std::map<std::string, Value> d_;
     std::array<Random *, STREAMS> rng_;
@@ -556,9 +587,10 @@ GiantOptions Derivation::run()
             }
         if (!found)
             throw std::invalid_argument("unknown cloud family " + family_);
-        fam_palette = family_palette(*found);
+        fam_palette = family_palette(*found, !compat_);
     }
     const Palette *fam = &fam_palette;
+    haze_filter_ = fam_palette.haze;
 
     // winds()
     double n = int(d("jets")) ? int(d("jets")) : rhines_jets();
