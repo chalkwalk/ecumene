@@ -81,6 +81,7 @@ add_library(ecumene_core STATIC
   src/flow/surface.cpp
   src/flow/solver.cpp
   src/flow/giant.cpp
+  src/flow/spectrum.cpp
   src/flow/rings.cpp
   src/flow/look.cpp
   src/rock/rocky.cpp
@@ -154,6 +155,11 @@ if(BUILD_TESTING)
   target_link_libraries(test_giant PRIVATE ecumene_core ecumene_warnings)
   add_test(NAME giant COMMAND test_giant "${CMAKE_SOURCE_DIR}/tests/data/giant_reference.txt" "${CMAKE_SOURCE_DIR}/worlds/giants")
   set_tests_properties(finish PROPERTIES SKIP_RETURN_CODE 77)
+
+  add_executable(test_spectrum tests/test_spectrum.cpp)
+  target_include_directories(test_spectrum PRIVATE tests)
+  target_link_libraries(test_spectrum PRIVATE ecumene_core ecumene_warnings)
+  add_test(NAME spectrum COMMAND test_spectrum)
 
   add_executable(test_rings tests/test_rings.cpp)
   target_include_directories(test_rings PRIVATE tests)

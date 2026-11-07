@@ -1,0 +1,14 @@
+ch 3.1265
+kh 0.39631
+wh 53.23
+ph 1.0465
+tc 73.741
+cia 0.042426
+methane_tc 126.69
+ammonia_bd 0.73613
+ammonia_bs 0.7852
+ws 103.27
+ammonia_A 0.97837
+ammonia_s 7.1472e-14
+methane_A 0.94291
+methane_s 1.0722e-15

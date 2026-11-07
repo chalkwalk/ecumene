@@ -4,6 +4,7 @@
 #include <array>
 #include <charconv>
 #include <cmath>
+#include <functional>
 #include <cstdio>
 #include <cstdlib>
 #include <optional>
@@ -11,6 +12,7 @@
 #include <stdexcept>
 
 #include "flow/pyrandom.hpp"
+#include "flow/spectrum.hpp"
 
 // Compiled with -ffp-contract=off (CMakeLists.txt): every operation rounds as
 // Python's does, so the options match new_planet.py's to the last digit.
@@ -25,7 +27,7 @@ const std::vector<GiantParam> &giant_params()
     {"radius_km", 70000, true, 22000, 90000, 15000, 150000, false, false, "Size. Larger: more jets, smaller eddies."},
     {"rotation_h", 10, true, 9, 18, 5, 40, false, false, "Day length. Faster: more jets, smaller eddies."},
     {"gravity", 20, true, 8, 30, 3, 60, false, false, "m/s^2. Sets relief scale."},
-    {"temperature", 150, true, 60, 400, 50, 2000, false, false, "Kelvin at cloud top. Picks the cloud family; warmer gives larger eddies."},
+    {"temperature", 150, true, 60, 400, 50, 2000, false, false, "Kelvin at the 1 bar level, about the cloud tops. Picks the cloud family and, with gravity, size and haze, its colours (spectrum model); warmer gives larger eddies."},
     {"jets", 0, true, 0, 0, 0, 0, true, false, "Prograde jets per hemisphere off the equator; 0: from the Rhines scale. 1 to 10."},
     {"jet_speed", 120, true, 60, 300, 30, 700, false, false, "m/s, off-equator jets. Faster: fewer, stronger jets."},
     {"equator", 0.8, false, -2, 3, -4, 5, false, false, "Equatorial wind as a multiple of jet_speed; negative is retrograde."},
@@ -34,8 +36,10 @@ const std::vector<GiantParam> &giant_params()
     {"jet_decay", 0.5, false, 0.2, 0.8, 0, 1, false, false, "How much weaker jets are towards the poles."},
     {"jet_jitter", 0.25, false, 0.1, 0.4, 0, 0.6, false, false, "Irregularity of jet spacing and strength."},
     {"asymmetry", 0.2, false, 0, 0.4, 0, 1, false, false, "0: hemispheres alike; 1: unrelated."},
-    {"hue", 0, true, -12, 12, -180, 180, false, false, "Degrees added to the family's hue."},
-    {"saturation", 1, true, 0.7, 1.3, 0.3, 2, false, false, "Multiplies colour saturation."},
+    {"hue", 0, true, -12, 12, -180, 180, false, false, "Degrees added to the family's hue. Native mode: rotates the physical colours (0)."},
+    {"saturation", 1, true, 0.7, 1.3, 0.3, 2, false, false, "Multiplies colour saturation. Native mode: the departure from the physical colours (1)."},
+    {"palette_contrast", 1, false, 0.8, 1.25, 0.3, 3, false, false, "Spreads the palette's lightness about its middle: above 1 bolder bands and darker storms. 1: the physical colours. Native mode only."},
+    {"palette_gamma", 1, false, 0.8, 1.25, 0.4, 2.5, false, false, "Bends the palette's lightness: above 1 darker mid-tones, below 1 paler. 1: the physical colours. Native mode only."},
     {"band_contrast", 0.7, false, 0.1, 1, 0, 1, false, false, "Zones to belts: 0 one colour, 1 the family's full difference. Realistic draws stay above 0.2, water above 0.35."},
     {"band_variety", 0.4, false, 0.1, 0.7, 0, 1, false, false, "How much bands differ from each other, by seed."},
     {"polar_dark", 0.5, false, 0.1, 0.8, 0, 1, false, false, "How far the poles go to the family's polar colour."},
@@ -231,25 +235,18 @@ const Family FAMILIES[] = {
 
 using RGB = std::array<double, 3>;
 
-// Native mode's own colours, calibrated to what an eye would see: each
-// family's mean colour on its test world matches the chromaticity of that
-// world's measured full-disc spectrum (Karkoschka 1994, 300-1000 nm, through
-// the CIE 1931 observer under sunlight; tools/spectra/), with one factor over
-// zones, belts, poles and storms, so the palette's own contrasts stay (for
-// ammonia, Cassini's 2000 map's). Images processed for display disagree with
-// the spectra and each other: Cassini's map is near neutral, OPAL's orange.
-// The haze filter is what haze above the default 0.2 lets through, per
-// channel, as (haze - 0.2) / 0.25 powers, fitted from the hazier world of the
-// pair that shares a family: Saturn (0.45) over Jupiter's deck, Uranus (0.5)
-// over Neptune's. tools/spectra/tune.py redoes the fit. Brightness is not
-// yet calibrated: relative to Jupiter, Uranus and Neptune map dark, Titan light.
+// Native mode's colours for the families the spectrum model (spectrum.hpp)
+// does not cover yet. Hydrocarbon (Titan): each colour scaled by one factor
+// until Titan's map mean has the chromaticity of its measured full-disc
+// spectrum (Karkoschka 1994) as an eye in sunlight sees it. The haze filter is
+// what haze above the default 0.2 lets through, per channel, as
+// (haze - 0.2) / 0.25 powers. Sulfuric, alkali and silicate keep
+// new_planet.py's colours.
 struct NativeColours {
     const char *name, *zone, *belt, *pole, *storm;
     double haze[3];
 };
 const NativeColours NATIVE_COLOURS[] = {
-    {"methane", "add3d9", "76a5c6", "97bed2", "2d4f8e", {1, 0.945, 0.894}},
-    {"ammonia", "d8e2d6", "998167", "7d847e", "b1613c", {1, 0.961, 0.884}},
     {"hydrocarbon", "b6a381", "8c7853", "9b8d6a", "735f49", {1, 1, 1}},
 };
 
@@ -274,6 +271,9 @@ struct Palette {
     std::string name;   // the family, or the one with the larger share of a blend
     bool veiled = false;
     RGB haze = {1, 1, 1};   // native: the haze filter, as NativeColours
+    // How much the haze key brightens the map's mean (new_planet.py: 0.4); the
+    // spectrum model's mean already has its haze, and is not capped at 0.72.
+    double haze_bright = 0.4, bond_cap = 0.72;
 };
 
 RGB rgb(const char *hex);
@@ -294,17 +294,45 @@ Palette family_palette(const Family &f, bool native = false)
 constexpr double FAMILY_BLEND = 0.1;
 constexpr double EQUATOR_BAND = 0.5;
 
-Palette blended_palette(double temperature)
+RGB encode_srgb(const std::array<double, 3> &lin)
+{
+    RGB c;
+    for (std::size_t i = 0; i < 3; i++) {
+        double v = std::clamp(lin[i], 0.0, 1.0);
+        c[i] = v <= 0.0031308 ? 12.92 * v : 1.055 * std::pow(v, 1 / 2.4) - 0.055;
+    }
+    return c;
+}
+
+// Native mode: a family's colours from the spectrum model where it has one
+// (the colours an eye would see on this world), else from the tables.
+Palette physical_palette(const Family &f, const SpectrumWorld &w)
+{
+    Palette p = family_palette(f, true);
+    if (!spectrum_family(f.name))
+        return p;
+    SpectrumColours c = spectrum_colours(w, f.name);
+    p.zone = encode_srgb(c.zone), p.belt = encode_srgb(c.belt);
+    p.pole = encode_srgb(c.pole), p.storm = encode_srgb(c.storm);
+    p.haze = {1, 1, 1};   // the model has the haze in it
+    // the map's mean: the disc's mix of zones and belts, as a plane albedo
+    std::array<double, 3> disc = spectrum_disc_rgb(w, f.name);
+    p.bond = 1.5 * (0.2126 * disc[0] + 0.7152 * disc[1] + 0.0722 * disc[2]);
+    p.haze_bright = 0, p.bond_cap = 0.95;
+    return p;
+}
+
+Palette blended_palette(double temperature, const std::function<Palette(const Family &)> &family_pal)
 {
     const int n = 6;   // the families temperature picks, coolest first
-    Palette p = family_palette(FAMILIES[0], true);
+    Palette p = family_pal(FAMILIES[0]);
     double best = 0, share_prev = 1;
     int best_k = 0;
     for (int k = 0; k + 1 < n; k++) {
         double x = std::log(temperature / FAMILIES[k].top) / FAMILY_BLEND;
         double t = std::clamp((x + 1) / 2, 0.0, 1.0);
         t = t * t * (3 - 2 * t);
-        Palette a = family_palette(FAMILIES[k], true), b = family_palette(FAMILIES[k + 1], true);
+        Palette a = family_pal(FAMILIES[k]), b = family_pal(FAMILIES[k + 1]);
         for (int c = 0; c < 3; c++) {
             std::size_t i = std::size_t(c);
             p.zone[i] += t * (b.zone[i] - a.zone[i]);
@@ -314,6 +342,8 @@ Palette blended_palette(double temperature)
             p.haze[i] += t * (b.haze[i] - a.haze[i]);
         }
         p.bond += t * (b.bond - a.bond);
+        p.haze_bright += t * (b.haze_bright - a.haze_bright);
+        p.bond_cap += t * (b.bond_cap - a.bond_cap);
         // the share of family k is (previous t) - t
         double share = share_prev - t;
         if (share > best)
@@ -501,9 +531,29 @@ class Derivation {
             double e = (d("haze") - 0.2) / 0.25;
             for (std::size_t i = 0; i < 3; i++)
                 out[i] = std::min(1.0, out[i] * std::pow(haze_filter_[i], e));
+            out = skew(out);
         }
         return out;
     }
+    // The style keys past hue and saturation, on lightness alone (each colour
+    // scaled as a whole, so hue and saturation stay the other keys'): gamma
+    // bends it (above 1 darker mid-tones), contrast spreads it about the
+    // zone-belt middle (above 1 bolder). 1, 1: the physical colours.
+    RGB skew(RGB c) const
+    {
+        double g = d("palette_gamma"), k = d("palette_contrast");
+        if (g == 1 && k == 1)
+            return c;
+        double l = std::max(0.3 * c[0] + 0.59 * c[1] + 0.11 * c[2], 1e-6), t = l;
+        if (g != 1)
+            t = std::pow(t, g);
+        if (k != 1)
+            t = std::max(0.0, pivot_ + (t - pivot_) * k);
+        for (double &x : c)
+            x = std::clamp(x * t / l, 0.0, 1.0);
+        return c;
+    }
+    double pivot_ = 0.5;   // the skew's pivot: the mid colour's lightness, after gamma
     RGB haze_filter_ = {1, 1, 1};
 
     std::map<std::string, Value> d_;
@@ -582,8 +632,10 @@ std::string Derivation::storm_colour(const Palette &fam) const
 GiantOptions Derivation::run()
 {
     Palette fam_palette;
+    const SpectrumWorld sw{d("temperature"), d("gravity"), d("radius_km"), d("haze")};
+    auto native_pal = [&](const Family &f) { return physical_palette(f, sw); };
     if (family_.empty() && !compat_) {
-        fam_palette = blended_palette(d("temperature"));
+        fam_palette = blended_palette(d("temperature"), native_pal);
     } else {
         const Family *found = nullptr;
         for (const Family &f : FAMILIES)
@@ -593,10 +645,14 @@ GiantOptions Derivation::run()
             }
         if (!found)
             throw std::invalid_argument("unknown cloud family " + family_);
-        fam_palette = family_palette(*found, !compat_);
+        fam_palette = compat_ ? family_palette(*found) : native_pal(*found);
     }
     const Palette *fam = &fam_palette;
     haze_filter_ = fam_palette.haze;
+    if (!compat_) {   // contrast's pivot: the middle of zone and belt, gamma applied
+        RGB m = mix(fam_palette.zone, fam_palette.belt, 0.5);
+        pivot_ = std::pow(0.3 * m[0] + 0.59 * m[1] + 0.11 * m[2], d("palette_gamma"));
+    }
 
     // winds()
     double n = int(d("jets")) ? int(d("jets")) : rhines_jets();
@@ -845,7 +901,8 @@ GiantOptions Derivation::run()
     out.jets = int(std::ceil(n - 1e-9));
     out.deformation = deformation();
     // new_planet.py's NAME.lab
-    out.look.bond = std::min(0.72, fam->bond * (1 + 0.4 * haze));
+    out.look.bond = compat_ ? std::min(0.72, fam->bond * (1 + 0.4 * haze))
+                            : std::min(fam->bond_cap, fam->bond * (1 + fam->haze_bright * haze));
     out.look.veiled = fam->veiled;
     out.look.y_wave = d("y_wave");
     out.look.cirrus = d("cirrus") > 0.02 ? 4 - 2 * d("cirrus") : 0.0;

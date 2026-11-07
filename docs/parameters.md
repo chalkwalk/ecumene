@@ -27,7 +27,7 @@
 | `history.volcanism` | number |  | 0 to 1 | How much of the surface lava has flooded and built. *Not yet used.* |
 | `history.tectonics` | number |  | 0 to 1 | How far the crust has been cracked, folded and moved. *Not yet used.* |
 | `giant.family` | text |  |  | The cloud family: methane, ammonia, water, clear, alkali, silicate, sulfuric or hydrocarbon. Default: from the temperature. |
-| `giant.temperature` | number | K | 50 to 2000 | Kelvin at cloud top. Picks the cloud family; warmer gives larger eddies. |
+| `giant.temperature` | number | K | 50 to 2000 | Kelvin at the 1 bar level, about the cloud tops. Picks the cloud family and, with gravity, size and haze, its colours (spectrum model); warmer gives larger eddies. |
 | `giant.jets` | integer |  | 0 to 10 | Prograde jets per hemisphere off the equator; 0: from the Rhines scale. 1 to 10. |
 | `giant.jet_speed` | number | m/s | 30 to 700 | m/s, off-equator jets. Faster: fewer, stronger jets. |
 | `giant.equator` | number |  | -4 to 5 | Equatorial wind as a multiple of jet_speed; negative is retrograde. |
@@ -36,8 +36,10 @@
 | `giant.jet_decay` | number |  | 0 to 1 | How much weaker jets are towards the poles. |
 | `giant.jet_jitter` | number |  | 0 to 0.6 | Irregularity of jet spacing and strength. |
 | `giant.asymmetry` | number |  | 0 to 1 | 0: hemispheres alike; 1: unrelated. |
-| `giant.hue` | number | deg | -180 to 180 | Degrees added to the family's hue. |
-| `giant.saturation` | number |  | 0.3 to 2 | Multiplies colour saturation. |
+| `giant.hue` | number | deg | -180 to 180 | Degrees added to the family's hue. Native mode: rotates the physical colours (0). |
+| `giant.saturation` | number |  | 0.3 to 2 | Multiplies colour saturation. Native mode: the departure from the physical colours (1). |
+| `giant.palette_contrast` | number |  | 0.3 to 3 | Spreads the palette's lightness about its middle: above 1 bolder bands and darker storms. 1: the physical colours. Native mode only. |
+| `giant.palette_gamma` | number |  | 0.4 to 2.5 | Bends the palette's lightness: above 1 darker mid-tones, below 1 paler. 1: the physical colours. Native mode only. |
 | `giant.band_contrast` | number |  | 0 to 1 | Zones to belts: 0 one colour, 1 the family's full difference. Realistic draws stay above 0.2, water above 0.35. |
 | `giant.band_variety` | number |  | 0 to 1 | How much bands differ from each other, by seed. |
 | `giant.polar_dark` | number |  | 0 to 1 | How far the poles go to the family's polar colour. |
