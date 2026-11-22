@@ -810,7 +810,8 @@ BakedWorld bake_rocky(Device &device, const RockyDescription &desc, int size, Ro
     }
     double heat_share = 1;   // the heated ground's mean albedo over the unheated's
     Cube albedo(device, n, Format::RGBA32F), normal(device, n, Format::RGBA32F), hcube(device, n, Format::RGBA32F),
-        orm(device, n, Format::RGBA32F), emission(device, n, Format::RGBA32F), detail(device, n, Format::RGBA32F);
+        orm(device, n, Format::RGBA32F), emission(device, n, Format::RGBA32F), detail(device, n, Format::RGBA32F),
+        detail2(device, n, Format::RGBA32F);
     {
         struct {
             float R, iron, mare_dark, ice;
@@ -826,12 +827,12 @@ BakedWorld bake_rocky(Device &device, const RockyDescription &desc, int size, Ro
                float(sky.tilt), float(sky.on), float(sky.season), float(sky.shift)};   // crust: set once the scale is known
         Kernel::Layout layout;
         layout.read_buffers = 6;
-        layout.written = 6;
+        layout.written = 7;
         layout.uniforms = 1;
         Kernel surface(device, "rock_surface", layout);
         Bindings b;
         b.read_buffers = {&lattice, &height, &marks, &more, &noise, &climate_buf};
-        b.written = {&albedo, &normal, &hcube, &orm, &emission, &detail};
+        b.written = {&albedo, &normal, &hcube, &orm, &emission, &detail, &detail2};
         b.uniforms = {{&u, sizeof u}};
         // The mean albedo (rock.albedo) is the ground's before heat: a hot
         // world is darker than it by what heat and lava do, so the albedo is
@@ -857,6 +858,7 @@ BakedWorld bake_rocky(Device &device, const RockyDescription &desc, int size, Ro
     out.orm = orm.read();
     out.emission = emission.read();
     out.detail = detail.read();
+    out.detail2 = detail2.read();
 
     // Clouds and dust storms.
     if (d("clouds") > 0 || d("dust_storms") > 0) {

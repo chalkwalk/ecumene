@@ -12,9 +12,9 @@
 
 namespace ecumene {
 
-constexpr int DETAIL_MATERIALS = 4;   // the ground's, as the mask weights them
-constexpr int DETAIL_TILES = 5;       // and a cloud tile, for the cloud layer's edges and tops
-extern const char *const DETAIL_NAMES[DETAIL_TILES];   // rock, soil, ice, plants, cloud
+constexpr int DETAIL_MATERIALS = 6;   // rock, soil, ice, grass, forest, water (weighted by detail_mask + detail_mask2)
+constexpr int DETAIL_TILES = 7;       // plus the cloud tile, for the cloud layer's edges and tops
+extern const char *const DETAIL_NAMES[DETAIL_TILES];   // rock, soil, ice, grass, forest, water, cloud
 
 struct DetailTiles {
     int size = 0;          // texels a side; 0: none

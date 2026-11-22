@@ -74,11 +74,12 @@ and for engines that want it; the cube faces are the primary output.
 | `ring` | 8-bit sRGB RGB, cover in A | 512 x 512, radius across, azimuth down | Optional, a ringed world's: particle albedo in RGB, cover 1 - exp(-tau) in A. Columns run from `inner_r` to `outer_r` planet radii (`_world.json`), rows round the ring from -pi; the ring's own edges, its Roche limit and ice fraction are there too. Every row alike but for arcs and spokes |
 | `air_*` | as the surface's maps | as the surface's maps | Optional, a rocky world under air (a veil, or a giant's deck over a sub-Neptune): the air as its own layer, `NAME_air_albedo_FACE` and so on (albedo, normal, orm, and height, clouds, emission where it has them). `_world.json`'s `air` entry gives its `cover`, 1 - the surface's visibility: seen = surface x (1 - cover) + air x cover, the surface's clouds thinned by 1 - cover. `--bake-down` composes it into the surface maps instead and writes no `air_*` |
 
-| `detail_mask` | 8-bit linear RGBA | linear RGBA | Rocky worlds: how much of each texel each detail tile continues, R rock, G soil (regolith, sand), B ice and snow, A plants. They sum to 1 on land and less over open water and open lava |
+| `detail_mask` | 8-bit linear RGBA | linear RGBA | Rocky worlds: how much of each texel each detail tile continues, R rock, G soil (regolith, desert sand), B ice and snow, A grass (steppe, savanna, tundra) |
+| `detail_mask2` | 8-bit linear RGB | linear RGB | Rocky worlds: continuation of `detail_mask`, R forest, G open water (B unused). The six channels sum to 1 everywhere except open lava |
 
 **Detail tiles** carry a world below its base map's texel, for close range
-(`DESIGN.md §8`). Each material (rock, soil, ice, plants) and the cloud layer has a
-tileable `1024 x 1024` tile: `albedo` RGBA, the base colour times `2 x rgb` (0.5 changes
+(`DESIGN.md §8`). Each surface material (`rock`, `soil`, `ice`, `grass`, `forest`, `water`)
+and the `cloud` layer has a tileable `1024 x 1024` tile: `albedo` RGBA, the base colour times `2 x rgb` (0.5 changes
 nothing; each tile's mean is 0.5), A the roughness likewise (the cloud tile's RGB is a
 density, mean 0.5); `normal` RGB as `n * 0.5 + 0.5`, in the tile's own frame. The tile is
 laid over each cube face in layers of 2, 3, 4, 6, 9, 13, 19, 28, 41, 60, 88, 129, 190, 279
@@ -93,14 +94,14 @@ the base map holds there. The blend:
                         the finest stays 1 once magnified
     for each layer:     a = g[i] / max(sum g, 1)
                         P = p * reps[i] / 2, turned by 1.1 + 2.399 i radians and shifted in each plane
-                        t = sum over materials of mask[m] * triplanar(tile[m], P), plus (1 - sum mask) * 0.5
+                        t = sum over materials 0..5 of mask[m] * triplanar(tile[m], P), plus (1 - sum mask) * 0.5
                         albedo *= mix(1, 2 * t.rgb, a); roughness *= mix(1, 2 * t.a, a)
                         normal bends by a * the tiles' slopes, laid along the ground
     clouds:             cover -= a * 1.4 * (0.5 - density) * (1 - 0.75 cover), tops bent likewise
 
 Triplanar: the x plane reads (P.y, P.z), y reads (P.x, P.z), z reads (P.x, P.y), weighted by
-|normal|^8. SNIS's `--snis` export writes the mask premultiplied (RGB rock, soil and ice as
-shares of A, the ground with any tile).
+|normal|^8. SNIS's `--snis` export writes `detail` premultiplied (RGB rock, soil and ice as
+shares of A = rock + soil + ice + grass) and `detail2` unpremultiplied RGB (R forest, G water).
 
 **Normals** are in a tangent space tied to the globe, not to faces, so they are
 the same in every layout: X east, Y north, Z up (out of the surface). This is the

@@ -33,7 +33,8 @@ const MapSpec MAPS[] = {
     {"orm", &BakedWorld::orm, 3, Encoding::Linear8},
     {"clouds", &BakedWorld::clouds, 4, Encoding::Linear8},   // only if baked
     {"emission", &BakedWorld::emission, 3, Encoding::Srgb8}, // only if baked; PNG over its scale
-    {"detail_mask", &BakedWorld::detail, 4, Encoding::Linear8},   // rocky worlds: rock, soil, ice, plants
+    {"detail_mask", &BakedWorld::detail, 4, Encoding::Linear8},    // rocky worlds: rock, soil, ice, grass
+    {"detail_mask2", &BakedWorld::detail2, 3, Encoding::Linear8},  // rocky worlds: forest, water, unused
 };
 
 double clamp01(double v) { return std::min(1.0, std::max(0.0, v)); }
@@ -270,11 +271,12 @@ std::vector<std::string> write_world(const World &world, const BakedWorld &b, co
                     std::to_string(emission_scale(b)) + ", \"unit\": \"white surface under the Sun at Earth\"}")
       << (tiles.size == 0
               ? std::string()
-              : ",\n    \"detail_mask\": {\"encoding\": \"linear\", \"channels\": \"rock,soil,ice,plants\"},\n"
+              : ",\n    \"detail_mask\": {\"encoding\": \"linear\", \"channels\": \"rock,soil,ice,grass\"},\n"
+                "    \"detail_mask2\": {\"encoding\": \"linear\", \"channels\": \"forest,water\"},\n"
                 "    \"detail_tiles\": {\"size\": " + std::to_string(tiles.size) + ", \"tile_km\": " +
                     std::to_string(tiles.tile_km) +
-                    ", \"scales\": [1, 0.1666667, 0.02777778, 0.00462963], \"albedo\": \"base x 2 x rgb (0.5: none); a: roughness "
-                    "likewise\", \"normal\": \"tangent, OpenGL\"}");
+                    ", \"materials\": [\"rock\", \"soil\", \"ice\", \"grass\", \"forest\", \"water\", \"cloud\"]"
+                    ", \"albedo\": \"base x 2 x rgb (0.5: none); a: roughness likewise\", \"normal\": \"tangent, OpenGL\"}");
     if (b.ring.size > 0)
         j << ",\n    \"ring\": {\"encoding\": \"srgb\", \"channels\": \"rgb,cover\", "
              "\"layout\": \"radius across, azimuth down from -pi\", \"size\": " << b.ring.size

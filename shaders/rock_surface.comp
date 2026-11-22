@@ -23,7 +23,8 @@ layout(set = 1, binding = 1, rgba32f) uniform writeonly image2D uNormal;
 layout(set = 1, binding = 2, rgba32f) uniform writeonly image2D uHeight;   // metres in r
 layout(set = 1, binding = 3, rgba32f) uniform writeonly image2D uOrm;
 layout(set = 1, binding = 4, rgba32f) uniform writeonly image2D uEmission;   // glow (src/core/glow.hpp's unit)
-layout(set = 1, binding = 5, rgba32f) uniform writeonly image2D uDetail;     // the detail tiles' mask: rock, soil, ice, plants
+layout(set = 1, binding = 5, rgba32f) uniform writeonly image2D uDetail;     // detail tiles' mask 1: rock, soil, ice, grass
+layout(set = 1, binding = 6, rgba32f) uniform writeonly image2D uDetail2;    // detail tiles' mask 2: forest, water, 0, 0
 layout(set = 2, binding = 1) uniform Surface {
     float uR;          // km
     float uIron, uMareDark, uIce;
@@ -66,9 +67,9 @@ float temperature(vec3 d, float h)
 // (make_planet_maps.py): sea 0.45 (its waves, seen from space), ice and
 // snow 0.5, plants 0.8, rock and sand 0.9. climate_colour sets it.
 float g_rough = 0.9;
-// What the ground is made of, for the detail tiles' mask (docs/conventions.md,
+// What the ground is made of, for the detail tiles' masks (docs/conventions.md,
 // detail tiles): set by climate_colour and albedo as they choose a colour.
-float g_veg = 0.0, g_snow = 0.0, g_sea = 0.0, g_sea_ice = 0.0, g_ice = 0.0;
+float g_grass = 0.0, g_forest = 0.0, g_desert_rock = 0.0, g_snow = 0.0, g_sea = 0.0, g_sea_ice = 0.0, g_ice = 0.0;
 
 // The season's swing from the year's mean, K: growing toward the poles,
 // largest far inland (Siberia swings ~30 K, the open sea a few).
@@ -107,7 +108,8 @@ vec3 climate_colour(vec3 d, uint i, float grain)
     float s1 = fbm(d + vec3(3.3), 1.8, 5, 0.55), s2 = fbm(d - vec3(5.2), 2.6, 5, 0.55);
     vec3 soil = mix(vec3(0.80, 0.61, 0.36), vec3(0.62, 0.32, 0.14), smooth01(0.3 + 1.6 * s1));   // sand, red earth
     soil = mix(soil, vec3(0.86, 0.82, 0.72), 0.7 * smooth01(2.2 * s2 - 0.45));                    // salt, limestone
-    soil = mix(soil, vec3(0.36, 0.32, 0.28), 0.6 * smooth01(-2.2 * s2 - 0.45));                   // dark rock
+    float desert_rock = 0.6 * smooth01(-2.2 * s2 - 0.45);
+    soil = mix(soil, vec3(0.36, 0.32, 0.28), desert_rock);                                        // dark rock
     vec3 bare = mix(vec3(0.50, 0.47, 0.43), soil, smooth01((T - 275.0) / 20.0));
     vec3 grass = mix(vec3(0.34, 0.32, 0.24), vec3(0.50, 0.44, 0.24), smooth01((T - 272.0) / 15.0));  // tundra; steppe, savanna
     grass = mix(grass, vec3(0.20, 0.28, 0.09), smooth01((wet - 0.35) / 0.2));                         // green grassland
@@ -144,7 +146,10 @@ vec3 climate_colour(vec3 d, uint i, float grain)
     ocean = mix(ocean, vec3(0.85, 0.88, 0.92), sea_ice);
     float sea = smooth01(depth / 0.02);
     g_rough = mix(rough_land, mix(0.45, 0.5, sea_ice), sea);
-    g_veg = veg * (1.0 - snow), g_snow = snow, g_sea = sea, g_sea_ice = sea_ice;
+    g_grass = veg * (1.0 - treed) * (1.0 - snow);
+    g_forest = veg * treed * (1.0 - snow);
+    g_desert_rock = desert_rock * (1.0 - veg) * (1.0 - snow);
+    g_snow = snow, g_sea = sea, g_sea_ice = sea_ice;
     return mix(land, ocean, sea);
 }
 
@@ -328,28 +333,35 @@ void main()
     imageStore(uOrm, t.xy, vec4(1.0, mix(mix(0.9, g_rough, uClimate), 0.3, g_open * uHeatOn), 0.0, 0.0));
     imageStore(uEmission, t.xy, vec4(light, 0.0));   // occlusion (set on the CPU), roughness, not metal
 
-    // The detail tiles' mask: how much of the texel each tile continues.
-    // Rock where the ground is steep, or a lava crust; granular ground (regolith,
-    // soil, sand) elsewhere; ice and snow; plants. Open water and open melt take
-    // none (the mask sums to less than 1 there).
+    // The detail tiles' masks: how much of the texel each tile continues.
+    // Mask 1: rock, soil (desert/regolith), ice/snow, grass (steppe/savanna/tundra).
+    // Mask 2: forest, water. Open melt takes none (the masks sum to less than 1 there).
     // Slopes steepen at smaller scales, as (L / l)^(1 - H) for self-affine
     // ground (H ~ 0.7): from the texel's slope, the slope over ~100 m, rock
-    // past ~27 degrees (scree and bare cliffs; soil holds below).
+    // past ~20 degrees (scree and bare cliffs; soil and trees thin out).
     float c_n = clamp(dot(n, d), 1e-3, 1.0);
     float texel_km = uR * 1.5707963 / float(size);
     float tan100 = sqrt(1.0 - c_n * c_n) / c_n * pow(max(texel_km / 0.1, 1.0), 0.3);
-    float steep = smooth01((tan100 - 0.4) / 0.3);
-    // Where water weathers the ground, soil thins on high ground: alpine rock
-    // and scree from ~1.5 km above the sea.
+    float steep = smooth01((tan100 - 0.35) / 0.25);
+    // Where water weathers the ground, soil and trees thin on high ground:
+    // alpine rock and scree from ~1.5 km above the sea.
     steep = max(steep, uClimate * smooth01((height[i] - uSea - 1.5) / 2.0));
     float crust = uHeatOn * melt(d, i);
     float ice = clamp(max(g_ice * (1.0 - uClimate), uClimate * g_snow), 0.0, 1.0);
-    float plants = uClimate * g_veg;
-    float rock = max(steep, crust) * (1.0 - ice) * (1.0 - plants);
-    float soil = max(1.0 - rock - ice - plants, 0.0);
-    float land = (1.0 - uClimate * g_sea * (1.0 - g_sea_ice)) * (1.0 - g_open * uHeatOn);
-    vec4 mask = vec4(rock, soil, ice, plants);
-    mask = mask / max(dot(mask, vec4(1.0)), 1e-6) * land;
-    mask.z += uClimate * g_sea * g_sea_ice * (1.0 - mask.z);   // sea ice
-    imageStore(uDetail, t.xy, mask);
+    float rock_raw = max(max(steep, crust), uClimate * g_desert_rock);
+    float rock = rock_raw * (1.0 - ice);
+    float veg_hold = (1.0 - ice) * (1.0 - rock);
+    float grass = uClimate * g_grass * veg_hold;
+    float forest = uClimate * g_forest * veg_hold;
+    float soil = max(1.0 - rock - ice - grass - forest, 0.0);
+    float open_sea = uClimate * g_sea * (1.0 - g_sea_ice);
+    float sea_ice_w = uClimate * g_sea * g_sea_ice;
+    float dry_land = (1.0 - uClimate * g_sea) * (1.0 - g_open * uHeatOn);
+    float land_sum = max(rock + soil + ice + grass + forest, 1e-6);
+    vec4 mask1 = vec4(rock, soil, ice, grass) / land_sum * dry_land;
+    float forest_w = forest / land_sum * dry_land;
+    mask1.z += sea_ice_w * (1.0 - mask1.z);
+    float water_w = open_sea * (1.0 - g_open * uHeatOn);
+    imageStore(uDetail, t.xy, mask1);
+    imageStore(uDetail2, t.xy, vec4(forest_w, water_w, 0.0, 0.0));
 }

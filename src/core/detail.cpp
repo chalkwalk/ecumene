@@ -1,12 +1,16 @@
-// Detail tiles: see detail.hpp. Each tile is a periodic height field made by
-// the process that shapes that material at small scales, and an albedo
-// modulation that goes with it:
-// - rock: self-affine relief, ridged, darker in its hollows;
-// - soil: on an airless world a crater field at the saturation equilibrium
-//   (cumulative N(>D) ~ 0.3 D^-2 per unit area, fresh craters a little bright), and
-//   where there is air, wind ripples and dunes over a softer field;
-// - ice: a sheet broken by cracks (Worley cell edges), bluer in the cracks;
-// - plants: a canopy of crowns with dark gaps, in clumps and clearings.
+// Detail tiles: see detail.hpp. Each tile is a periodic, scale-invariant
+// height field made by the process that shapes that material across orbital to
+// horizon scales, and an albedo/roughness modulation that goes with it:
+// - rock: ridged self-affine relief with warped strata/fractures, darker in hollows;
+// - soil: airless crater field at saturation equilibrium (N(>D) ~ 0.3 D^-2), or
+//   under air, domain-warped desert dune ergs, deflation flats and wadi grain;
+// - ice: airless warped tectonic fractures (cryo-shells), or under air,
+//   wind-scoured sastrugi, soft snowdrifts and subtle warped crevasses;
+// - grass: low-relief rolling plains, dendritic moisture swales, ecological mottling;
+// - forest: multi-octave fractal canopy stands, wooded ridges and clearings;
+// - water: multi-scale directional ocean swell and capillary chop with wind-gust
+//   roughness patches (neutral albedo, gentle normal breakup for sun glint);
+// - cloud: cumulus cells and wisps eroding thin cover and bulging dense tops.
 // Heights are scaled to a typical slope for the material, so normals are in
 // proportion whatever the tile's span.
 #include "detail.hpp"
@@ -19,7 +23,7 @@
 
 namespace ecumene {
 
-const char *const DETAIL_NAMES[DETAIL_TILES] = {"rock", "soil", "ice", "plants", "cloud"};
+const char *const DETAIL_NAMES[DETAIL_TILES] = {"rock", "soil", "ice", "grass", "forest", "water", "cloud"};
 
 namespace {
 
@@ -195,7 +199,8 @@ DetailTiles make_detail_tiles(const World &world, double base_texel_km, int size
     const std::size_t px = std::size_t(n) * std::size_t(n);
     auto xy = [n](int i, int j, double &x, double &y) { x = (i + 0.5) / n, y = (j + 0.5) / n; };
 
-    // Rock: ridged self-affine relief, crags darker in their hollows.
+    // Rock (0): ridged self-affine relief with warped fracture/strata bands,
+    // crags darker in their hollows.
     {
         Field h(n);
         std::vector<double> m(px * 4);
@@ -203,7 +208,15 @@ DetailTiles make_detail_tiles(const World &world, double base_texel_km, int size
             for (int i = 0; i < n; i++) {
                 double x, y;
                 xy(i, j, x, y);
-                h.at(i, j) = 0.6 * fbm(seed + 11, 4, 7, 0.55, x, y, true) + 0.4 * fbm(seed + 12, 8, 6, 0.6, x, y);
+                const double wx = x + 0.05 * fbm(seed + 10, 3, 4, 0.5, x, y);
+                const double wy = y + 0.05 * fbm(seed + 15, 3, 4, 0.5, x, y);
+                const double ux = wx - std::floor(wx), uy = wy - std::floor(wy);
+                const double ridged = fbm(seed + 11, 4, 7, 0.55, ux, uy, true);
+                const double fine = fbm(seed + 12, 8, 6, 0.6, x, y);
+                double ph = 5.0 * ux + 2.0 * uy + 0.35 * fbm(seed + 16, 4, 3, 0.5, x, y);
+                ph -= std::floor(ph);
+                const double strata = 0.08 * std::sin(TAU * ph);
+                h.at(i, j) = 0.60 * ridged + 0.32 * fine + strata;
             }
         Field low = blur(h, 4);
         for (int j = 0; j < n; j++)
@@ -211,17 +224,17 @@ DetailTiles make_detail_tiles(const World &world, double base_texel_km, int size
                 double x, y;
                 xy(i, j, x, y);
                 const double cavity = std::clamp((h.at(i, j) - low.at(i, j)) * 6.0, -0.5, 0.5);
-                const double tone = 1.0 + 0.3 * fbm(seed + 13, 6, 5, 0.6, x, y) + 0.5 * cavity;
-                const double warm = 0.05 * fbm(seed + 14, 3, 4, 0.5, x, y);
+                const double tone = 1.0 + 0.30 * fbm(seed + 13, 6, 5, 0.6, x, y) + 0.50 * cavity;
+                const double warm = 0.06 * fbm(seed + 14, 3, 4, 0.5, x, y);
                 const std::size_t k = (std::size_t(j) * std::size_t(n) + std::size_t(i)) * 4;
                 m[k] = std::max(tone * (1 + warm), 0.05), m[k + 1] = std::max(tone, 0.05), m[k + 2] = std::max(tone * (1 - warm), 0.05);
                 m[k + 3] = 1.0 - 0.3 * cavity;
             }
-        finish(h, 0.6, t.normal[0]);
+        finish(h, 0.55, t.normal[0]);
         finish_albedo(m, n, t.albedo[0]);
     }
 
-    // Soil, regolith, sand.
+    // Soil / desert / regolith (1).
     {
         Field h(n);
         std::vector<double> m(px * 4, 1.0);
@@ -229,7 +242,7 @@ DetailTiles make_detail_tiles(const World &world, double base_texel_km, int size
             for (int i = 0; i < n; i++) {
                 double x, y;
                 xy(i, j, x, y);
-                h.at(i, j) = 0.02 * fbm(seed + 21, 8, 6, 0.5, x, y);
+                h.at(i, j) = 0.025 * fbm(seed + 21, 6, 7, 0.55, x, y);
             }
         std::vector<double> bright(px, 0.0);
         if (craters > 0.05) {
@@ -267,25 +280,33 @@ DetailTiles make_detail_tiles(const World &world, double base_texel_km, int size
                     }
             }
         }
+        std::vector<double> dune_crest(px, 0.0);
         if (wind > 0) {
-            // Two trains of ripples and dunes (integer wave vectors keep the
-            // tile periodic): asymmetric, a gentle stoss and a steep lee.
+            // Strongly domain-warped desert dune ergs mixed with stony/alluvial flats
+            // and shallow wadi channels (integer wave vectors keep the tile periodic).
             for (int j = 0; j < n; j++)
                 for (int i = 0; i < n; i++) {
                     double x, y;
                     xy(i, j, x, y);
-                    const double warp = 0.08 * fbm(seed + 23, 3, 3, 0.5, x, y);
-                    double s = 0;
-                    const int kx[2] = {7, 29}, ky[2] = {3, 11};
-                    const double amp[2] = {1.0, 0.18};
-                    for (int q = 0; q < 2; q++) {
-                        double ph = (kx[q] * x + ky[q] * y + warp * (q ? 3 : 1));
+                    const double w1 = fbm(seed + 23, 2, 4, 0.55, x, y);
+                    const double w2 = fbm(seed + 27, 3, 4, 0.55, x, y);
+                    double s = 0, crest = 0;
+                    const int kx[3] = {5, 13, 31}, ky[3] = {2, -7, 13};
+                    const double amp[3] = {1.0, 0.45, 0.16};
+                    const double wmul[3] = {0.55, 0.9, 1.3};
+                    for (int q = 0; q < 3; q++) {
+                        double ph = kx[q] * x + ky[q] * y + wmul[q] * (q == 1 ? w2 : w1);
                         ph -= std::floor(ph);
-                        const double saw = ph < 0.75 ? ph / 0.75 : (1 - ph) / 0.25;   // stoss, then lee
-                        s += amp[q] * saw * saw * (3 - 2 * saw) / (kx[q] + ky[q]);
+                        const double saw = ph < 0.72 ? ph / 0.72 : (1 - ph) / 0.28;   // gentle stoss, steep lee
+                        const double prof = saw * saw * (3 - 2 * saw);
+                        s += amp[q] * prof / std::hypot(double(kx[q]), double(ky[q]));
+                        crest += amp[q] * (prof - 0.5);
                     }
-                    const double field = smooth01(0.5 + fbm(seed + 24, 2, 3, 0.5, x, y));   // dune fields and flats
-                    h.at(i, j) += wind * (1 - water) * 0.25 * s * (0.3 + 0.7 * field);
+                    const double erg = smooth01(0.45 + 1.1 * fbm(seed + 24, 2, 4, 0.55, x, y));   // dune seas vs deflation flats
+                    const double wx = x + 0.06 * w1, wy = y + 0.06 * w2;
+                    const double wadi = std::max(0.0, 0.25 - std::abs(fbm(seed + 28, 4, 5, 0.55, wx - std::floor(wx), wy - std::floor(wy))));
+                    h.at(i, j) += wind * (0.20 * s * (0.15 + 0.85 * erg) - 0.04 * wadi * (1 - 0.7 * erg));
+                    dune_crest[std::size_t(j) * std::size_t(n) + std::size_t(i)] = wind * (0.12 * crest * erg - 0.35 * wadi * (1 - erg));
                 }
         }
         for (int j = 0; j < n; j++)
@@ -293,38 +314,60 @@ DetailTiles make_detail_tiles(const World &world, double base_texel_km, int size
                 double x, y;
                 xy(i, j, x, y);
                 const std::size_t q = std::size_t(j) * std::size_t(n) + std::size_t(i), k = q * 4;
-                const double tone = 1.0 + 0.25 * fbm(seed + 25, 4, 5, 0.6, x, y) + std::min(bright[q], 0.35) * craters;
-                const double ox = 0.06 * fbm(seed + 26, 3, 4, 0.5, x, y);
-                m[k] = tone * (1 + ox), m[k + 1] = tone, m[k + 2] = tone * (1 - ox), m[k + 3] = 1.0;
+                const double grain = fbm(seed + 25, 4, 6, 0.6, x, y);
+                const double tone = std::max(1.0 + 0.22 * grain + dune_crest[q] + std::min(bright[q], 0.35) * craters, 0.15);
+                const double ox = 0.07 * fbm(seed + 26, 3, 5, 0.55, x, y) - 0.15 * dune_crest[q];
+                m[k] = tone * (1 + ox), m[k + 1] = tone, m[k + 2] = tone * (1 - ox);
+                m[k + 3] = 1.0 - 0.15 * dune_crest[q];
             }
-        finish(h, 0.15 + 0.1 * craters, t.normal[1]);
+        finish(h, 0.18 + 0.10 * craters, t.normal[1]);
         finish_albedo(m, n, t.albedo[1]);
     }
 
-    // Ice: a sheet broken by cracks, with gentle swells; cracks bluer, rougher.
+    // Ice and snow (2): airless cryo-shells keep warped tectonic fractures;
+    // worlds with atmosphere get wind-scoured sastrugi, snowdrifts and subtle
+    // warped crevasse bands (no stained-glass Voronoi polygons).
     {
         Field h(n);
         std::vector<double> m(px * 4);
+        const double snowy = smooth01((std::log10(std::max(bar, 1e-9)) + 2.5) / 1.0);   // 0 airless, 1 from ~30 mbar
         for (int j = 0; j < n; j++)
             for (int i = 0; i < n; i++) {
                 double x, y;
                 xy(i, j, x, y);
+                const double wx = x + 0.05 * fbm(seed + 35, 3, 4, 0.55, x, y);
+                const double wy = y + 0.05 * fbm(seed + 36, 3, 4, 0.55, x, y);
+                const double ux = wx - std::floor(wx), uy = wy - std::floor(wy);
                 double f1, f2, g1, g2;
-                worley(seed + 31, 6, x, y, f1, f2);
-                worley(seed + 32, 24, x, y, g1, g2);
+                worley(seed + 31, 6, ux, uy, f1, f2);
+                worley(seed + 32, 24, ux, uy, g1, g2);
                 const double crack = std::exp(-std::pow((f2 - f1) / 0.05, 2)), fine = std::exp(-std::pow((g2 - g1) / 0.08, 2));
-                h.at(i, j) = 0.03 * fbm(seed + 33, 3, 5, 0.5, x, y) - 0.012 * crack - 0.003 * fine;
-                const double c = std::max(crack, 0.5 * fine);
+                const double c_shell = std::max(crack, 0.5 * fine);
+                // Sastrugi and drifts for snowy worlds: warped wind ripples + gentle swells.
+                const double sw = fbm(seed + 37, 3, 4, 0.55, x, y);
+                double sp1 = 6.0 * x + 2.0 * y + 0.65 * sw;
+                sp1 -= std::floor(sp1);
+                double sp2 = 17.0 * x + 7.0 * y + 1.1 * sw;
+                sp2 -= std::floor(sp2);
+                const double sastrugi = 0.5 * std::sin(TAU * sp1) + 0.25 * std::sin(TAU * sp2);
+                const double drift = fbm(seed + 33, 3, 6, 0.55, ux, uy);
+                const double crevasse = std::exp(-std::pow(fbm(seed + 38, 4, 4, 0.5, ux, uy) / 0.09, 2)) *
+                                        smooth01(0.4 + fbm(seed + 39, 2, 3, 0.5, x, y));
+                const double h_shell = 0.03 * drift - 0.012 * crack - 0.003 * fine;
+                const double h_snow = 0.025 * drift + 0.006 * sastrugi - 0.005 * crevasse;
+                h.at(i, j) = (1 - snowy) * h_shell + snowy * h_snow;
+                const double c = (1 - snowy) * c_shell + snowy * (0.28 * crevasse);
                 const std::size_t k = (std::size_t(j) * std::size_t(n) + std::size_t(i)) * 4;
-                const double tone = 1.0 + 0.05 * fbm(seed + 34, 5, 4, 0.5, x, y) - 0.25 * c;
+                const double tone = 1.0 + 0.06 * fbm(seed + 34, 5, 5, 0.55, x, y) + snowy * 0.04 * sastrugi - 0.22 * c;
                 m[k] = tone * (1 - 0.12 * c), m[k + 1] = tone * (1 - 0.04 * c), m[k + 2] = tone * (1 + 0.06 * c);
-                m[k + 3] = 1.0 + 0.6 * c;
+                m[k + 3] = 1.0 + 0.45 * c - snowy * 0.12 * sastrugi;
             }
-        finish(h, 0.15, t.normal[2]);
+        finish(h, 0.14, t.normal[2]);
         finish_albedo(m, n, t.albedo[2]);
     }
 
-    // Plants: crowns in clumps, dark gaps, clearings.
+    // Grassland, steppe, savanna, tundra (3): low-relief rolling plains,
+    // dendritic moisture swales and subtle ecological patchiness (no tree crowns).
     {
         Field h(n);
         std::vector<double> m(px * 4);
@@ -332,23 +375,93 @@ DetailTiles make_detail_tiles(const World &world, double base_texel_km, int size
             for (int i = 0; i < n; i++) {
                 double x, y;
                 xy(i, j, x, y);
-                double f1, f2;
-                uint64_t id = 0;
-                worley(seed + 41, 96, x, y, f1, f2, &id);
-                const double crown = std::sqrt(std::max(1 - std::pow(f1 / 0.62, 2), 0.0));
-                const double clump = smooth01(0.55 + 1.2 * fbm(seed + 42, 4, 5, 0.55, x, y));   // stands and clearings
-                h.at(i, j) = clump * (0.004 * crown) + 0.01 * fbm(seed + 43, 4, 4, 0.5, x, y);
-                const double hue = double(id & 0xFF) / 255.0 - 0.5;
-                const double lit = clump * (0.55 + 0.6 * crown) + (1 - clump) * (1.25 + 0.1 * hue);   // gaps in shade, clearings paler
+                const double wx = x + 0.05 * fbm(seed + 61, 3, 4, 0.55, x, y);
+                const double wy = y + 0.05 * fbm(seed + 62, 3, 4, 0.55, x, y);
+                const double ux = wx - std::floor(wx), uy = wy - std::floor(wy);
+                const double roll = fbm(seed + 63, 4, 6, 0.55, ux, uy);
+                // Dendritic drainage/moisture swales: low valleys greener and slightly smoother.
+                const double swale = std::exp(-std::pow(fbm(seed + 64, 5, 5, 0.55, ux, uy) / 0.18, 2));
+                const double fine = fbm(seed + 65, 16, 5, 0.6, x, y);
+                h.at(i, j) = 0.025 * roll - 0.012 * swale + 0.008 * fine;
+                const double patch = fbm(seed + 66, 6, 5, 0.58, ux, uy);
+                const double tone = std::max(1.0 + 0.16 * patch - 0.14 * swale + 0.08 * fine, 0.2);
+                const double dry = 0.07 * patch - 0.06 * swale;
                 const std::size_t k = (std::size_t(j) * std::size_t(n) + std::size_t(i)) * 4;
-                m[k] = lit * (1 + 0.15 * hue + 0.2 * (1 - clump)), m[k + 1] = lit, m[k + 2] = lit * (1 - 0.15 * hue);
-                m[k + 3] = 1.0;
+                m[k] = tone * (1 + dry), m[k + 1] = tone * (1 + 0.03 * swale), m[k + 2] = tone * (1 - 0.8 * dry);
+                m[k + 3] = 1.0 + 0.12 * patch - 0.10 * swale;
             }
-        finish(h, 0.3, t.normal[3]);
+        finish(h, 0.12, t.normal[3]);
         finish_albedo(m, n, t.albedo[3]);
     }
 
-    // Cloud: cumulus cells in rows and clumps, billowing (Worley cells at two
+    // Forest (4): scale-invariant fractal canopy stands, wooded ridges,
+    // riverine valleys and clearings (multi-octave billowed/ridged fBm, no
+    // fixed-size Worley circles that read as bubbles from orbit).
+    {
+        Field h(n);
+        std::vector<double> m(px * 4);
+        for (int j = 0; j < n; j++)
+            for (int i = 0; i < n; i++) {
+                double x, y;
+                xy(i, j, x, y);
+                const double wx = x + 0.04 * fbm(seed + 41, 3, 4, 0.55, x, y);
+                const double wy = y + 0.04 * fbm(seed + 42, 3, 4, 0.55, x, y);
+                const double ux = wx - std::floor(wx), uy = wy - std::floor(wy);
+                const double stands = fbm(seed + 43, 4, 7, 0.58, ux, uy, true);
+                const double canopy = fbm(seed + 44, 12, 6, 0.62, x, y);
+                const double clearing = smooth01(0.25 + 1.1 * fbm(seed + 45, 3, 4, 0.55, ux, uy));   // 1 wooded, 0 clearing
+                h.at(i, j) = 0.035 * stands * (0.4 + 0.6 * clearing) + 0.018 * canopy;
+            }
+        Field low = blur(h, 5);
+        for (int j = 0; j < n; j++)
+            for (int i = 0; i < n; i++) {
+                double x, y;
+                xy(i, j, x, y);
+                const double cavity = std::clamp((h.at(i, j) - low.at(i, j)) * 18.0, -0.5, 0.5);
+                const double clearing = smooth01(0.25 + 1.1 * fbm(seed + 45, 3, 4, 0.55, x, y));
+                const double vary = fbm(seed + 46, 8, 5, 0.6, x, y);
+                const double tone = std::max(1.0 + 0.28 * cavity + 0.16 * vary + 0.18 * (1 - clearing), 0.15);
+                const double warm = 0.08 * (1 - clearing) + 0.06 * vary;
+                const std::size_t k = (std::size_t(j) * std::size_t(n) + std::size_t(i)) * 4;
+                m[k] = tone * (1 + warm), m[k + 1] = tone, m[k + 2] = tone * (1 - warm);
+                m[k + 3] = 1.0 - 0.15 * cavity;
+            }
+        finish(h, 0.28, t.normal[4]);
+        finish_albedo(m, n, t.albedo[4]);
+    }
+
+    // Water (5): multi-scale directional ocean swell and capillary chop,
+    // modulated by broad wind-gust / calm-slick patches. Neutral albedo RGB;
+    // roughness and gentle normal breakup give orbital oceans realistic glint.
+    {
+        Field h(n);
+        std::vector<double> m(px * 4, 1.0);
+        const int kx[5] = {5, -9, 14, -23, 37}, ky[5] = {3, 6, -11, -15, 29};
+        const double amp[5] = {1.0, 0.65, 0.42, 0.26, 0.15};
+        for (int j = 0; j < n; j++)
+            for (int i = 0; i < n; i++) {
+                double x, y;
+                xy(i, j, x, y);
+                const double gust = smooth01(0.5 + 1.1 * fbm(seed + 71, 2, 4, 0.55, x, y));   // calm slicks vs windy sea
+                const double warp = 0.25 * fbm(seed + 72, 3, 3, 0.5, x, y);
+                double s = 0;
+                for (int q = 0; q < 5; q++) {
+                    const double ph = TAU * (kx[q] * x + ky[q] * y) + warp * (q + 1);
+                    // Slightly sharpened wave crests.
+                    const double w = std::sin(ph);
+                    s += amp[q] * (w + 0.2 * w * w) / std::hypot(double(kx[q]), double(ky[q]));
+                }
+                const double chop = 0.025 * fbm(seed + 73, 16, 5, 0.6, x, y);
+                h.at(i, j) = (0.35 + 0.65 * gust) * (s + chop);
+                const std::size_t k = (std::size_t(j) * std::size_t(n) + std::size_t(i)) * 4;
+                m[k] = m[k + 1] = m[k + 2] = 1.0;
+                m[k + 3] = 0.72 + 0.56 * gust;   // calmer slicks sharper glint, windy patches broader
+            }
+        finish(h, 0.07, t.normal[5]);
+        finish_albedo(m, n, t.albedo[5]);
+    }
+
+    // Cloud (6): cumulus cells in rows and clumps, billowing (Worley cells at two
     // scales over a warped field), as a density that erodes the cover's thin
     // parts and leaves thick cloud whole; its tops bulge where it is dense.
     {
@@ -368,8 +481,8 @@ DetailTiles make_detail_tiles(const World &world, double base_texel_km, int size
                 const std::size_t k = (std::size_t(j) * std::size_t(n) + std::size_t(i)) * 4;
                 m[k] = m[k + 1] = m[k + 2] = dens, m[k + 3] = 1.0;
             }
-        finish(h, 0.6, t.normal[4]);
-        finish_albedo(m, n, t.albedo[4]);
+        finish(h, 0.6, t.normal[6]);
+        finish_albedo(m, n, t.albedo[6]);
     }
     return t;
 }

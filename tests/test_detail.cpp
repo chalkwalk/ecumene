@@ -41,5 +41,18 @@ int main()
     // Wind works the soil where there is air: the Martian tile differs from the Moon's.
     DetailTiles c = make_detail_tiles(mars, 2.67, n);
     CHECK(c.normal[1] != a.normal[1]);
+    // Earth's water tile has neutral albedo, wave normals, and roughness variation;
+    // its ice tile shifts from airless fractures to snowy sastrugi.
+    const World earth =
+        parse_world("look = 1\nseed = 11\n[body]\nradius_km = 6371\n[composition]\nwater = 2.7\natmosphere_bar = 1\n", "earth");
+    DetailTiles e = make_detail_tiles(earth, 9.7, n);
+    CHECK(e.normal[2] != a.normal[2]);
+    double water_r_dev = 0, water_n_xy = 0;
+    for (int t = 0; t < n * n; t++) {
+        water_r_dev = std::max(water_r_dev, std::abs(double(e.albedo[5][std::size_t(t) * 4]) - 0.5));
+        water_n_xy = std::max(water_n_xy, std::hypot(double(e.normal[5][std::size_t(t) * 3]), double(e.normal[5][std::size_t(t) * 3 + 1])));
+    }
+    CHECK(water_r_dev < 0.01);
+    CHECK(water_n_xy > 0.02);
     return test_result("detail");
 }

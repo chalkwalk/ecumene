@@ -112,11 +112,11 @@ std::vector<std::string> write_snis(const World &world, const BakedWorld &b, con
     const double cover = b.air ? b.air_cover : 0.0;
     const double deck = smooth01((cover - 0.5) / 0.45);
 
-    std::vector<uint8_t> albedo, normal, orm, clouds, emission, detail;
+    std::vector<uint8_t> albedo, normal, orm, clouds, emission, detail, detail2;
     const std::size_t px = static_cast<std::size_t>(size) * size;
     for (int file = 0; file < 6; file++) {
         albedo.assign(px * 3, 0), normal.assign(px * 3, 0), orm.assign(px * 4, 0);
-        clouds.assign(px * 4, 0), emission.assign(px * 4, 0), detail.assign(px * 4, 0);
+        clouds.assign(px * 4, 0), emission.assign(px * 4, 0), detail.assign(px * 4, 0), detail2.assign(px * 3, 0);
         for (int j = 0; j < size; j++)
             for (int i = 0; i < size; i++) {
                 const std::size_t k = static_cast<std::size_t>(j) * size + i;
@@ -171,18 +171,25 @@ std::vector<std::string> write_snis(const World &world, const BakedWorld &b, con
                         clouds[k * 4 + ch] = srgb_byte(c[ch]);
                     clouds[k * 4 + 3] = byte(c[3] * (1 - deck));
                 }
-                if (!b.detail.empty()) {   // the detail tiles' mask; under a deck, none
-                    // The lab premultiplies a cube's colour by its alpha, so: alpha
-                    // the share of ground with any tile, rgb rock, soil and ice as
-                    // shares of that; premultiplied they are their own weights, and
-                    // plants are alpha less the three.
+                if (!b.detail.empty()) {   // the detail tiles' masks; under a deck, none
+                    // The lab premultiplies a 4-channel cube's colour by its alpha, so
+                    // detail1 packs rock, soil, ice as shares of alpha = rock+soil+ice+grass
+                    // (grass = alpha - r - g - b). detail2 is 3-channel RGB (unpremultiplied):
+                    // r = forest, g = water.
                     float w[4];
                     sample_map(b.detail, n, e.x, e.y, e.z, w);
-                    const double land = std::min(1.0, double(w[0]) + w[1] + w[2] + w[3]) * (1 - deck);
-                    const double sum = std::max(double(w[0]) + w[1] + w[2] + w[3], 1e-6);
+                    const double sum4 = std::min(1.0, double(w[0]) + w[1] + w[2] + w[3]);
+                    const double denom = std::max(sum4, 1e-6);
                     for (int ch = 0; ch < 3; ch++)
-                        detail[k * 4 + ch] = byte(w[ch] / sum);
-                    detail[k * 4 + 3] = byte(land);
+                        detail[k * 4 + ch] = byte(w[ch] / denom);
+                    detail[k * 4 + 3] = byte(sum4 * (1 - deck));
+                    if (!b.detail2.empty()) {
+                        float w2[4];
+                        sample_map(b.detail2, n, e.x, e.y, e.z, w2);
+                        detail2[k * 3 + 0] = byte(w2[0] * (1 - deck));
+                        detail2[k * 3 + 1] = byte(w2[1] * (1 - deck));
+                        detail2[k * 3 + 2] = 0;
+                    }
                 }
                 if (!b.emission.empty()) {
                     float l[4];
@@ -208,8 +215,11 @@ std::vector<std::string> write_snis(const World &world, const BakedWorld &b, con
             put("clouds", 4, clouds);
         if (!b.emission.empty())
             put("emission", 4, emission);
-        if (!b.detail.empty() && deck < 1)
+        if (!b.detail.empty() && deck < 1) {
             put("detail", 4, detail);
+            if (!b.detail2.empty())
+                put("detail2", 3, detail2);
+        }
     }
 
     // The planet: its kind, its air for the lab's scattering, its clouds'
@@ -276,7 +286,8 @@ std::vector<std::string> write_snis(const World &world, const BakedWorld &b, con
     if (!b.detail.empty() && deck < 1) {
         const DetailTiles tiles = make_detail_tiles(world, radius * 1.5707963267948966 / size);
         write_detail_tiles(tiles, stem + "-", "-", files);
-        t << "detail_km " << tiles.tile_km << "\ndetail_mask premultiplied: rgb rock soil ice, plants a-r-g-b\n";
+        t << "detail_km " << tiles.tile_km
+          << "\ndetail_mask premultiplied: rgb rock soil ice, grass a-r-g-b; detail2 rgb: forest water\n";
     }
     if (b.ring.size > 0) {
         files.push_back(stem + "-ring.png");
