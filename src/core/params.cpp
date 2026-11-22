@@ -50,7 +50,7 @@ void add_rock_params(std::vector<Param> &params)
     for (const rock::RockParam &r : rock::rock_params()) {
         std::string k = r.key;
         if (k == "radius_km" || k == "gravity" || k == "water_km" || k == "insolation" || k == "rotation_h" ||
-            k == "atmosphere_bar" || k == "obliquity_deg" || k == "season")
+            k == "atmosphere_bar" || k == "obliquity_deg" || k == "season" || k == "tidally_locked")
             continue;
         keys.push_back("rock." + k);
         params.push_back({keys.back().c_str(), r.integer ? ParamKind::Integer : ParamKind::Number,
@@ -88,7 +88,7 @@ const std::vector<Param> &world_params()
          "ice, plants, the rain belts and the monsoons follow the season. Unset: the year's mean.",
          true},
         {"body.tidally_locked", K::Boolean, "", 0, 0,
-         "One face always toward the star: a day side and a night side instead of bands.", false},
+         "One face always toward the star: a day side and a night side instead of bands.", true},
         {"body.age_gyr", K::Number, "Gyr", 0.01, 13,
          "Age. Older surfaces carry more craters and more weathering.", false},
 

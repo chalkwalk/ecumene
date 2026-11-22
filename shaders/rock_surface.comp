@@ -42,16 +42,26 @@ layout(set = 2, binding = 1) uniform Surface {
     float uSeasonOn;   // 1: a time of year is shown; 0: the year's mean
     float uSeason;     // the northern hemisphere's swing from the mean, in Earth's (+1: its summer)
     float uBeltShift;  // degrees the rain belt has moved north with the sun
+    float uTidalLock;  // 1: sub-stellar point fixed at +x (eyeball day/night climate)
+    float uPadT0, uPadT1, uPadT2;
 };
 
 // Mean annual temperature: warm equator, cold poles (40 K apart on Earth;
 // less on a slow-spinning world, whose wide Hadley cells carry the heat
 // poleward, more on a fast one), colder with height above the sea (6.5 K a
-// km).
+// km). When tidally locked, temperature radiates outward from the sub-stellar
+// point (+x) to the frozen anti-stellar hemisphere (-x).
 float temperature(vec3 d, float h)
 {
-    float contrast = 40.0 * clamp(sqrt(30.0 / uHadley), 0.5, 1.6) * uTilt;
     float lapse = uLapse * (max(h, uSea) - uSurfaceKm);
+    if (uTidalLock > 0.5) {
+        float mu = d.x;   // +1 sub-stellar noon, 0 terminator ring, -1 midnight
+        float air_damp = 1.0 - 0.35 * smooth01(uLapse / 6.5);
+        float day_night = (uTmean > 500.0 ? 0.35 * uTmean : 68.0) * air_damp;
+        float hot_eye = (uTmean > 500.0 ? 0.15 * uTmean : 22.0) * max(mu, 0.0) * max(mu, 0.0);
+        return uTmean + day_night * mu + hot_eye - lapse;
+    }
+    float contrast = 40.0 * clamp(sqrt(30.0 / uHadley), 0.5, 1.6) * uTilt;
     return uTmean * (1.0 + contrast / 288.0 * (1.0 / 3.0 - d.y * d.y)) - lapse;
 }
 
@@ -103,6 +113,13 @@ vec3 climate_colour(vec3 d, uint i, float grain, float steep)
     float H = uHadley;
     float storms = 0.6 * (1.0 - smooth01((1.57 * H - 80.0) / 10.0));
     float rain = 0.2 + 0.85 * exp(-pow(lat_r / (0.43 * H), 2.0)) + storms * exp(-pow((abs(lat_r) - 1.57 * H) / (0.47 * H), 2.0));
+    if (uTidalLock > 0.5) {
+        // Radial circulation: intense sub-stellar convection and a moist
+        // twilight convergence ring near the terminator, dry on the frozen night side.
+        float sub = smooth01((d.x - 0.25) / 0.55);
+        float twilight = exp(-pow((d.x - 0.12) / 0.32, 2.0));
+        rain = 0.15 + 0.75 * sub + 0.55 * twilight;
+    }
     float monsoon = cl.z * (1.0 + sign(lat) * clamp(uSeasonOn * uSeason, -1.0, 1.0));   // summer's, not winter's
     float river = uRivers * flood[i].y * smooth01((T - 263.0) / 5.0);   // frozen: no running water
     float uneven = 1.0 + 0.4 * fbm(d, 4.0, 5, 0.55);

@@ -291,6 +291,8 @@ rock::RockyDescription rocky_description(const World &world)
         else if (k == "body.season")
             d.values["season"] = v;
     }
+    if (auto it = world.flags.find("body.tidally_locked"); it != world.flags.end() && it->second)
+        d.values["tidally_locked"] = 1.0;
     return d;
 }
 

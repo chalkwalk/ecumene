@@ -1,0 +1,30 @@
+# eyeball: a tidally locked M-dwarf ocean world — warm sub-stellar blue ocean
+# eye, lush temperate twilight ring, vast frozen night-side ice sheet, and a
+# permanent sub-stellar convective cloud anvil.
+look = 1
+seed = 77
+name = "eyeball"
+
+[body]
+radius_km = 6800.0
+gravity = 10.8
+tidally_locked = true
+
+[star]
+insolation = 0.74
+
+[composition]
+water = 2.6
+atmosphere_bar = 0.9
+
+[rock]
+albedo = 0.42
+craters = 0.02
+largest_basin = 300.0
+volcanism = 0.0
+rays = 0.0
+roughness = 0.65
+iron = 0.25
+continents = 0.75
+erosion = 1
+clouds = 0.55

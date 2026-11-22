@@ -110,6 +110,7 @@ const std::vector<RockParam> PARAMS = {
     {"atmosphere_bar", 0, 0, 0, 0, 1000, false, false, true, "composition.atmosphere_bar"},
     {"obliquity_deg", 23.44, 0, 40, 0, 180, false, false, true, "body.obliquity_deg"},
     {"season", -1, -1, -1, -1, 1, false, false, true, "body.season (-1: the year's mean)"},
+    {"tidally_locked", 0, 0, 0, 0, 1, false, false, true, "body.tidally_locked"},
 };
 
 // SplitMix64, with a stream for each purpose.
@@ -820,11 +821,13 @@ BakedWorld bake_rocky(Device &device, const RockyDescription &desc, int size, Ro
             float sea, climate, tmean, hadley;
             float heat_on, crust, lapse, surface_km;
             float tilt, season_on, season, belt_shift;
+            float tidal_lock, pad_t[3];
         } u = {float(R), float(d("iron")), float(d("mare_dark")), float(d("ice")), float(d("dust")), float(d("rust")),
                float(d("sulfur")), float(d("lineae")), float(d("chaos")), float(d("caps")), float(d("tholins")),
                float(d("erosion") > 0 && climate > 0 ? 1 : 0),
                float(sea), float(climate), float(tmean), float(hadley), 1, 0, float(lapse), float(surface_km),
-               float(sky.tilt), float(sky.on), float(sky.season), float(sky.shift)};   // crust: set once the scale is known
+               float(sky.tilt), float(sky.on), float(sky.season), float(sky.shift),
+               float(d("tidally_locked") > 0.5 ? 1.0 : 0.0), {0, 0, 0}};   // crust: set once the scale is known
         Kernel::Layout layout;
         layout.read_buffers = 6;
         layout.written = 7;
@@ -868,10 +871,11 @@ BakedWorld bake_rocky(Device &device, const RockyDescription &desc, int size, Ro
             float top[8][4];
             float storm[4][4];
             float sea, climate, hadley, shift;
-            float monsoon, pad[3];
+            float monsoon, tidal_lock, pad[2];
         } u = {};
         u.sea = float(sea), u.climate = float(climate), u.hadley = float(hadley), u.shift = float(sky.shift);
         u.monsoon = float(sky.on * std::clamp(sky.season, -1.0, 1.0));
+        u.tidal_lock = float(d("tidally_locked") > 0.5 ? 1.0 : 0.0);
         u.clouds = float(d("clouds"));
         u.caps = float(d("caps"));
         u.tops = int32_t(std::min<std::size_t>(tops.size(), 8));

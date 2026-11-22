@@ -1,0 +1,31 @@
+# arid_eyeball: a hot tidally locked desert world — sun-baked ochre sub-stellar
+# desert, narrow habitable green terminator ring, and a frozen midnight ice cap.
+look = 1
+seed = 83
+name = "arid_eyeball"
+
+[body]
+radius_km = 6200.0
+gravity = 9.5
+tidally_locked = true
+
+[star]
+insolation = 1.45
+
+[composition]
+water = 0.25
+atmosphere_bar = 0.6
+
+[rock]
+albedo = 0.34
+craters = 0.08
+largest_basin = 400.0
+volcanism = 0.0
+rays = 0.0
+roughness = 0.85
+iron = 0.45
+dust = 0.35
+rust = 0.65
+continents = 0.55
+erosion = 1
+clouds = 0.28

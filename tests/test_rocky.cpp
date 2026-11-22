@@ -305,6 +305,31 @@ int main()
     std::fprintf(stderr, "rocky: cloud cover over sea %.2f, over land %.2f\n", over_sea / n_sea, over_land / n_land);
     CHECK(over_sea / n_sea > over_land / n_land);
 
+    // Tidally locked eyeball world: warm sub-stellar (+x) open ocean & cloud anvil,
+    // cold frozen anti-stellar (-x) ice sheet (brighter albedo, thinner cloud).
+    rock::RockyDescription locked = earth;
+    locked.values["tidally_locked"] = 1.0;
+    locked.values["insolation"] = 0.74;
+    locked.values["clouds"] = 0.55;
+    BakedWorld lk = rock::bake_rocky(*device, locked, 64);
+    double day_lum = 0, night_lum = 0, day_cl = 0, night_cl = 0, n_day = 0, n_night = 0;
+    for (int f = 0, t = 0; f < 6; f++)
+        for (int j = 0; j < 64; j++)
+            for (int i = 0; i < 64; i++, t++) {
+                double x = cube_texel_direction(f, i, j, 64).x;
+                const float *c = &lk.albedo[std::size_t(t) * 4];
+                double lum = 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2];
+                double clv = lk.clouds[std::size_t(t) * 4 + 3];
+                if (x > 0.5)
+                    day_lum += lum, day_cl += clv, n_day += 1;
+                else if (x < -0.5)
+                    night_lum += lum, night_cl += clv, n_night += 1;
+            }
+    std::fprintf(stderr, "rocky: tidally locked day/night lum %.3f/%.3f, cloud %.3f/%.3f\n",
+                 day_lum / n_day, night_lum / n_night, day_cl / n_day, night_cl / n_night);
+    CHECK(night_lum / n_night > day_lum / n_day * 1.4);
+    CHECK(day_cl / n_day > night_cl / n_night * 1.5);
+
     // Heat: a cold world has no emission map; the same world at 2000x
     // Earth's sunlight is a lava world, glowing orange (red over blue) in
     // its cracks and pools, and its glow is finite.

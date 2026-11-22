@@ -1,0 +1,25 @@
+# lava_eyeball: a tidally locked ultra-short-period rocky world — permanent
+# molten magma ocean on the day hemisphere, dark cooled basalt crust on the night side.
+look = 1
+seed = 91
+name = "lava_eyeball"
+
+[body]
+radius_km = 7400.0
+gravity = 12.5
+tidally_locked = true
+
+[star]
+insolation = 520.0
+
+[composition]
+atmosphere_bar = 0.0
+
+[rock]
+albedo = 0.12
+craters = 0.35
+largest_basin = 900.0
+volcanism = 0.35
+mare_dark = 0.5
+roughness = 1.1
+iron = 0.35
