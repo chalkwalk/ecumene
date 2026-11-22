@@ -1,0 +1,20 @@
+# hot_jupiter: a Sudarsky Class V hot giant with bright warm silicate/iron
+# mineral clouds over deep alkali vapor, fast broad jets, and strong eddies.
+look = 1
+seed = 91
+name = "hot_jupiter"
+
+[body]
+radius_km = 88000.0
+rotation_hours = 36.0
+gravity = 16.0
+obliquity_deg = 1.5
+
+[giant]
+temperature = 1650.0
+haze = 0.15
+band_contrast = 0.85
+turbulence = 0.85
+activity = 0.65
+storms = 2
+vortices = 12

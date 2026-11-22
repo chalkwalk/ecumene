@@ -1,0 +1,29 @@
+# ocean: a deep-water pelagic world with scattered volcanic island arcs and
+# bright sunlit seas under a humid atmosphere.
+look = 1
+seed = 21
+name = "ocean"
+
+[body]
+radius_km = 7100.0
+gravity = 10.8
+obliquity_deg = 12.0
+
+[star]
+insolation = 1.15
+
+[composition]
+water = 6.2
+atmosphere_bar = 1.5
+
+[rock]
+albedo = 0.10
+craters = 0.002
+largest_basin = 250.0
+volcanism = 0.15
+rays = 0.0
+roughness = 0.7
+iron = 0.35
+continents = 0.75
+erosion = 1
+clouds = 0.55

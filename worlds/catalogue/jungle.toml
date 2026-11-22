@@ -1,0 +1,29 @@
+# jungle: a warm, humid super-Earth with dense tropical-to-temperate forests,
+# braided river systems, and heavy cumulus cover.
+look = 1
+seed = 37
+name = "jungle"
+
+[body]
+radius_km = 7400.0
+gravity = 11.4
+obliquity_deg = 8.0
+
+[star]
+insolation = 1.25
+
+[composition]
+water = 3.2
+atmosphere_bar = 1.8
+
+[rock]
+albedo = 0.14
+craters = 0.002
+largest_basin = 250.0
+volcanism = 0.0
+rays = 0.0
+roughness = 0.65
+iron = 0.3
+continents = 1.0
+erosion = 1
+clouds = 0.70

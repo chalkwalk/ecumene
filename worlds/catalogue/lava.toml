@@ -1,0 +1,28 @@
+# lava: a close-in molten rocky world with dark basaltic crust plates,
+# glowing magma rifts, and open lava pools.
+look = 1
+seed = 83
+name = "lava"
+
+[body]
+radius_km = 7200.0
+gravity = 12.2
+obliquity_deg = 2.0
+
+[star]
+insolation = 1800.0
+
+[composition]
+atmosphere_bar = 0.0
+
+[rock]
+albedo = 0.12
+craters = 0.05
+largest_basin = 350.0
+volcanism = 0.5
+mare_dark = 0.4
+rays = 0.0
+roughness = 0.9
+iron = 0.7
+rift = 1.0
+shields = 4

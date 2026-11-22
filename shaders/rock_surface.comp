@@ -129,7 +129,7 @@ vec3 climate_colour(vec3 d, uint i, float grain, float steep)
     // (above a noisy treeline), with a crisp transition so cordilleras stand
     // out sharply from lowland forests and grasslands below the snowline.
     float treel = 1.4 + 0.35 * fbm(d, 18.0, 4, 0.55);
-    float alpine = max(steep, smooth01((h - uSea - treel) / 0.55));
+    float alpine = max(steep, smooth01((h - max(uSea, uSurfaceKm) - treel) / 0.55));
     vec3 mtn_rock = mix(vec3(0.18, 0.16, 0.15), vec3(0.44, 0.40, 0.36), grain);
     land = mix(land, mtn_rock, 0.90 * alpine);
     float snow = smooth01((264.0 - T) / 4.0);   // polar ice sheets and alpine snowfields
@@ -344,7 +344,7 @@ void main()
     // Where water weathers the ground, soil and trees thin sharply on high ground:
     // alpine rock and scree above a noisy treeline.
     float rock_line = 1.3 + 0.35 * fbm(d, 18.0, 4, 0.55);
-    steep = max(steep, uClimate * smooth01((height[i] - uSea - rock_line) / 0.50));
+    steep = max(steep, uClimate * smooth01((height[i] - max(uSea, uSurfaceKm) - rock_line) / 0.50));
 
     // Under the sea: a flat, glossy surface at sea level (the sea floor's
     // depth is in the albedo's colour). On wet worlds, accentuate macro land
