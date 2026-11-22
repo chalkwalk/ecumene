@@ -324,7 +324,7 @@ DetailTiles make_detail_tiles(const World &world, double base_texel_km, int size
                 m[k] = tone * (1 + ox), m[k + 1] = tone, m[k + 2] = tone * (1 - ox);
                 m[k + 3] = 1.0 - 0.20 * dune_crest[q] + 0.12 * hamada;
             }
-        finish(h, 0.20 + 0.10 * craters, t.normal[1]);
+        finish(h, 0.10 + 0.15 * craters, t.normal[1]);
         finish_albedo(m, n, t.albedo[1]);
     }
 
