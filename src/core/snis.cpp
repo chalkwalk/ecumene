@@ -112,11 +112,15 @@ std::vector<std::string> write_snis(const World &world, const BakedWorld &b, con
     const double cover = b.air ? b.air_cover : 0.0;
     const double deck = smooth01((cover - 0.5) / 0.45);
 
-    std::vector<uint8_t> albedo, normal, orm, clouds, emission, detail, detail2;
+    std::vector<uint8_t> albedo, normal, orm, clouds, emission, detail, detail2, height;
+    const bool has_height = !b.height.empty() && deck < 1 && b.height_max_m > b.height_min_m + 10.0;
+    const double h_span = std::max(b.height_max_m - b.height_min_m, 1.0);
     const std::size_t px = static_cast<std::size_t>(size) * size;
     for (int file = 0; file < 6; file++) {
         albedo.assign(px * 3, 0), normal.assign(px * 3, 0), orm.assign(px * 4, 0);
         clouds.assign(px * 4, 0), emission.assign(px * 4, 0), detail.assign(px * 4, 0), detail2.assign(px * 3, 0);
+        if (has_height)
+            height.assign(px * 3, 0);
         for (int j = 0; j < size; j++)
             for (int i = 0; i < size; i++) {
                 const std::size_t k = static_cast<std::size_t>(j) * size + i;
@@ -199,6 +203,12 @@ std::vector<std::string> write_snis(const World &world, const BakedWorld &b, con
                     detail[k * 4 + 2] = 0;
                     detail[k * 4 + 3] = 255;
                 }
+                if (has_height) {
+                    float hv[4];
+                    sample_map(b.height, n, e.x, e.y, e.z, hv);
+                    const uint8_t hb = byte((double(hv[0]) - b.height_min_m) / h_span);
+                    height[k * 3 + 0] = height[k * 3 + 1] = height[k * 3 + 2] = hb;
+                }
                 if (!b.emission.empty()) {
                     float l[4];
                     sample_map(b.emission, n, e.x, e.y, e.z, l);
@@ -225,6 +235,8 @@ std::vector<std::string> write_snis(const World &world, const BakedWorld &b, con
             put("emission", 4, emission);
         put("detail", 4, detail);
         put("detail2", 3, detail2);
+        if (has_height)
+            put("height", 3, height);
     }
 
     // The planet: its kind, its air for the lab's scattering, its clouds'
@@ -297,6 +309,8 @@ std::vector<std::string> write_snis(const World &world, const BakedWorld &b, con
     t << "cloud_height " << (b.clouds.empty() || deck >= 1 ? 0.0 : CLOUD_TOP_KM / radius) << "\n";
     if (!b.emission.empty())
         t << "emission nits\n";
+    if (has_height)
+        t << "height_min_km " << b.height_min_m / 1000.0 << "\nheight_max_km " << b.height_max_m / 1000.0 << "\n";
     // The detail tiles: PREFIX-detail-MATERIAL-{albedo,normal}.png, the tile's
     // span in km (sampled again at 1/8 and 1/64 of it), the mask's channels.
     {
