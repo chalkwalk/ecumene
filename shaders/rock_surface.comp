@@ -236,9 +236,16 @@ vec3 albedo(vec3 d, uint i, float steep)
     }
     if (uCaps > 0.0) {
         float lat = degrees(asin(clamp(d.y, -1.0, 1.0)));
-        float edge = abs(lat) + 2.2 * fbm(d, 6.0, 4, 0.5);
-        float limit = lat > 0.0 ? uCaps : uCaps + 3.0;
-        float cap = smooth01((edge - limit) / 3.0);
+        // Feathered, terrain-coupled cap edge: higher ground holds frost further
+        // equatorward, and seasons sublimate the summer cap while growing the
+        // winter frost cap (at 90 deg obliquity, one huge winter cap and none
+        // at the summer pole).
+        float hemi = lat >= 0.0 ? 1.0 : -1.0;
+        float sw = uSeasonOn * uSeason * hemi;   // > 0 in this hemisphere's summer, < 0 in winter
+        float shift = sw > 0.0 ? 14.0 * sw : 18.0 * sw;
+        float edge = abs(lat) + 2.6 * fbm(d, 6.0, 5, 0.55) + 0.8 * (height[i] - uSurfaceKm);
+        float limit = (lat > 0.0 ? uCaps : uCaps + 3.0) + shift;
+        float cap = smooth01((edge - limit) / 3.5);
         c = mix(c, vec3(3.4, 3.4, 3.45), cap);
         g_ice = max(g_ice, cap);
     }

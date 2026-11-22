@@ -277,6 +277,20 @@ int main()
     double p_up = band(up, 0.9, 1.0) / band(up, -0.3, 0.3), p_tip = band(tip, 0.9, 1.0) / band(tip, -0.3, 0.3);
     std::fprintf(stderr, "rocky: polar over equatorial brightness: no tilt %.2f, 90 degrees %.2f\n", p_up, p_tip);
     CHECK(p_up > p_tip);   // a world on its side has warm poles: less ice
+
+    // Dry world seasonal polar caps (Mars at 90 deg obliquity): one huge winter
+    // cap, summer cap sublimated away, flipping cleanly half an orbit later.
+    rock::RockyDescription mars90;
+    mars90.seed = 4;
+    mars90.values = {{"radius_km", 3390}, {"gravity", 3.71}, {"albedo", 0.25}, {"dust", 0.9}, {"rust", 1.0},
+                     {"caps", 80.0}, {"insolation", 0.431}, {"atmosphere_bar", 0.006}, {"obliquity_deg", 90}};
+    mars90.values["season"] = 0.0;   // northern summer -> south winter cap
+    BakedWorld m_nsum = rock::bake_rocky(*device, mars90, 64);
+    mars90.values["season"] = 0.5;   // northern winter -> north winter cap
+    BakedWorld m_nwin = rock::bake_rocky(*device, mars90, 64);
+    double r_msu = north_over_south(m_nsum), r_mwi = north_over_south(m_nwin);
+    std::fprintf(stderr, "rocky: Mars 90 deg N/S brightness: N-summer %.3f, N-winter %.3f\n", r_msu, r_mwi);
+    CHECK(r_msu < 0.7 && r_mwi > 1.4);
     // Weather follows the water: more cloud over the sea than over land.
     rock::RockyDescription cloudy = earth;
     cloudy.values["clouds"] = 0.6;
