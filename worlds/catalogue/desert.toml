@@ -13,18 +13,18 @@ obliquity_deg = 28.0
 insolation = 1.35
 
 [composition]
-water = 0.25
+water = 0.08
 atmosphere_bar = 0.75
 
 [rock]
-albedo = 0.24
+albedo = 0.28
 craters = 0.04
 largest_basin = 400.0
 volcanism = 0.05
 rays = 0.0
 roughness = 0.85
 iron = 0.55
-continents = 1.0
+continents = 0.35
 rift = 0.8
 dust = 0.4
 rust = 0.65
