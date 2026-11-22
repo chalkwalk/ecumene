@@ -138,8 +138,8 @@ vec3 climate_colour(vec3 d, uint i, float grain, float steep)
     float snow = smooth01((264.0 - T) / 4.0);   // polar ice sheets and alpine snowfields
     // The season's snow, where it is freezing now; trees hide some of it.
     snow = max(snow, uSeasonOn * smooth01((266.0 - T_now) / 5.0) * (1.0 - 0.45 * treed * veg));
-    land = mix(land, vec3(0.93, 0.93, 0.93), snow);
-    float rough_land = mix(mix(0.9, 0.8, veg), 0.82, snow);
+    land = mix(land, vec3(0.95, 0.96, 0.97), snow);
+    float rough_land = mix(mix(0.9, 0.8, veg), 0.78, snow);
     land = mix(land, vec3(0.03, 0.07, 0.10), 0.75 * smooth01((river - 0.5) / 0.5));   // the river's water
     float depth = uSea - h;
     // The sea: deep blue offshore; over the shelves the floor shows through,
@@ -154,9 +154,9 @@ vec3 climate_colour(vec3 d, uint i, float grain, float steep)
     shallow = mix(shallow, vec3(0.16, 0.38, 0.34), 0.6 * reef);
     vec3 ocean = mix(vec3(0.005, 0.03, 0.13), shallow, shelf * shelf);
     float sea_ice = smooth01((268.0 - T_sea) / 8.0);
-    ocean = mix(ocean, vec3(0.88, 0.89, 0.90), sea_ice);
+    ocean = mix(ocean, vec3(0.90, 0.92, 0.94), sea_ice);
     float sea = smooth01(depth / 0.02);
-    g_rough = mix(rough_land, mix(0.22, 0.70, sea_ice), sea);
+    g_rough = mix(rough_land, mix(0.22, 0.46, sea_ice), sea);
     g_grass = veg * (1.0 - treed) * (1.0 - snow);
     g_forest = veg * treed * (1.0 - snow);
     g_desert_rock = desert_rock * (1.0 - veg) * (1.0 - snow);
@@ -368,17 +368,26 @@ void main()
     imageStore(uAlbedo, t.xy, vec4(surface_albedo, 1.0));
     imageStore(uNormal, t.xy, vec4(tangent, 0.0));
     imageStore(uHeight, t.xy, vec4(h_out * 1000.0, 0.0, 0.0, 0.0));
-    // Smooth bare ice shells are slicker than regolith; fresh melt has a glassy skin (~0.3).
-    float dry_rough = mix(0.9, 0.35, g_smooth_ice);
+    // Multi-layer PBR variation on dry/cratered worlds: smoother basaltic maria,
+    // finer crater-floor dust/ejecta, rougher blocky crater rims & highland rock,
+    // slick bare ice shells, and glassy molten lava skin.
+    float reg = 0.5 + 0.5 * tanh(1.4 * fbm(d + vec3(3.1), 4.5, 4, 0.55));
+    float dry_rough = mix(0.88, 0.96, reg);
+    dry_rough = mix(dry_rough, 0.78, marks[i].x);   // smooth flooded maria
+    dry_rough = mix(dry_rough, 0.82, uDust * (1.0 - steep));   // wind-swept dust sheets
+    dry_rough = mix(dry_rough, 0.84, min(marks[i].y * 1.5, 1.0));   // fresh pulverized ejecta
+    dry_rough = mix(dry_rough, 0.96, steep);   // blocky crater walls & scarps
+    dry_rough = mix(dry_rough, 0.35, g_smooth_ice);   // smooth bare ice shell
     imageStore(uOrm, t.xy, vec4(1.0, mix(mix(dry_rough, g_rough, uClimate), 0.3, g_open * uHeatOn), 0.0, 0.0));
     imageStore(uEmission, t.xy, vec4(light, 0.0));   // occlusion (set on the CPU), roughness, not metal
 
     // The detail tiles' masks: how much of the texel each tile continues.
     // Mask 1: rock, soil (desert/regolith), ice/snow, grass (steppe/savanna/tundra).
-    // Mask 2: forest, water. Open melt takes none (the masks sum to less than 1 there).
+    // Mask 2: forest, water, clearcoat. Open melt takes none (the masks sum to less than 1 there).
     float crust = uHeatOn * melt(d, i);
     float ice = clamp(max(g_ice * (1.0 - uClimate), uClimate * g_snow), 0.0, 1.0);
-    float rock_raw = max(max(steep, crust), uClimate * g_desert_rock);
+    float rocky_patch = (1.0 - uClimate) * (1.0 - marks[i].x) * (1.0 - 0.6 * uDust) * smooth01((reg - 0.35) / 0.35);
+    float rock_raw = max(max(max(steep, crust), uClimate * g_desert_rock), rocky_patch);
     float rock = rock_raw * (1.0 - ice);
     float veg_hold = (1.0 - ice) * (1.0 - rock);
     float grass = uClimate * g_grass * veg_hold;
@@ -393,8 +402,9 @@ void main()
     mask1.z += sea_ice_w * (1.0 - mask1.z);
     float water_w = open_sea * (1.0 - g_open * uHeatOn);
     // Physical clear coat: smooth bare ice (Europa shells, Pluto N2 glaciers),
-    // liquid water, and fresh glassy lava skin; snowy ice stays matte (0).
-    float coat = clamp(max(max(0.60 * g_smooth_ice * (1.0 - uClimate), 0.55 * open_sea), 0.85 * g_open * uHeatOn),
+    // wind-scoured sea ice, liquid water, and fresh glassy lava skin; matte snow stays 0.
+    float coat = clamp(max(max(max(0.60 * g_smooth_ice * (1.0 - uClimate), 0.55 * open_sea),
+                               0.22 * sea_ice_w), 0.85 * g_open * uHeatOn),
                        0.0, 1.0);
     imageStore(uDetail, t.xy, mask1);
     imageStore(uDetail2, t.xy, vec4(forest_w, water_w, coat, 0.0));

@@ -92,7 +92,7 @@
 | `giant.ring_arcs` | integer |  | 0 to 6 | Ringlets broken into clumped arcs. Needs the patched lab. |
 | `giant.ring_spokes` | number |  | 0 to 1 | Dark radial spokes at synchronous orbit, if that lies in the ring. Needs the patched lab. |
 | `giant.ring_stain` | number |  | -1 to 1 | What darkens it: -1 grey carbon, +1 red organics. |
-| `rock.albedo` | number |  | 0.03 to 0.7 | Mean albedo. |
+| `rock.albedo` | number |  | 0.03 to 0.9 | Mean albedo. |
 | `rock.craters` | number |  | 0 to 1 | Crater cover: 1 saturated, an ancient surface; low, a young one. |
 | `rock.crater_slope` | number |  | 1.6 to 2.6 | Size distribution, N(>D) ~ D^-this. Higher: more small craters. |
 | `rock.largest_basin` | number | km | 100 to 4000 | km across. Capped at a little over the radius. |

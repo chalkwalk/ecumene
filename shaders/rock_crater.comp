@@ -33,6 +33,16 @@ layout(set = 2, binding = 1) uniform Params {
 shared float s_sum[THREADS];
 shared float s_count[THREADS];
 
+float hash_u(uint x)
+{
+    x ^= x >> 16u;
+    x *= 0x7feb352du;
+    x ^= x >> 15u;
+    x *= 0x846ca68bu;
+    x ^= x >> 16u;
+    return float(x & 0x00ffffffu) * (1.0 / 16777216.0);
+}
+
 void main()
 {
     uint g = gl_WorkGroupID.x, l = gl_LocalInvocationID.x;
@@ -45,14 +55,20 @@ void main()
     float radius = A.w, age = B.x;
     float a = radius / uR, reach = 3.5 * a;
 
+    // Per-crater geological variation (impact angle, target strength, infill):
+    // deterministic from crater id so parallel levels remain bit-identical.
+    float u_d = hash_u(id * 3u + 1u);
+    float u_r = hash_u(id * 3u + 2u);
+    float u_f = hash_u(id * 3u + 3u);
+
     float D = 2.0 * radius;
     bool complex_ = D > uDc;
-    float depth = 0.2 * (complex_ ? uDc * pow(D / uDc, 0.3) : D);
+    float depth = 0.2 * (complex_ ? uDc * pow(D / uDc, 0.3) : D) * mix(0.62, 1.38, u_d);
     // Large basins relax (more so on small, cold, icy worlds, where the
     // depth law alone digs pits 20 km deep): depths ease toward uDeepest.
     float raw = depth;
     depth = uDeepest * tanh(depth / uDeepest);
-    float rim = 0.04 * (complex_ ? uDc * pow(D / uDc, 0.4) : D) * (depth / max(raw, 1e-6));   // the rim relaxes with it
+    float rim = 0.04 * (complex_ ? uDc * pow(D / uDc, 0.4) : D) * (depth / max(raw, 1e-6)) * mix(0.60, 1.40, u_r);
     float soft = 1.0 - uDegrade * age;
     depth *= soft;
     rim *= soft * (1.0 - 0.45 * age);   // old rims erode faster than deep bowls
@@ -93,7 +109,7 @@ void main()
             float x = angle_between(grid_dir(t, N), c) / a * (1.0 + 0.08 * clamp(more[i].w, -1.0, 1.0));
             if (x >= 3.0)
                 continue;
-            float p_exp = complex_ ? mix(4.0, 2.4, age) : 2.0;   // aged complex walls slump and soften
+            float p_exp = complex_ ? (mix(4.2, 2.2, age) + mix(-0.4, 0.5, u_f)) : mix(1.75, 2.35, u_f);   // varied bowl/floor profile
             float bowl = -depth + (depth + rim) * pow(min(x, 1.0), p_exp);
             if (complex_)
                 bowl += 0.45 * depth * soft * exp(-(x / 0.16) * (x / 0.16));

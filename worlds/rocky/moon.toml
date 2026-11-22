@@ -15,6 +15,7 @@ obliquity_deg = 1.54   # to the ecliptic
 [rock]
 albedo = 0.12
 craters = 1.0
+crater_slope = 2.25
 largest_basin = 2500.0
 volcanism = 0.17
 flood_time = 0.8

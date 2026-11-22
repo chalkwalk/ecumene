@@ -67,7 +67,7 @@ constexpr int RAY_WAVES = 14;
 const std::vector<RockParam> PARAMS = {
     {"radius_km", 1700, 500, 3500, 200, 8000, true, false, true, "Size. Relief is real kilometres, so small worlds look rougher."},
     {"gravity", 1.6, 0.3, 4, 0.1, 12, true, false, true, "m/s^2. Weaker: larger craters stay simple bowls."},
-    {"albedo", 0.12, 0.05, 0.4, 0.03, 0.7, true, false, true, "Mean albedo."},
+    {"albedo", 0.12, 0.05, 0.4, 0.03, 0.9, true, false, true, "Mean albedo."},
     {"craters", 0.8, 0.2, 1, 0, 1, false, false, true, "Crater cover: 1 saturated, an ancient surface; low, a young one."},
     {"crater_slope", 2, 1.8, 2.2, 1.6, 2.6, false, false, true, "Size distribution, N(>D) ~ D^-this. Higher: more small craters."},
     {"largest_basin", 1500, 300, 2500, 100, 4000, true, false, true, "km across. Capped at a little over the radius."},
