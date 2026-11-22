@@ -47,20 +47,26 @@ void main()
     }
 
     vec3 d = grid_dir(c, uN);
-    uint ids[9];
+    // Gather unique nearby particle ids from two rings (+-uProbe and +-2*uProbe)
+    // so stretched anisotropic Voronoi cells blend smoothly along filaments
+    // without leaving discrete stippled dots close up.
+    uint ids[17];
     int n = 0;
     ids[n++] = centre;
-    for (int k = 0; k < 9; ++k) {
-        if (k == 4)
-            continue;
-        uint id = uIds[grid_index(grid_offset(c, ivec2(k % 3 - 1, k / 3 - 1) * uProbe, uN), uN)];
-        bool dup = id == 0u;
-        for (int j = 0; j < n; ++j)
-            dup = dup || ids[j] == id;
-        if (!dup)
-            ids[n++] = id;
+    for (int ring = 1; ring <= 2; ++ring) {
+        int step = uProbe * ring;
+        for (int k = 0; k < 9; ++k) {
+            if (k == 4)
+                continue;
+            uint id = uIds[grid_index(grid_offset(c, ivec2(k % 3 - 1, k / 3 - 1) * step, uN), uN)];
+            bool dup = id == 0u;
+            for (int j = 0; j < n; ++j)
+                dup = dup || ids[j] == id;
+            if (!dup)
+                ids[n++] = id;
+        }
     }
-    float d2[9];
+    float d2[17];
     float dmin = 1e30;
     for (int j = 0; j < n; ++j) {
         d2[j] = cellDist2(d, P[ids[j] - 1u].pos, uInvR02, uAniso != 0);

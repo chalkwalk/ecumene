@@ -856,6 +856,8 @@ GiantOptions Derivation::run()
     }
     if (d("storm_life") > 0)
         conf.push_back({"storm-life", s("storm_life")});
+    if (!compat_)
+        conf.push_back({"softness", "0.95"});
     if (!trains.empty()) {
         std::string v;
         for (const auto &t : trains) {
@@ -988,6 +990,7 @@ void apply_options(const std::string &options, SimParams &p)
         else if (a == "--event-rate") p.eventRate = num();
         else if (a == "--event-bright") p.eventBright = num();
         else if (a == "--blur") p.blur = num();
+        else if (a == "--softness") p.softness = num();
         else if (a == "--recover") p.recoverTime = num();
         else if (a == "--storm-size") f.stormSize = num();
         else if (a == "--storm-size-spread") f.stormSizeSpread = num();
