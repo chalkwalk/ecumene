@@ -234,7 +234,7 @@ std::vector<std::string> write_snis(const World &world, const BakedWorld &b, con
     if (giant)
         kind = number(world, "giant.temperature", giant_top_k(number(world, "star.insolation", 1))) < 100 ? "ice-giant"
                                                                                                         : "gas-giant";
-    else if (water > 0.1 && bar > 0.05)
+    else if (bar > 0.05 && (water > 0.1 || number(world, "rock.dust", 0) < 0.7))
         kind = "earthlike";
     std::string gas = world.texts.count("composition.atmosphere") ? world.texts.at("composition.atmosphere") : "";
     const double mu = gas == "co2" ? 44 : gas == "h2" ? 2.3 : gas == "n2" ? 28 : giant ? 2.3 : 29;
@@ -248,6 +248,7 @@ std::vector<std::string> write_snis(const World &world, const BakedWorld &b, con
     const double column = giant ? 0.3 : bar * (9.81 / g) * (29 / mu);
     const double haze = giant ? 0.025 : bar > 0 ? number(world, "composition.haze", 0) * bar + 0.025 : 0.0;
     const double dust = number(world, "rock.dust", 0);
+    const double rust = number(world, "rock.rust", 0);
     std::ofstream t(stem + "-planet.txt");
     t << "# " << world.name << ", for SNIS pbr_lab (--planet-maps " << world.name << "): written by ecumene\n";
     t << "kind " << kind << "\n";
@@ -262,9 +263,12 @@ std::vector<std::string> write_snis(const World &world, const BakedWorld &b, con
     // the blue of its clear upper air (Uranus, Neptune).
     const bool ice_giant = kind == "ice-giant";
     double air_col = column * (1 - deck) + deck * 0.12;
-    double air_haze = (dust > 0 && bar > 0 ? std::max(haze, 0.3 * dust) : haze) * (1 - deck) +
+    // Dust haze: on thin-air Mars (6 mbar) dust dominates the limb (~0.25); on
+    // a thicker desert atmosphere, keep haze modest so the surface stays crisp.
+    double dust_haze = dust > 0 && bar > 0 ? (0.025 + dust * (0.06 + 0.20 / (1.0 + 4.0 * bar))) : 0.0;
+    double air_haze = std::max(haze, dust_haze) * (1 - deck) +
                       deck * std::clamp(0.03 * number(world, "composition.haze", 1) * bar, 0.05, 0.25);
-    double whiten = dust > 0 ? 0.7 : 0.0;
+    double whiten = dust > 0 ? 0.7 * dust / (1.0 + 2.5 * bar) : 0.0;
     if (giant && !ice_giant)
         whiten = 0.85, air_haze = std::max(air_haze, 0.06);
     // Over a deck, the haze's droplets decide the colour: sulfuric acid
@@ -276,6 +280,13 @@ std::vector<std::string> write_snis(const World &world, const BakedWorld &b, con
     t << "air_density " << air_col << "\n";
     t << "air_haze " << air_haze << "\n";
     t << "air_whiten " << whiten << "\n";
+    if (dust > 0 && bar > 0 && deck < 0.5) {
+        // Real mineral dust scatters warm butterscotch/ochre, not neutral grey.
+        const double tr = 0.95 + 0.05 * rust;
+        const double tg = 0.88 - 0.24 * rust;
+        const double tb = 0.78 - 0.42 * rust;
+        t << "air_haze_tint " << tr << " " << tg << " " << tb << "\n";
+    }
     t << "air_scale_height_km " << 8.314 * tk / (mu / 1000 * g) / 1000 << "\n";
     t << "surface_visible " << vis.visible << "\n";
     t << "cloud_height " << (b.clouds.empty() || deck >= 1 ? 0.0 : CLOUD_TOP_KM / radius) << "\n";
