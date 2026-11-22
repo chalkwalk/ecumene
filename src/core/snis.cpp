@@ -171,11 +171,11 @@ std::vector<std::string> write_snis(const World &world, const BakedWorld &b, con
                         clouds[k * 4 + ch] = srgb_byte(c[ch]);
                     clouds[k * 4 + 3] = byte(c[3] * (1 - deck));
                 }
-                if (!b.detail.empty()) {   // the detail tiles' masks; under a deck, none
+                if (!b.detail.empty() && deck < 1) {
                     // The lab premultiplies a 4-channel cube's colour by its alpha, so
                     // detail1 packs rock, soil, ice as shares of alpha = rock+soil+ice+grass
                     // (grass = alpha - r - g - b). detail2 is 3-channel RGB (unpremultiplied):
-                    // r = forest, g = water.
+                    // r = forest, g = water, b = clearcoat.
                     float w[4];
                     sample_map(b.detail, n, e.x, e.y, e.z, w);
                     const double sum4 = std::min(1.0, double(w[0]) + w[1] + w[2] + w[3]);
@@ -190,6 +190,14 @@ std::vector<std::string> write_snis(const World &world, const BakedWorld &b, con
                         detail2[k * 3 + 1] = byte(w2[1] * (1 - deck));
                         detail2[k * 3 + 2] = byte(w2[2] * (1 - deck));
                     }
+                } else {
+                    // Gas/ice giants & opaque cloud decks: weight turbulent cloud filaments (r)
+                    // against calm silky streaks (g) from the cloud-top normal relief.
+                    const double billow = std::clamp(std::hypot(double(m[0]), double(m[1])) * 12.0 + 0.25, 0.0, 1.0);
+                    detail[k * 4 + 0] = byte(billow);
+                    detail[k * 4 + 1] = byte(1.0 - billow);
+                    detail[k * 4 + 2] = 0;
+                    detail[k * 4 + 3] = 255;
                 }
                 if (!b.emission.empty()) {
                     float l[4];
@@ -215,11 +223,8 @@ std::vector<std::string> write_snis(const World &world, const BakedWorld &b, con
             put("clouds", 4, clouds);
         if (!b.emission.empty())
             put("emission", 4, emission);
-        if (!b.detail.empty() && deck < 1) {
-            put("detail", 4, detail);
-            if (!b.detail2.empty())
-                put("detail2", 3, detail2);
-        }
+        put("detail", 4, detail);
+        put("detail2", 3, detail2);
     }
 
     // The planet: its kind, its air for the lab's scattering, its clouds'
@@ -294,7 +299,7 @@ std::vector<std::string> write_snis(const World &world, const BakedWorld &b, con
         t << "emission nits\n";
     // The detail tiles: PREFIX-detail-MATERIAL-{albedo,normal}.png, the tile's
     // span in km (sampled again at 1/8 and 1/64 of it), the mask's channels.
-    if (!b.detail.empty() && deck < 1) {
+    {
         const DetailTiles tiles = make_detail_tiles(world, radius * 1.5707963267948966 / size);
         write_detail_tiles(tiles, stem + "-", "-", files);
         t << "detail_km " << tiles.tile_km

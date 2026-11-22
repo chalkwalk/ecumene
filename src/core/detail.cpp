@@ -15,6 +15,8 @@
 // proportion whatever the tile's span.
 #include "detail.hpp"
 
+#include "bake.hpp"
+#include "derive.hpp"
 #include "png.hpp"
 
 #include <algorithm>
@@ -198,6 +200,55 @@ DetailTiles make_detail_tiles(const World &world, double base_texel_km, int size
     const double craters = 1.0 / (1.0 + 40.0 * bar + 4.0 * water);
     const std::size_t px = std::size_t(n) * std::size_t(n);
     auto xy = [n](int i, int j, double &x, double &y) { x = (i + 0.5) / n, y = (j + 0.5) / n; };
+
+    // Gas/ice giants and opaque cloud-deck worlds (Venus, Titan): sheared,
+    // wispy convective cloud filaments (slot 0) and calm silky haze streaks
+    // (slot 1), scaled by clarity (1 - haze), turbulence, and detail.
+    if (is_giant(world) || surface_visibility(world).visible < 0.05) {
+        const double haze = std::clamp(num(world, "giant.haze", 0.2), 0.0, 0.9);
+        const double turb = std::clamp(num(world, "giant.turbulence", 0.75), 0.0, 1.0);
+        const double det = std::clamp(num(world, "giant.detail", 0.6), 0.0, 1.0);
+        const double clarity = 1.0 - 0.72 * haze;
+        auto make_band_tile = [&](int slot, uint64_t s, double stretch_y, double warp_amp, double amp_albedo,
+                                  double slope) {
+            Field h(n);
+            std::vector<double> m(px * 4, 1.0);
+            for (int j = 0; j < n; j++)
+                for (int i = 0; i < n; i++) {
+                    double x, y;
+                    xy(i, j, x, y);
+                    const double wx = x + warp_amp * fbm(s + 1, 3, 4, 0.55, x, y);
+                    const double wy = y + warp_amp * 0.45 * fbm(s + 2, 3, 4, 0.55, x, y);
+                    const double ux = wx - std::floor(wx);
+                    const double uy = (wy * stretch_y) - std::floor(wy * stretch_y);
+                    const double wisp = fbm(s + 3, 4, 6, 0.55, ux, uy);
+                    const double puff = fbm(s + 4, 9, 5, 0.58, ux, wy - std::floor(wy));
+                    const double fine = fbm(s + 5, 18, 4, 0.55, ux, uy);
+                    const double v = 0.52 * wisp + 0.30 * puff + 0.18 * fine;
+                    h.at(i, j) = v;
+                    const double tone = std::max(1.0 + amp_albedo * v, 0.2);
+                    const std::size_t k = (std::size_t(j) * std::size_t(n) + std::size_t(i)) * 4;
+                    m[k] = tone, m[k + 1] = tone, m[k + 2] = tone;
+                    m[k + 3] = std::clamp(1.0 - 0.10 * v, 0.75, 1.25);
+                }
+            finish(h, slope, t.normal[std::size_t(slot)]);
+            finish_albedo(m, n, t.albedo[std::size_t(slot)]);
+        };
+        make_band_tile(0, seed + 101, 3.0, 0.06 + 0.08 * turb, clarity * (0.22 + 0.48 * det),
+                       clarity * (0.08 + 0.24 * turb));
+        make_band_tile(1, seed + 202, 4.0, 0.03 + 0.03 * turb, clarity * (0.10 + 0.18 * det),
+                       clarity * 0.07);
+        for (int s = 2; s < DETAIL_TILES; s++) {
+            t.albedo[std::size_t(s)].assign(px * 4, 0.5f);
+            t.normal[std::size_t(s)].resize(px * 3);
+            for (std::size_t k = 0; k < px; k++) {
+                t.normal[std::size_t(s)][k * 3 + 0] = 0.0f;
+                t.normal[std::size_t(s)][k * 3 + 1] = 0.0f;
+                t.normal[std::size_t(s)][k * 3 + 2] = 1.0f;
+            }
+        }
+        return t;
+    }
 
     // Rock (0): ridged self-affine relief with warped fracture/strata bands,
     // crags darker in their hollows.

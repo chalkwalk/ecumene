@@ -54,5 +54,20 @@ int main()
     }
     CHECK(water_r_dev < 0.01);
     CHECK(water_n_xy > 0.02);
+    // Gas giants get sheared cloud-filament detail tiles; turbulent Jupiter has
+    // stronger cloud-top relief than calm, hazy Saturn.
+    const World jup = parse_world(
+        "look = 1\nseed = 1\n[body]\nradius_km = 71492\n[giant]\ntemperature = 165\nturbulence = 0.78\nhaze = 0.2\n", "jupiter");
+    const World sat = parse_world(
+        "look = 1\nseed = 1\n[body]\nradius_km = 60268\n[giant]\ntemperature = 135\nturbulence = 0.25\nhaze = 0.55\n", "saturn");
+    DetailTiles dj = make_detail_tiles(jup, 109.0, n), ds = make_detail_tiles(sat, 92.0, n);
+    double jup_mean = 0, jup_n_xy = 0, sat_n_xy = 0;
+    for (int t = 0; t < n * n; t++) {
+        jup_mean += dj.albedo[0][std::size_t(t) * 4 + 1];
+        jup_n_xy += std::hypot(double(dj.normal[0][std::size_t(t) * 3]), double(dj.normal[0][std::size_t(t) * 3 + 1]));
+        sat_n_xy += std::hypot(double(ds.normal[0][std::size_t(t) * 3]), double(ds.normal[0][std::size_t(t) * 3 + 1]));
+    }
+    CHECK_NEAR(jup_mean / (n * n), 0.5, 0.02);
+    CHECK(jup_n_xy > sat_n_xy * 2.0);
     return test_result("detail");
 }
