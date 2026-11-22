@@ -243,8 +243,9 @@ void calderas(Fields &f, int count, StampRandom &rng)
     }
 }
 
-// Ridges on an ice shell, as the tides crack it: long arcs, some in scallops,
-// newest on top and darkest.
+// Double-ridged tectonic fissures on an ice shell, as the tides crack and pump
+// it: a sunken central medial trough flanked by raised double ridges, some in
+// scalloped cycloids, newest on top and darkest.
 void lineae(Fields &f, int count, StampRandom &rng)
 {
     const double pixel = PI / 2 / f.n;
@@ -253,16 +254,22 @@ void lineae(Fields &f, int count, StampRandom &rng)
         Vec3 p = random_direction(rng);
         double heading = uniform(rng, 0, 6.28);
         bool scallop = rng.uniform() < 0.3;
-        double a = std::max(1.1 * pixel, 0.0018 * std::exp(uniform(rng, 0, 1.2)));
+        bool major = rng.uniform() < 0.30;   // wider pull-apart fissure vs finer crack
+        double a = std::max(1.5 * pixel, (major ? 0.0032 : 0.0020) * std::exp(uniform(rng, 0, 1.1)));
         double faint = 0.25 + 0.75 * i / std::max(1, count - 1);
+        double relief = (major ? 0.42 : 0.22) * faint;
         double length = uniform(rng, 0.2, 1.8);
-        double step = 1.2 * a, done = 0, arc = 0;
+        double step = 0.75 * a, done = 0, arc = 0;
         while (done < length) {
             Vec3 e = normalized(cross(p, tilt)), nn = cross(p, e);
-            stamp(f, p, a, [&](std::size_t t, double x) {
-                double w = smooth01((1.1 - x) / 0.5) * faint;
-                f.more[t * 4 + 1] = float(std::max(double(f.more[t * 4 + 1]), w));
-                f.height[t] = float(f.height[t] + 0.012 * w);
+            stamp(f, p, 1.35 * a, [&](std::size_t t, double x) {
+                // x is in units of 1.35 * a: central fissure (x < 0.38) drops
+                // below the shell, flanking double ridges peak near x ~ 0.65.
+                double trough = std::exp(-std::pow(x / 0.28, 2.0));
+                double ridge = std::exp(-std::pow((x - 0.62) / 0.22, 2.0));
+                double stain = smooth01((1.0 - x) / 0.55) * (0.45 + 0.55 * trough) * faint;
+                f.more[t * 4 + 1] = float(std::max(double(f.more[t * 4 + 1]), stain));
+                f.height[t] = float(f.height[t] + relief * (0.55 * ridge - 1.0 * trough));
             });
             if (scallop) {
                 arc += step;
