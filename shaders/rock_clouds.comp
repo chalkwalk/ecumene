@@ -30,7 +30,9 @@ layout(set = 2, binding = 1) uniform Clouds {
     float uShift;     // degrees the rain belt has moved north with the sun
     float uMonsoon;   // the season's monsoon: +1 the north's, -1 the south's, 0 the year's mean
     float uTidalLock; // 1: sub-stellar convective cloud anvil centered on +x
-    float uPad0, uPad1;
+    int uCyclones;
+    float uPad0;
+    vec4 uCyclone[4]; // xyz center, w signed angular radius (+N CCW, -S CW)
 };
 
 // Weather cloud's cover at d (texel i).
@@ -68,7 +70,32 @@ float weather(vec3 d, uint i)
     float tufts = fbm(d, 14.0, 3, 0.5) * (0.5 + rising);   // convection's small cells
     float cover = smooth01((share - 0.5 + 0.45 * body + 0.12 * tufts) / 0.4);
     cover *= cover;   // thin at the edges
-    return cover * (0.8 + 0.2 * smooth01(0.5 + body));
+    float out_c = cover * (0.8 + 0.2 * smooth01(0.5 + body));
+    // Synoptic cyclone / hurricane spirals with hemisphere-correct Coriolis twist
+    // and a calm central eye on tight tropical systems.
+    for (int k = 0; k < uCyclones; k++) {
+        vec3 c = uCyclone[k].xyz;
+        float R = abs(uCyclone[k].w);
+        float sgn = uCyclone[k].w >= 0.0 ? 1.0 : -1.0;
+        float ang = angle_between(d, c);
+        if (ang > 2.2 * R)
+            continue;
+        vec3 e1 = normalize(cross(vec3(0.0, 1.0, 0.0), c));
+        vec3 e2 = cross(c, e1);
+        vec3 rel = d - c * dot(d, c);
+        float rx = dot(rel, e1), ry = dot(rel, e2);
+        float r = ang / max(R, 1e-4);
+        float theta = atan(ry, rx);
+        float twist = sgn * 3.8 * log(r + 0.14);
+        float arm = 0.5 + 0.5 * sin(2.0 * theta - twist + 1.4 * fbm(d, 7.0, 4, 0.55));
+        float env = exp(-pow(r / 1.05, 1.6));
+        float eye = smooth01((r - 0.09) / 0.11);
+        float eyewall = 0.55 * exp(-pow((r - 0.22) / 0.12, 2.0));
+        float cyc = clamp((0.35 + 0.65 * arm + eyewall) * env * eye, 0.0, 1.0);
+        // Carve the clear eye right through background cloud as well.
+        out_c = mix(out_c * eye, max(out_c, cyc * (0.85 + 0.15 * tufts)), smooth01((1.6 - r) / 0.6));
+    }
+    return out_c;
 }
 
 void main()

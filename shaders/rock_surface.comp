@@ -122,8 +122,11 @@ vec3 climate_colour(vec3 d, uint i, float grain, float steep)
     }
     float monsoon = cl.z * (1.0 + sign(lat) * clamp(uSeasonOn * uSeason, -1.0, 1.0));   // summer's, not winter's
     float river = uRivers * flood[i].y * smooth01((T - 263.0) / 5.0);   // frozen: no running water
+    float above_sea = max(h - uSea, 0.0);
+    // Coastal river deltas & fertile alluvial floodplains where warm rivers meet the sea.
+    float delta = smooth01((0.35 - above_sea) / 0.30) * smooth01(river / 0.22) * smooth01((T - 270.0) / 8.0);
     float uneven = 1.0 + 0.4 * fbm(d, 4.0, 5, 0.55);
-    float wet = clamp((rain * (0.5 + 0.5 * flood[i].x) * cl.y + monsoon) * uneven + 0.25 * river, 0.0, 1.0);
+    float wet = clamp((rain * (0.5 + 0.5 * flood[i].x) * cl.y + monsoon) * uneven + 0.30 * river + 0.55 * delta, 0.0, 1.0);
 
     float s1 = fbm(d + vec3(3.3), 1.8, 5, 0.55), s2 = fbm(d - vec3(5.2), 2.6, 5, 0.55);
     vec3 soil = mix(vec3(0.80, 0.61, 0.36), vec3(0.62, 0.32, 0.14), smooth01(0.3 + 1.6 * s1));   // sand, red earth
@@ -153,10 +156,15 @@ vec3 climate_colour(vec3 d, uint i, float grain, float steep)
     vec3 mtn_rock = mix(vec3(0.18, 0.16, 0.15), vec3(0.44, 0.40, 0.36), grain);
     land = mix(land, mtn_rock, 0.90 * alpine);
     float snow = smooth01((264.0 - T) / 4.0);   // polar ice sheets and alpine snowfields
+    // Steep wind-scoured alpine peaks shed snow near the snowline so dark rock ribs show through.
+    snow *= 1.0 - 0.55 * steep * smooth01((T - 252.0) / 14.0);
     // The season's snow, where it is freezing now; trees hide some of it.
     snow = max(snow, uSeasonOn * smooth01((266.0 - T_now) / 5.0) * (1.0 - 0.45 * treed * veg));
     land = mix(land, vec3(0.95, 0.96, 0.97), snow);
+    // Fertile coastal delta marshland: deeper emerald-olive silt flats right at river mouths.
+    land = mix(land, vec3(0.055, 0.14, 0.065) * (0.85 + 0.3 * grain), 0.55 * delta * (1.0 - snow));
     float rough_land = mix(mix(0.9, 0.8, veg), 0.78, snow);
+    rough_land = mix(rough_land, 0.55, 0.6 * delta * (1.0 - snow));
     land = mix(land, vec3(0.03, 0.07, 0.10), 0.75 * smooth01((river - 0.5) / 0.5));   // the river's water
     float depth = uSea - h;
     // The sea: deep blue offshore; over the shelves the floor shows through,

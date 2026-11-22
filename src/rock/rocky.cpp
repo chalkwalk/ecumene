@@ -871,7 +871,10 @@ BakedWorld bake_rocky(Device &device, const RockyDescription &desc, int size, Ro
             float top[8][4];
             float storm[4][4];
             float sea, climate, hadley, shift;
-            float monsoon, tidal_lock, pad[2];
+            float monsoon, tidal_lock;
+            int32_t cyclones;
+            float pad0;
+            float cyclone[4][4];   // xyz center, w signed angular radius (+N CCW, -S CW)
         } u = {};
         u.sea = float(sea), u.climate = float(climate), u.hadley = float(hadley), u.shift = float(sky.shift);
         u.monsoon = float(sky.on * std::clamp(sky.season, -1.0, 1.0));
@@ -890,6 +893,30 @@ BakedWorld bake_rocky(Device &device, const RockyDescription &desc, int size, Ro
             Vec3 c = normalized({x, y, z});
             u.storm[k][0] = float(c.x), u.storm[k][1] = float(c.y), u.storm[k][2] = float(c.z);
             u.storm[k][3] = float(rng.uniform(0.25, 0.6));
+        }
+        // Synoptic cyclones / hurricanes over warm & mid-latitude oceans on spinning wet worlds.
+        if (climate > 0.3 && d("clouds") > 0.15 && d("tidally_locked") < 0.5) {
+            int want = std::clamp(int(std::lround(2.0 + 2.0 * d("clouds"))), 2, 4);
+            for (int tries = 0; tries < 80 && u.cyclones < want; tries++) {
+                double lon = rng.uniform(0.0, 2.0 * PI);
+                double sgn = (u.cyclones & 1) == 0 ? 1.0 : -1.0;
+                double lat = sgn * rng.uniform(14.0, 48.0) * PI / 180.0;
+                Vec3 c{std::cos(lat) * std::cos(lon), std::sin(lat), std::cos(lat) * std::sin(lon)};
+                if (out.height[texel_of(c, n) * 4] > float(sea * 1000.0) + 50.0f)
+                    continue;
+                bool far = true;
+                for (int j = 0; j < u.cyclones; j++) {
+                    Vec3 prev{u.cyclone[j][0], u.cyclone[j][1], u.cyclone[j][2]};
+                    if (angle_between(c, prev) < 0.65)
+                        far = false;
+                }
+                if (!far)
+                    continue;
+                double rad = rng.uniform(0.14, 0.24);
+                int idx = u.cyclones++;
+                u.cyclone[idx][0] = float(c.x), u.cyclone[idx][1] = float(c.y), u.cyclone[idx][2] = float(c.z);
+                u.cyclone[idx][3] = float(sgn * rad);
+            }
         }
         Cube clouds(device, n, Format::RGBA32F);
         Kernel::Layout layout;
