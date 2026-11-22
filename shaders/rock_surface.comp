@@ -127,8 +127,8 @@ vec3 climate_colour(vec3 d, uint i, float grain)
     float snow = smooth01((255.0 - T) / 6.0);   // ice sheets, by the year's mean
     // The season's snow, where it is freezing now; trees hide some of it.
     snow = max(snow, uSeasonOn * smooth01((266.0 - T_now) / 5.0) * (1.0 - 0.45 * treed * veg));
-    land = mix(land, vec3(0.90, 0.92, 0.95), snow);
-    float rough_land = mix(mix(0.9, 0.8, veg), 0.5, snow);
+    land = mix(land, vec3(0.93, 0.93, 0.93), snow);
+    float rough_land = mix(mix(0.9, 0.8, veg), 0.82, snow);
     land = mix(land, vec3(0.03, 0.07, 0.10), 0.75 * smooth01((river - 0.5) / 0.5));   // the river's water
     float depth = uSea - h;
     // The sea: deep blue offshore; over the shelves the floor shows through,
@@ -143,9 +143,9 @@ vec3 climate_colour(vec3 d, uint i, float grain)
     shallow = mix(shallow, vec3(0.16, 0.38, 0.34), 0.6 * reef);
     vec3 ocean = mix(vec3(0.005, 0.03, 0.13), shallow, shelf * shelf);
     float sea_ice = smooth01((268.0 - T_sea) / 8.0);
-    ocean = mix(ocean, vec3(0.85, 0.88, 0.92), sea_ice);
+    ocean = mix(ocean, vec3(0.88, 0.89, 0.90), sea_ice);
     float sea = smooth01(depth / 0.02);
-    g_rough = mix(rough_land, mix(0.45, 0.5, sea_ice), sea);
+    g_rough = mix(rough_land, mix(0.22, 0.70, sea_ice), sea);
     g_grass = veg * (1.0 - treed) * (1.0 - snow);
     g_forest = veg * treed * (1.0 - snow);
     g_desert_rock = desert_rock * (1.0 - veg) * (1.0 - snow);
@@ -342,10 +342,10 @@ void main()
     float c_n = clamp(dot(n, d), 1e-3, 1.0);
     float texel_km = uR * 1.5707963 / float(size);
     float tan100 = sqrt(1.0 - c_n * c_n) / c_n * pow(max(texel_km / 0.1, 1.0), 0.3);
-    float steep = smooth01((tan100 - 0.35) / 0.25);
+    float steep = smooth01((tan100 - 0.28) / 0.22);
     // Where water weathers the ground, soil and trees thin on high ground:
-    // alpine rock and scree from ~1.5 km above the sea.
-    steep = max(steep, uClimate * smooth01((height[i] - uSea - 1.5) / 2.0));
+    // alpine rock and scree from ~1.2 km above the sea.
+    steep = max(steep, uClimate * smooth01((height[i] - uSea - 1.2) / 1.8));
     float crust = uHeatOn * melt(d, i);
     float ice = clamp(max(g_ice * (1.0 - uClimate), uClimate * g_snow), 0.0, 1.0);
     float rock_raw = max(max(steep, crust), uClimate * g_desert_rock);

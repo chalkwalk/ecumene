@@ -223,14 +223,14 @@ DetailTiles make_detail_tiles(const World &world, double base_texel_km, int size
             for (int i = 0; i < n; i++) {
                 double x, y;
                 xy(i, j, x, y);
-                const double cavity = std::clamp((h.at(i, j) - low.at(i, j)) * 6.0, -0.5, 0.5);
-                const double tone = 1.0 + 0.30 * fbm(seed + 13, 6, 5, 0.6, x, y) + 0.50 * cavity;
-                const double warm = 0.06 * fbm(seed + 14, 3, 4, 0.5, x, y);
+                const double cavity = std::clamp((h.at(i, j) - low.at(i, j)) * 7.0, -0.6, 0.6);
+                const double tone = 1.0 + 0.38 * fbm(seed + 13, 6, 6, 0.62, x, y) + 0.65 * cavity;
+                const double warm = 0.08 * fbm(seed + 14, 3, 4, 0.5, x, y);
                 const std::size_t k = (std::size_t(j) * std::size_t(n) + std::size_t(i)) * 4;
                 m[k] = std::max(tone * (1 + warm), 0.05), m[k + 1] = std::max(tone, 0.05), m[k + 2] = std::max(tone * (1 - warm), 0.05);
                 m[k + 3] = 1.0 - 0.3 * cavity;
             }
-        finish(h, 0.55, t.normal[0]);
+        finish(h, 0.65, t.normal[0]);
         finish_albedo(m, n, t.albedo[0]);
     }
 
@@ -304,9 +304,11 @@ DetailTiles make_detail_tiles(const World &world, double base_texel_km, int size
                     }
                     const double erg = smooth01(0.45 + 1.1 * fbm(seed + 24, 2, 4, 0.55, x, y));   // dune seas vs deflation flats
                     const double wx = x + 0.06 * w1, wy = y + 0.06 * w2;
-                    const double wadi = std::max(0.0, 0.25 - std::abs(fbm(seed + 28, 4, 5, 0.55, wx - std::floor(wx), wy - std::floor(wy))));
-                    h.at(i, j) += wind * (0.20 * s * (0.15 + 0.85 * erg) - 0.04 * wadi * (1 - 0.7 * erg));
-                    dune_crest[std::size_t(j) * std::size_t(n) + std::size_t(i)] = wind * (0.12 * crest * erg - 0.35 * wadi * (1 - erg));
+                    const double wadi = std::max(0.0, 0.28 - std::abs(fbm(seed + 28, 4, 5, 0.55, wx - std::floor(wx), wy - std::floor(wy))));
+                    const double playa = smooth01(1.8 * fbm(seed + 29, 3, 3, 0.5, x, y) - 0.55) * (1 - erg);
+                    h.at(i, j) += wind * (0.22 * s * (0.12 + 0.88 * erg) * (1 - 0.85 * playa) - 0.05 * wadi * (1 - 0.7 * erg));
+                    dune_crest[std::size_t(j) * std::size_t(n) + std::size_t(i)] =
+                        wind * (0.26 * crest * erg + 0.40 * playa - 0.55 * wadi * (1 - erg));
                 }
         }
         for (int j = 0; j < n; j++)
@@ -314,13 +316,15 @@ DetailTiles make_detail_tiles(const World &world, double base_texel_km, int size
                 double x, y;
                 xy(i, j, x, y);
                 const std::size_t q = std::size_t(j) * std::size_t(n) + std::size_t(i), k = q * 4;
-                const double grain = fbm(seed + 25, 4, 6, 0.6, x, y);
-                const double tone = std::max(1.0 + 0.22 * grain + dune_crest[q] + std::min(bright[q], 0.35) * craters, 0.15);
-                const double ox = 0.07 * fbm(seed + 26, 3, 5, 0.55, x, y) - 0.15 * dune_crest[q];
+                const double grain = fbm(seed + 25, 4, 6, 0.62, x, y);
+                const double hamada = fbm(seed + 30, 3, 4, 0.55, x, y);   // rocky gravel plains vs bright sand
+                const double tone =
+                    std::max(1.0 + 0.34 * grain + 0.24 * hamada + dune_crest[q] + std::min(bright[q], 0.35) * craters, 0.12);
+                const double ox = 0.16 * fbm(seed + 26, 3, 5, 0.55, x, y) - 0.22 * dune_crest[q];
                 m[k] = tone * (1 + ox), m[k + 1] = tone, m[k + 2] = tone * (1 - ox);
-                m[k + 3] = 1.0 - 0.15 * dune_crest[q];
+                m[k + 3] = 1.0 - 0.20 * dune_crest[q] + 0.12 * hamada;
             }
-        finish(h, 0.18 + 0.10 * craters, t.normal[1]);
+        finish(h, 0.20 + 0.10 * craters, t.normal[1]);
         finish_albedo(m, n, t.albedo[1]);
     }
 
@@ -356,13 +360,14 @@ DetailTiles make_detail_tiles(const World &world, double base_texel_km, int size
                 const double h_shell = 0.03 * drift - 0.012 * crack - 0.003 * fine;
                 const double h_snow = 0.025 * drift + 0.006 * sastrugi - 0.005 * crevasse;
                 h.at(i, j) = (1 - snowy) * h_shell + snowy * h_snow;
-                const double c = (1 - snowy) * c_shell + snowy * (0.28 * crevasse);
+                const double c = (1 - snowy) * c_shell + snowy * (0.14 * crevasse);
+                const double blue = (1 - snowy) * c_shell;   // snow from space is matte white; only bare cryo-cracks tint blue
                 const std::size_t k = (std::size_t(j) * std::size_t(n) + std::size_t(i)) * 4;
-                const double tone = 1.0 + 0.06 * fbm(seed + 34, 5, 5, 0.55, x, y) + snowy * 0.04 * sastrugi - 0.22 * c;
-                m[k] = tone * (1 - 0.12 * c), m[k + 1] = tone * (1 - 0.04 * c), m[k + 2] = tone * (1 + 0.06 * c);
-                m[k + 3] = 1.0 + 0.45 * c - snowy * 0.12 * sastrugi;
+                const double tone = 1.0 + 0.04 * fbm(seed + 34, 5, 5, 0.55, x, y) + snowy * 0.03 * sastrugi - 0.18 * c;
+                m[k] = tone * (1 - 0.12 * blue), m[k + 1] = tone * (1 - 0.04 * blue), m[k + 2] = tone * (1 + 0.06 * blue);
+                m[k + 3] = 1.0 + 0.40 * blue + snowy * 0.05 * (1 - sastrugi);
             }
-        finish(h, 0.14, t.normal[2]);
+        finish(h, 0.14 - 0.04 * snowy, t.normal[2]);
         finish_albedo(m, n, t.albedo[2]);
     }
 
@@ -383,9 +388,9 @@ DetailTiles make_detail_tiles(const World &world, double base_texel_km, int size
                 const double swale = std::exp(-std::pow(fbm(seed + 64, 5, 5, 0.55, ux, uy) / 0.18, 2));
                 const double fine = fbm(seed + 65, 16, 5, 0.6, x, y);
                 h.at(i, j) = 0.025 * roll - 0.012 * swale + 0.008 * fine;
-                const double patch = fbm(seed + 66, 6, 5, 0.58, ux, uy);
-                const double tone = std::max(1.0 + 0.16 * patch - 0.14 * swale + 0.08 * fine, 0.2);
-                const double dry = 0.07 * patch - 0.06 * swale;
+                const double patch = fbm(seed + 66, 6, 6, 0.60, ux, uy);
+                const double tone = std::max(1.0 + 0.26 * patch - 0.22 * swale + 0.14 * fine, 0.15);
+                const double dry = 0.11 * patch - 0.09 * swale;
                 const std::size_t k = (std::size_t(j) * std::size_t(n) + std::size_t(i)) * 4;
                 m[k] = tone * (1 + dry), m[k + 1] = tone * (1 + 0.03 * swale), m[k + 2] = tone * (1 - 0.8 * dry);
                 m[k + 3] = 1.0 + 0.12 * patch - 0.10 * swale;
@@ -417,16 +422,16 @@ DetailTiles make_detail_tiles(const World &world, double base_texel_km, int size
             for (int i = 0; i < n; i++) {
                 double x, y;
                 xy(i, j, x, y);
-                const double cavity = std::clamp((h.at(i, j) - low.at(i, j)) * 18.0, -0.5, 0.5);
+                const double cavity = std::clamp((h.at(i, j) - low.at(i, j)) * 22.0, -0.6, 0.6);
                 const double clearing = smooth01(0.25 + 1.1 * fbm(seed + 45, 3, 4, 0.55, x, y));
-                const double vary = fbm(seed + 46, 8, 5, 0.6, x, y);
-                const double tone = std::max(1.0 + 0.28 * cavity + 0.16 * vary + 0.18 * (1 - clearing), 0.15);
-                const double warm = 0.08 * (1 - clearing) + 0.06 * vary;
+                const double vary = fbm(seed + 46, 8, 6, 0.62, x, y);
+                const double tone = std::max(1.0 + 0.45 * cavity + 0.28 * vary + 0.30 * (1 - clearing), 0.12);
+                const double warm = 0.11 * (1 - clearing) + 0.08 * vary;
                 const std::size_t k = (std::size_t(j) * std::size_t(n) + std::size_t(i)) * 4;
                 m[k] = tone * (1 + warm), m[k + 1] = tone, m[k + 2] = tone * (1 - warm);
-                m[k + 3] = 1.0 - 0.15 * cavity;
+                m[k + 3] = 1.0 - 0.18 * cavity;
             }
-        finish(h, 0.28, t.normal[4]);
+        finish(h, 0.38, t.normal[4]);
         finish_albedo(m, n, t.albedo[4]);
     }
 
@@ -455,9 +460,9 @@ DetailTiles make_detail_tiles(const World &world, double base_texel_km, int size
                 h.at(i, j) = (0.35 + 0.65 * gust) * (s + chop);
                 const std::size_t k = (std::size_t(j) * std::size_t(n) + std::size_t(i)) * 4;
                 m[k] = m[k + 1] = m[k + 2] = 1.0;
-                m[k + 3] = 0.72 + 0.56 * gust;   // calmer slicks sharper glint, windy patches broader
+                m[k + 3] = 0.65 + 0.70 * gust;   // calm slicks sharp glint, windy patches broader
             }
-        finish(h, 0.07, t.normal[5]);
+        finish(h, 0.05, t.normal[5]);
         finish_albedo(m, n, t.albedo[5]);
     }
 
@@ -481,7 +486,7 @@ DetailTiles make_detail_tiles(const World &world, double base_texel_km, int size
                 const std::size_t k = (std::size_t(j) * std::size_t(n) + std::size_t(i)) * 4;
                 m[k] = m[k + 1] = m[k + 2] = dens, m[k + 3] = 1.0;
             }
-        finish(h, 0.6, t.normal[6]);
+        finish(h, 0.30, t.normal[6]);
         finish_albedo(m, n, t.albedo[6]);
     }
     return t;
