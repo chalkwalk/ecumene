@@ -918,7 +918,7 @@ BakedWorld bake_rocky(Device &device, const RockyDescription &desc, int size, Ro
     double sd = std::sqrt(var / double(texels));
     std::vector<float> wide = box_faces(h, n, std::max(3, int(std::lround(9.0 * n / 1024))) | 1);
     for (std::size_t t = 0; t < texels; t++)
-        out.orm[t * 4] = float(1 - std::clamp((wide[t] - h[t]) / (0.5 * sd + 1e-6), 0.0, 1.0));
+        out.orm[t * 4] = float(1.0 - 0.55 * std::clamp((wide[t] - h[t]) / (2.0 * sd + 1e-6), 0.0, 1.0));
 
     // Albedo to the world's mean, normals at true scale, the occlusion's
     // strength: the giants' finish (flow::apply_look).

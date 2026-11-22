@@ -55,7 +55,7 @@ void main()
     float rim = 0.04 * (complex_ ? uDc * pow(D / uDc, 0.4) : D) * (depth / max(raw, 1e-6));   // the rim relaxes with it
     float soft = 1.0 - uDegrade * age;
     depth *= soft;
-    rim *= soft;
+    rim *= soft * (1.0 - 0.45 * age);   // old rims erode faster than deep bowls
 
     // The mean height of the surroundings (x < 3), in a fixed order.
     float sum = 0.0, count = 0.0;
@@ -65,7 +65,7 @@ void main()
         for (int k = int(l); k < n; k += int(THREADS)) {
             ivec3 t = ivec3(box.x + k % w, box.y + k / w, f);
             uint i = grid_index(t, N);
-            float x = angle_between(grid_dir(t, N), c) / a * (1.0 + 0.06 * more[i].w);
+            float x = angle_between(grid_dir(t, N), c) / a * (1.0 + 0.08 * clamp(more[i].w, -1.0, 1.0));
             if (x < 3.0) {
                 sum += height[i];
                 count += 1.0;
@@ -90,14 +90,17 @@ void main()
         for (int k = int(l); k < n; k += int(THREADS)) {
             ivec3 t = ivec3(box.x + k % w, box.y + k / w, f);
             uint i = grid_index(t, N);
-            float x = angle_between(grid_dir(t, N), c) / a * (1.0 + 0.06 * more[i].w);
+            float x = angle_between(grid_dir(t, N), c) / a * (1.0 + 0.08 * clamp(more[i].w, -1.0, 1.0));
             if (x >= 3.0)
                 continue;
-            float bowl = -depth + (depth + rim) * pow(min(x, 1.0), complex_ ? 4.0 : 2.0);
+            float p_exp = complex_ ? mix(4.0, 2.4, age) : 2.0;   // aged complex walls slump and soften
+            float bowl = -depth + (depth + rim) * pow(min(x, 1.0), p_exp);
             if (complex_)
                 bowl += 0.45 * depth * soft * exp(-(x / 0.16) * (x / 0.16));
             float outside = rim * pow(max(x, 1.0), -3.0);
             float shape = x < 1.0 ? bowl : outside;
+            // Round the knife-edge rim crest slightly on aged craters.
+            shape -= rim * 0.28 * age * exp(-pow((x - 1.0) / 0.14, 2.0));
             float wr = 1.0 - smooth01((x - 0.85) / 0.3);   // inside, the crater replaces what was there
             height[i] = height[i] * (1.0 - wr) + base * wr + shape;
             if (x < 1.0)

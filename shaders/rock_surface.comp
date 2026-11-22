@@ -251,6 +251,9 @@ vec3 albedo(vec3 d, uint i, float steep)
     }
     if (uClimate > 0.0)
         c = mix(c, climate_colour(d, i, grain, steep), uClimate);
+    // Steep slopes on airless/cratered worlds stay fresh and slightly brighter
+    // (regolith slumping exposes unweathered rock on crater walls, as on Eros/Moon).
+    c *= 1.0 + 0.22 * steep * (1.0 - uClimate);
     // Heat: rock baked dark and fresh above ~500 K, then a crust of lava
     // over a melt from ~1150 K, broken by bright cracks, open where hottest.
     float heat = smooth01((uTmean - 500.0) / 500.0) * uHeatOn;
