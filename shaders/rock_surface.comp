@@ -24,7 +24,7 @@ layout(set = 1, binding = 2, rgba32f) uniform writeonly image2D uHeight;   // me
 layout(set = 1, binding = 3, rgba32f) uniform writeonly image2D uOrm;
 layout(set = 1, binding = 4, rgba32f) uniform writeonly image2D uEmission;   // glow (src/core/glow.hpp's unit)
 layout(set = 1, binding = 5, rgba32f) uniform writeonly image2D uDetail;     // detail tiles' mask 1: rock, soil, ice, grass
-layout(set = 1, binding = 6, rgba32f) uniform writeonly image2D uDetail2;    // detail tiles' mask 2: forest, water, 0, 0
+layout(set = 1, binding = 6, rgba32f) uniform writeonly image2D uDetail2;    // detail tiles' mask 2: forest, water, clearcoat, 0
 layout(set = 2, binding = 1) uniform Surface {
     float uR;          // km
     float uIron, uMareDark, uIce;
@@ -69,7 +69,10 @@ float temperature(vec3 d, float h)
 float g_rough = 0.9;
 // What the ground is made of, for the detail tiles' masks (docs/conventions.md,
 // detail tiles): set by climate_colour and albedo as they choose a colour.
-float g_grass = 0.0, g_forest = 0.0, g_desert_rock = 0.0, g_snow = 0.0, g_sea = 0.0, g_sea_ice = 0.0, g_ice = 0.0;
+// g_smooth_ice tracks smooth bare ice (Europa shells, Pluto N2 glacier sheets),
+// distinct from rough matte snow (g_snow).
+float g_grass = 0.0, g_forest = 0.0, g_desert_rock = 0.0, g_snow = 0.0, g_sea = 0.0, g_sea_ice = 0.0, g_ice = 0.0,
+      g_smooth_ice = 0.0;
 
 // The season's swing from the year's mean, K: growing toward the poles,
 // largest far inland (Siberia swings ~30 K, the open sea a few).
@@ -215,14 +218,16 @@ vec3 albedo(vec3 d, uint i, float steep)
     }
     if (uLineae > 0.0 || uChaos > 0.0) {
         vec3 shell = vec3(0.93, 0.91, 0.86) * (0.85 + 0.25 * grain);
+        float ch = 0.0;
         if (uChaos > 0.0) {
-            float ch = smooth01(fbm(d, 2.0, 5, 0.6) * 0.8 + uChaos - 0.9);
+            ch = smooth01(fbm(d, 2.0, 5, 0.6) * 0.8 + uChaos - 0.9);
             float bits = 0.5 + 0.5 * tanh(2.0 * fbm(d, 40.0, 3, 0.5));
             vec3 brown = vec3(0.62, 0.44, 0.30) * bits + vec3(0.80, 0.75, 0.68) * (1.0 - bits);
             shell = mix(shell, brown, ch);
         }
         c = mix(shell, vec3(0.60, 0.38, 0.24), lines);
         g_ice = max(g_ice, 1.0 - 0.5 * lines);
+        g_smooth_ice = max(g_smooth_ice, (1.0 - lines) * (1.0 - 0.8 * ch));
         c *= 1.0 + fresh;
     }
     // A nitrogen-ice sheet: bright, fresh, a little dusky in the troughs
@@ -230,6 +235,7 @@ vec3 albedo(vec3 d, uint i, float steep)
     vec4 fl = flood[i];
     c = mix(c, vec3(0.97, 0.95, 0.91) * (1.0 - 0.3 * fl.w), fl.z);
     g_ice = max(g_ice, fl.z);
+    g_smooth_ice = max(g_smooth_ice, fl.z * (1.0 - 0.7 * fl.w));
     if (uTholins > 0.0) {
         float belt = smooth01((0.6 - abs(d.y)) / 0.35) * (0.55 + 0.45 * tanh(2.0 * fbm(d, 2.0, 5, 0.55)));
         c = mix(c, vec3(0.40, 0.21, 0.11), clamp(uTholins * belt, 0.0, 1.0) * (1.0 - fl.z));
@@ -362,8 +368,9 @@ void main()
     imageStore(uAlbedo, t.xy, vec4(surface_albedo, 1.0));
     imageStore(uNormal, t.xy, vec4(tangent, 0.0));
     imageStore(uHeight, t.xy, vec4(h_out * 1000.0, 0.0, 0.0, 0.0));
-    // Fresh melt has a glassy skin (roughness ~0.3); the crust is rough.
-    imageStore(uOrm, t.xy, vec4(1.0, mix(mix(0.9, g_rough, uClimate), 0.3, g_open * uHeatOn), 0.0, 0.0));
+    // Smooth bare ice shells are slicker than regolith; fresh melt has a glassy skin (~0.3).
+    float dry_rough = mix(0.9, 0.35, g_smooth_ice);
+    imageStore(uOrm, t.xy, vec4(1.0, mix(mix(dry_rough, g_rough, uClimate), 0.3, g_open * uHeatOn), 0.0, 0.0));
     imageStore(uEmission, t.xy, vec4(light, 0.0));   // occlusion (set on the CPU), roughness, not metal
 
     // The detail tiles' masks: how much of the texel each tile continues.
@@ -385,6 +392,10 @@ void main()
     float forest_w = forest / land_sum * dry_land;
     mask1.z += sea_ice_w * (1.0 - mask1.z);
     float water_w = open_sea * (1.0 - g_open * uHeatOn);
+    // Physical clear coat: smooth bare ice (Europa shells, Pluto N2 glaciers),
+    // liquid water, and fresh glassy lava skin; snowy ice stays matte (0).
+    float coat = clamp(max(max(0.60 * g_smooth_ice * (1.0 - uClimate), 0.55 * open_sea), 0.85 * g_open * uHeatOn),
+                       0.0, 1.0);
     imageStore(uDetail, t.xy, mask1);
-    imageStore(uDetail2, t.xy, vec4(forest_w, water_w, 0.0, 0.0));
+    imageStore(uDetail2, t.xy, vec4(forest_w, water_w, coat, 0.0));
 }

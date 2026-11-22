@@ -75,7 +75,7 @@ and for engines that want it; the cube faces are the primary output.
 | `air_*` | as the surface's maps | as the surface's maps | Optional, a rocky world under air (a veil, or a giant's deck over a sub-Neptune): the air as its own layer, `NAME_air_albedo_FACE` and so on (albedo, normal, orm, and height, clouds, emission where it has them). `_world.json`'s `air` entry gives its `cover`, 1 - the surface's visibility: seen = surface x (1 - cover) + air x cover, the surface's clouds thinned by 1 - cover. `--bake-down` composes it into the surface maps instead and writes no `air_*` |
 
 | `detail_mask` | 8-bit linear RGBA | linear RGBA | Rocky worlds: how much of each texel each detail tile continues, R rock, G soil (regolith, desert sand), B ice and snow, A grass (steppe, savanna, tundra) |
-| `detail_mask2` | 8-bit linear RGB | linear RGB | Rocky worlds: continuation of `detail_mask`, R forest, G open water (B unused). The six channels sum to 1 everywhere except open lava |
+| `detail_mask2` | 8-bit linear RGB | linear RGB | Rocky worlds: continuation of `detail_mask`, R forest, G open water, B clearcoat (smooth bare ice, liquid water, lava glass; snowy ice stays 0). The six material channels sum to 1 everywhere except open lava |
 
 **Detail tiles** carry a world below its base map's texel, for close range
 (`DESIGN.md §8`). Each surface material (`rock`, `soil`, `ice`, `grass`, `forest`, `water`)

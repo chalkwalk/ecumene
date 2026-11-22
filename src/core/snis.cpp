@@ -188,7 +188,7 @@ std::vector<std::string> write_snis(const World &world, const BakedWorld &b, con
                         sample_map(b.detail2, n, e.x, e.y, e.z, w2);
                         detail2[k * 3 + 0] = byte(w2[0] * (1 - deck));
                         detail2[k * 3 + 1] = byte(w2[1] * (1 - deck));
-                        detail2[k * 3 + 2] = 0;
+                        detail2[k * 3 + 2] = byte(w2[2] * (1 - deck));
                     }
                 }
                 if (!b.emission.empty()) {
@@ -298,7 +298,7 @@ std::vector<std::string> write_snis(const World &world, const BakedWorld &b, con
         const DetailTiles tiles = make_detail_tiles(world, radius * 1.5707963267948966 / size);
         write_detail_tiles(tiles, stem + "-", "-", files);
         t << "detail_km " << tiles.tile_km
-          << "\ndetail_mask premultiplied: rgb rock soil ice, grass a-r-g-b; detail2 rgb: forest water\n";
+          << "\ndetail_mask premultiplied: rgb rock soil ice, grass a-r-g-b; detail2 rgb: forest water clearcoat\n";
     }
     if (b.ring.size > 0) {
         files.push_back(stem + "-ring.png");

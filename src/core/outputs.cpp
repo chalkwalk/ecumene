@@ -34,7 +34,7 @@ const MapSpec MAPS[] = {
     {"clouds", &BakedWorld::clouds, 4, Encoding::Linear8},   // only if baked
     {"emission", &BakedWorld::emission, 3, Encoding::Srgb8}, // only if baked; PNG over its scale
     {"detail_mask", &BakedWorld::detail, 4, Encoding::Linear8},    // rocky worlds: rock, soil, ice, grass
-    {"detail_mask2", &BakedWorld::detail2, 3, Encoding::Linear8},  // rocky worlds: forest, water, unused
+    {"detail_mask2", &BakedWorld::detail2, 3, Encoding::Linear8},  // rocky worlds: forest, water, clearcoat
 };
 
 double clamp01(double v) { return std::min(1.0, std::max(0.0, v)); }
@@ -272,7 +272,7 @@ std::vector<std::string> write_world(const World &world, const BakedWorld &b, co
       << (tiles.size == 0
               ? std::string()
               : ",\n    \"detail_mask\": {\"encoding\": \"linear\", \"channels\": \"rock,soil,ice,grass\"},\n"
-                "    \"detail_mask2\": {\"encoding\": \"linear\", \"channels\": \"forest,water\"},\n"
+                "    \"detail_mask2\": {\"encoding\": \"linear\", \"channels\": \"forest,water,clearcoat\"},\n"
                 "    \"detail_tiles\": {\"size\": " + std::to_string(tiles.size) + ", \"tile_km\": " +
                     std::to_string(tiles.tile_km) +
                     ", \"materials\": [\"rock\", \"soil\", \"ice\", \"grass\", \"forest\", \"water\", \"cloud\"]"
