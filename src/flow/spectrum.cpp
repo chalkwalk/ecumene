@@ -16,27 +16,36 @@ constexpr double G_CONST = 6.674e-11, M_JUP = 1.898e27, AMU = 1.6605e-27, LOSCHM
 constexpr double BELT_SHARE = 0.35;     // of the disc
 constexpr double DECKLESS_BAR = 30.0;   // "clear": no deck within reach, only gas
 
+enum class ModelKind { Giant, Alkali, Silicate, Sulfuric, Hydrocarbon };
+
 struct Family {
     const char *name;
+    ModelKind kind;
     double t_cond;      // K: the deck's condensation temperature (where light stops)
     double albedo;      // the deck's
     double stain;       // chromophore on zones (optical depth at 400 nm)
     double belt_deck;   // belts: the deck's albedo, relative
-    double belt_stain;  // belts: chromophore added
+    double belt_stain;  // belts: chromophore/absorber added
     double storm_deck, storm_stain;
 };
 
-// Methane and ammonia fitted (the ice giants' reflecting deck is the deeper
-// H2S cloud, ~5-7 bar, as Irwin et al. 2022 find). Water and clear have no
-// world to fit and take the physics alone: a white water deck with no
-// chromophore (whose sources are ammonia and hydrocarbon photochemistry), and
-// no deck within reach for "clear", which leaves Rayleigh's blue.
+// Methane and ammonia fitted to Karkoschka (1994) (the ice giants' reflecting
+// deck is the deeper H2S cloud, ~5-7 bar, as Irwin et al. 2022 find). Water
+// and clear take the H2/He physics alone. Alkali (Sudarsky Class IV: deep deck
+// under P^2 pressure-broadened Na 589 nm & K 768 nm wings), silicate (Class V:
+// high enstatite/iron mineral deck above thin gas), sulfuric (Venus: thick
+// conservative H2SO4 droplets + UV/blue absorber < 500 nm under CO2), and
+// hydrocarbon (Titan: N2 + 3% CH4 + tholin haze fitted to Karkoschka 1994).
 const Family FAMILIES[] = {
-    {"methane", SPEC_METHANE_TC, SPEC_METHANE_A, SPEC_METHANE_S, 0.85, 0.0, 0.5, 0.0},
-    {"ammonia", 148.0, SPEC_AMMONIA_A, SPEC_AMMONIA_S, SPEC_AMMONIA_BD, SPEC_AMMONIA_BS, 1.0,
+    {"methane",     ModelKind::Giant,       SPEC_METHANE_TC, SPEC_METHANE_A, SPEC_METHANE_S, 0.85, 0.0, 0.5, 0.0},
+    {"ammonia",     ModelKind::Giant,       148.0, SPEC_AMMONIA_A, SPEC_AMMONIA_S, SPEC_AMMONIA_BD, SPEC_AMMONIA_BS, 1.0,
      3 * SPEC_AMMONIA_BS},
-    {"water", 270.0, SPEC_AMMONIA_A, 0.0, 0.85, 0.0, 0.7, 0.0},
-    {"clear", 0.0, 0.0, 0.0, 1.0, 0.0, 1.0, 0.0},
+    {"water",       ModelKind::Giant,       270.0, SPEC_AMMONIA_A, 0.0, 0.85, 0.0, 0.7, 0.0},
+    {"clear",       ModelKind::Giant,       0.0, 0.0, 0.0, 1.0, 0.0, 1.0, 0.0},
+    {"alkali",      ModelKind::Alkali,      1600.0, 0.14, 1.0, 0.50, 1.2, 1.5, -0.6},
+    {"silicate",    ModelKind::Silicate,    1700.0, 0.76, 0.38, 0.62, 0.65, 1.15, 0.25},
+    {"sulfuric",    ModelKind::Sulfuric,    230.0, 0.96, 0.0, 0.90, 0.035, 0.95, 0.02},
+    {"hydrocarbon", ModelKind::Hydrocarbon, 94.0, 0.15, 0.0, 0.75, 0.12, 0.65, 0.18},
 };
 
 const Family *find(const std::string &name)
@@ -87,19 +96,88 @@ double add(Layer top, double below) { return top.r + top.t * top.t * below / (1.
 double reflect(const SpectrumWorld &w, const Family &f, int i, double deck, double stain_add, double haze_mul)
 {
     const double lam = SPEC_L0 + SPEC_DL * i;
+    const double g = std::max(w.gravity, 0.2);
+    const double h = std::clamp(w.haze * haze_mul, 0.0, 0.95);
+
+    if (f.kind == ModelKind::Hydrocarbon) {
+        // Titan-like N2 + 3% CH4 atmosphere with photochemical tholin haze
+        // (kh_th = 0.95, wh_th = 113.5 nm, tau_s = 4.89 fitted to Karkoschka 1994).
+        const double pb = 1.5;
+        const double col = pb * 1e5 / (28.0 * AMU * g);
+        const double tr = 5.4e-31 * col * std::pow(550.0 / lam, 4);
+        const double tm = SPEC_CH4[i] * 0.03 * col / (LOSCHMIDT * 1e3);
+        const double tau_h = 4.89 * h / (1.0 - h);
+        const double w_h = std::clamp(1.0 - (0.95 + stain_add) * std::exp(-(lam - 350.0) / 113.53), 0.05, 0.995);
+        const double gh = 0.55;
+        const double th_s = tau_h * (1.0 - w_h * gh), sc_h = th_s * w_h * (1.0 - gh) / (1.0 - w_h * gh);
+        const double tot = th_s + tr + tm;
+        Layer l1 = two_stream(tot, (sc_h + tr) / (tot + 1e-30));
+        return add(l1, f.albedo * deck);
+    }
+
+    if (f.kind == ModelKind::Sulfuric) {
+        // Venus-like CO2 atmosphere over thick conservative H2SO4 droplets
+        // with an upper-cloud UV/blue absorber (< 500 nm; Pollack et al. 1980).
+        const double col = 0.08 * 1e5 / (44.0 * AMU * g);
+        const double tr = 1.1e-30 * col * std::pow(550.0 / lam, 4);
+        const double tau_c = 60.0 + 15.0 * h;
+        const double dl = std::max(lam - 360.0, 0.0) / 95.0;
+        const double abs_uv = (0.004 + 0.008 * h + std::max(stain_add, 0.0)) * std::exp(-dl * dl);
+        const double w_c = std::clamp(0.9998 - abs_uv, 0.2, 0.9998);
+        const double gc = 0.72;
+        const double tc_s = tau_c * (1.0 - w_c * gc), sc_c = tc_s * w_c * (1.0 - gc) / (1.0 - w_c * gc);
+        const double tot = tc_s + tr;
+        Layer l1 = two_stream(tot, (sc_c + tr) / (tot + 1e-30));
+        return add(l1, f.albedo * deck);
+    }
+
+    if (f.kind == ModelKind::Alkali) {
+        // Sudarsky Class IV: deep Fe/silicate deck (~10 bar) under H2/He with
+        // P^2 pressure-broadened neutral Na I (589.3 nm) and K I (768.2 nm)
+        // resonance wings (Sudarsky et al. 2000).
+        const double pb = 10.0;
+        const double col = pb * 1e5 / (2.3 * AMU * g);
+        const double tr = 1.2e-31 * col * std::pow(550.0 / lam, 4);
+        const double na = 1.0 / ((lam - 589.3) * (lam - 589.3) + 85.0 * 85.0);
+        const double ki = 0.7 / ((lam - 768.2) * (lam - 768.2) + 95.0 * 95.0);
+        const double alk_mul = std::max(f.stain + stain_add, 0.15);
+        const double t_alk = alk_mul * (pb * pb / 100.0) * (20.0 / g) * (6.5e4 * na + 4.5e4 * ki);
+        const double tau_h = 0.6 * h;
+        const double w_h = std::clamp(0.55 - 0.20 * std::exp(-(lam - 350.0) / 140.0), 0.1, 0.85);
+        const double tot = tr + t_alk + tau_h;
+        Layer l1 = two_stream(tot, (tr + tau_h * w_h) / (tot + 1e-30));
+        return add(l1, f.albedo * deck);
+    }
+
+    if (f.kind == ModelKind::Silicate) {
+        // Sudarsky Class V: high enstatite/forsterite/Fe mineral cloud deck
+        // (~0.18 bar) above most alkali gas (P^2 wings negligible); iron oxides
+        // gently absorb toward the blue.
+        const double pb = std::clamp(0.18 * std::pow(1700.0 / std::max(w.t1bar, 800.0), 1.5), 0.05, 0.6);
+        const double col = pb * 1e5 / (2.3 * AMU * g);
+        const double tr = 1.2e-31 * col * std::pow(550.0 / lam, 4);
+        const double na = 1.0 / ((lam - 589.3) * (lam - 589.3) + 45.0 * 45.0);
+        const double ki = 0.6 / ((lam - 768.2) * (lam - 768.2) + 55.0 * 55.0);
+        const double t_alk = (pb * pb / 100.0) * (20.0 / g) * (6.5e4 * na + 4.5e4 * ki);
+        const double a_deck =
+            std::clamp(f.albedo * deck * std::exp(-(f.stain + stain_add) * std::exp(-(lam - 380.0) / 140.0)), 0.05, 0.95);
+        const double tot = tr + t_alk + 1e-12;
+        Layer l1 = two_stream(tot, tr / (tot + 1e-30));
+        return add(l1, a_deck);
+    }
+
     const double a0 = f.albedo * deck, s = f.stain + stain_add;
     const double pb = deck_pressure(w, f), ph = std::min(SPEC_PH, pb), x = methane_x(w);
     auto gas = [&](double p0, double p1, double &tr, double &tm) {
-        double col = (p1 - p0) * 1e5 / (2.3 * AMU * w.gravity);
-        double t_cia = SPEC_CIA * (p1 * p1 - p0 * p0) / w.gravity * (165.0 / w.t1bar) * cia(lam);
+        double col = (p1 - p0) * 1e5 / (2.3 * AMU * g);
+        double t_cia = SPEC_CIA * (p1 * p1 - p0 * p0) / g * (165.0 / w.t1bar) * cia(lam);
         tr = 1.2e-31 * col * std::pow(550.0 / lam, 4);
         tm = SPEC_CH4[i] * x * col / (LOSCHMIDT * 1e3) + t_cia;
     };
     double tr1, tm1, tr2, tm2;
     gas(0.0, ph, tr1, tm1);
     gas(ph, pb, tr2, tm2);
-    double h = w.haze * haze_mul;
-    double tau_h = SPEC_CH * h / (1.0 - std::min(h, 0.95));
+    double tau_h = SPEC_CH * h / (1.0 - h);
     double dark = SPEC_KH * std::clamp((w.t1bar - SPEC_TC) / 40.0, 0.0, 1.0);
     double w_h = 1.0 - dark * std::exp(-(lam - 350.0) / SPEC_WH);
     const double gh = 0.6;

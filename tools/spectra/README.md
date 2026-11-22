@@ -19,5 +19,15 @@ After a refit, update the prototype's numbers in tests/test_spectrum.cpp.
 
 Residuals (2026-11-06): spectra 22-34% rms (methane band depths, mostly outside the eye's
 range); colours as an eye sees them within ~10 sRGB levels; Saturn a little green, Uranus
-a little dark. Titan (hydrocarbon) is not modelled: its colours are calibrated by one factor in
-giant.cpp's NATIVE_COLOURS.
+a little dark.
+
+All eight cloud families are now modelled in `src/flow/spectrum.cpp` (no lookup tables remain):
+- `methane`, `ammonia`, `water`, `clear`: H2/He + CH4 + CIA + haze + chromophore.
+- `hydrocarbon` (Titan): N2 + 3% CH4 + photochemical tholin haze fitted to `karkoschka1994_titan.txt`
+  (`kh_th = 0.95`, `wh_th = 113.5 nm`, `tau_s = 4.89`; `p_V = 0.218` vs measured `0.222`).
+- `sulfuric` (Venus): CO2 Rayleigh + thick conservative H2SO4 droplets + upper-cloud UV/blue
+  absorber (< 500 nm, Pollack et al. 1980; `p_V ≈ 0.61`).
+- `alkali` (Sudarsky Class IV): deep deck under P^2 pressure-broadened Na I (589 nm) & K I (768 nm)
+  resonance wings (`p_V ≈ 0.03`, ultra-dark charcoal-indigo).
+- `silicate` (Sudarsky Class V): high enstatite/forsterite/Fe mineral cloud deck (~0.18 bar) above
+  thin gas where P^2 alkali wings vanish (`p_V ≈ 0.37`, warm ivory/bronze).

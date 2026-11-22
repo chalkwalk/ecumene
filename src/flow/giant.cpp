@@ -235,21 +235,6 @@ const Family FAMILIES[] = {
 
 using RGB = std::array<double, 3>;
 
-// Native mode's colours for the families the spectrum model (spectrum.hpp)
-// does not cover yet. Hydrocarbon (Titan): each colour scaled by one factor
-// until Titan's map mean has the chromaticity of its measured full-disc
-// spectrum (Karkoschka 1994) as an eye in sunlight sees it. The haze filter is
-// what haze above the default 0.2 lets through, per channel, as
-// (haze - 0.2) / 0.25 powers. Sulfuric, alkali and silicate keep
-// new_planet.py's colours.
-struct NativeColours {
-    const char *name, *zone, *belt, *pole, *storm;
-    double haze[3];
-};
-const NativeColours NATIVE_COLOURS[] = {
-    {"hydrocarbon", "b6a381", "8c7853", "9b8d6a", "735f49", {1, 1, 1}},
-};
-
 RGB rgb(const char *hex)
 {
     RGB c;
@@ -278,14 +263,9 @@ struct Palette {
 
 RGB rgb(const char *hex);
 
-Palette family_palette(const Family &f, bool native = false)
+Palette family_palette(const Family &f)
 {
-    Palette p{rgb(f.zone), rgb(f.belt), rgb(f.pole), rgb(f.storm), f.bond, f.name, f.top < 0};
-    if (native)
-        for (const NativeColours &n : NATIVE_COLOURS)
-            if (std::string(n.name) == f.name)
-                p.zone = rgb(n.zone), p.belt = rgb(n.belt), p.pole = rgb(n.pole), p.storm = rgb(n.storm), p.haze = {n.haze[0], n.haze[1], n.haze[2]};
-    return p;
+    return Palette{rgb(f.zone), rgb(f.belt), rgb(f.pole), rgb(f.storm), f.bond, f.name, f.top < 0};
 }
 
 // Ecumene's own choice of family by temperature: each boundary is crossed
@@ -308,7 +288,7 @@ RGB encode_srgb(const std::array<double, 3> &lin)
 // (the colours an eye would see on this world), else from the tables.
 Palette physical_palette(const Family &f, const SpectrumWorld &w)
 {
-    Palette p = family_palette(f, true);
+    Palette p = family_palette(f);
     if (!spectrum_family(f.name))
         return p;
     SpectrumColours c = spectrum_colours(w, f.name);

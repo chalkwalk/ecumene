@@ -22,7 +22,8 @@ static void check(bool ok, const std::string &what)
 int main()
 {
     const SpectrumWorld jupiter{165, 24.79, 71492, 0.2}, saturn{135, 10.44, 60268, 0.45},
-        uranus{76, 8.87, 25559, 0.5}, neptune{72, 11.15, 24764, 0.2};
+        uranus{76, 8.87, 25559, 0.5}, neptune{72, 11.15, 24764, 0.2}, titan{94, 1.35, 2575, 0.75},
+        venus{230, 8.87, 6052, 0.4};
 
     // the prototype's numbers (model.py, the same constants)
     SpectrumColours j = spectrum_colours(jupiter, "ammonia"), n = spectrum_colours(neptune, "methane");
@@ -41,7 +42,8 @@ int main()
     } cases[] = {{"jupiter", "ammonia", jupiter, {0.511, 0.506, 0.411}},
                  {"saturn", "ammonia", saturn, {0.542, 0.476, 0.318}},
                  {"uranus", "methane", uranus, {0.361, 0.551, 0.591}},
-                 {"neptune", "methane", neptune, {0.267, 0.471, 0.591}}};
+                 {"neptune", "methane", neptune, {0.267, 0.471, 0.591}},
+                 {"titan", "hydrocarbon", titan, {0.279, 0.216, 0.118}}};
     for (const Case &c : cases) {
         auto d = spectrum_disc_rgb(c.w, c.family);
         auto lum = [](const double *x) { return 0.2126 * x[0] + 0.7152 * x[1] + 0.0722 * x[2]; };
@@ -53,12 +55,24 @@ int main()
             check(std::abs((d[k] / ld) / (c.eye[k] / le) - 1) < 0.12, std::string(c.name) + " colour");
     }
 
+    // Physical anchors for the remaining optical-property families (Venus, Class IV, Class V)
+    auto lum = [](const std::array<double, 3> &x) { return 0.2126 * x[0] + 0.7152 * x[1] + 0.0722 * x[2]; };
+    auto vd = spectrum_disc_rgb(venus, "sulfuric");
+    std::printf("%-8s disc %.3f %.3f %.3f  p_V %.3f\n", "venus", vd[0], vd[1], vd[2], lum(vd));
+    check(lum(vd) > 0.55 && vd[0] > vd[2], "venus bright warm cream");
+    auto ad = spectrum_disc_rgb({1100, 15, 70000, 0.2}, "alkali");
+    std::printf("%-8s disc %.3f %.3f %.3f  p_V %.3f\n", "alkali", ad[0], ad[1], ad[2], lum(ad));
+    check(lum(ad) < 0.08, "alkali Class IV dark");
+    auto sd = spectrum_disc_rgb({1700, 15, 70000, 0.2}, "silicate");
+    std::printf("%-8s disc %.3f %.3f %.3f  p_V %.3f\n", "silicate", sd[0], sd[1], sd[2], lum(sd));
+    check(lum(sd) > 0.25 && sd[0] > sd[2], "silicate Class V bright warm mineral");
+
     // every family, temperatures across its range: finite, in [0, 1], and smooth
-    const char *families[] = {"methane", "ammonia", "water", "clear"};
+    const char *families[] = {"methane", "ammonia", "water", "clear", "alkali", "silicate", "sulfuric", "hydrocarbon"};
     for (const char *f : families) {
         SpectrumColours prev{};
         bool first = true;
-        for (double t = 50; t <= 1000; t *= 1.02) {
+        for (double t = 50; t <= 2000; t *= 1.02) {
             SpectrumColours c = spectrum_colours({t, 15, 50000, 0.3}, f);
             for (std::size_t k = 0; k < 3; k++) {
                 check(std::isfinite(c.zone[k]) && c.zone[k] >= 0 && c.zone[k] <= 1, std::string(f) + " finite");
@@ -68,7 +82,8 @@ int main()
             prev = c, first = false;
         }
     }
-    check(!spectrum_family("sulfuric") && spectrum_family("ammonia"), "which families have a model");
+    check(spectrum_family("sulfuric") && spectrum_family("hydrocarbon") && !spectrum_family("bogus"),
+          "which families have a model");
     std::printf(failures ? "%d failures\n" : "ok\n", failures);
     return failures ? 1 : 0;
 }

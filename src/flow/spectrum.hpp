@@ -29,7 +29,8 @@ struct SpectrumColours {
     std::array<double, 3> zone{}, belt{}, pole{}, storm{};
 };
 
-// Whether a cloud family has a physical model: methane, ammonia, water, clear.
+// Whether a cloud family has a physical model: all eight families
+// (methane, ammonia, water, clear, alkali, silicate, sulfuric, hydrocarbon).
 bool spectrum_family(const std::string &family);
 
 // The family's colours on this world; spectrum_family(family) must hold.
