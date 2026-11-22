@@ -221,7 +221,27 @@ int main(int argc, char **argv)
                 // matches OPAL's (the user's choice, 2026-11-05; 0.3 was an estimate); Jupiter's
                 // equatorial jet spans its measured winds' first troughs (~17 deg).
                 static const std::map<std::string, std::map<std::string, double>> departures = {
-                    {"saturn", {{"band_contrast", 0.3}}}, {"jupiter", {{"equator_width", 10.0}, {"polar_dark", 0.5}}},
+                    {"saturn",
+                     {{"band_contrast", 0.3},
+                      {"polar_dark", 0.5},
+                      {"polar_north", 0.0},
+                      {"polar_south", 0.0},
+                      {"haze", 0.45},
+                      {"detail", 0.45},
+                      {"turbulence", 0.4},
+                      {"ring_tau", 0.8}}},
+                    {"jupiter",
+                     {{"equator_width", 10.0},
+                      {"polar_dark", 0.5},
+                      {"polar_north", 0.0},
+                      {"polar_south", 0.0},
+                      {"palette_contrast", 1.0},
+                      {"saturation", 1.0},
+                      {"turbulence", 0.75},
+                      {"detail", 0.7},
+                      {"storm_tone", 0.0},
+                      {"wave_trains", 0.0},
+                      {"outbreaks", 0.0}}},
                     {"neptune", {{"hue", 12.0}, {"saturation", 1.4}}}};
                 GiantDescription d = giant_description(w);
                 if (auto dep = departures.find(w.name); dep != departures.end())
