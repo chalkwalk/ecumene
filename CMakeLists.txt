@@ -118,6 +118,8 @@ if(BUILD_TESTING)
   if(Python3_Interpreter_FOUND)
     add_test(NAME sheet COMMAND ${Python3_EXECUTABLE} -m unittest tests.test_sheet
              WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})
+    add_test(NAME terrain COMMAND ${Python3_EXECUTABLE} -m unittest tests.test_terrain
+             WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})
   endif()
 
   add_executable(test_gpu tests/test_gpu.cpp)
