@@ -1,7 +1,9 @@
 // World files: reading, checking, and the parameter table they are checked
 // against.
 
+#include <algorithm>
 #include <cmath>
+#include <cstdio>
 #include <filesystem>
 #include <string>
 
@@ -147,6 +149,90 @@ void heat_and_age()
     CHECK(K(EARTH + "[history]\ntectonics = 0\n").at("continents") == 0);
 }
 
+const std::string MARS = "[body]\nradius_km = 3390\ngravity = 3.71\n[star]\ninsolation = 0.431\n"
+                         "[composition]\natmosphere_bar = 0.006\natmosphere = \"co2\"\n";
+
+// A world from numbers alone, for the sweeps.
+World swept(double r, double g, double s, double p, double w, double a, double h)
+{
+    char buf[512];
+    std::snprintf(buf, sizeof buf,
+                  "look = 1\n[body]\nradius_km = %.9g\ngravity = %.9g\nage_gyr = %.9g\ntidal_heating = %.9g\n"
+                  "[star]\ninsolation = %.9g\n[composition]\natmosphere_bar = %.9g\nwater = %.9g\n"
+                  "atmosphere = \"co2\"\n",
+                  r, g, a, h, s, p, w);
+    return parse_world(buf, "t");
+}
+
+const rock::RockParam &rock_param(const std::string &key)
+{
+    for (const rock::RockParam &p : rock::rock_params())
+        if (key == p.key)
+            return p;
+    throw std::out_of_range(key);
+}
+
+// Ices, air and water.
+void ice_air_water()
+{
+    auto mars = K(MARS);   // mars_like
+    CHECK(mars.at("dust") > 0.6 && mars.at("rust") > 0.6);
+    CHECK(mars.at("caps") >= 60 && mars.at("caps") <= 88);
+    CHECK(mars.at("rift") > 0.5 && mars.at("valleys") > 0.3 && mars.at("dust_storms") >= 1);
+    auto callisto = K("[body]\nradius_km = 2410\ngravity = 1.24\n[star]\ninsolation = 0.0369\n");
+    CHECK(callisto.at("ice") >= 0.4 && callisto.at("ice") <= 0.7);
+    CHECK(callisto.at("volcanism") < 0.02 && callisto.at("dust") == 0);
+    std::string ch4 = MARS;   // reducing_air_no_rust
+    ch4.replace(ch4.find("co2"), 3, "ch4");
+    CHECK(K(ch4).at("rust") == 0);
+    auto earth = K(EARTH);   // wet_world_no_caps
+    CHECK(earth.at("caps") == 0 && earth.at("dust") < 0.05 && earth.at("erosion") > 0.9);
+
+    // knobs_in_range: the whole space
+    int bad = 0;
+    for (double r : {200.0, 1000.0, 3000.0, 6371.0, 9000.0})
+        for (double s : {1e-4, 0.01, 0.4, 1.0, 30.0, 5000.0})
+            for (double p : {0.0, 0.001, 0.01, 1.0, 90.0})
+                for (double w : {0.0, 0.1, 3.0})
+                    for (double a : {0.01, 4.5, 13.0})
+                        for (double h : {0.0, 1.0})
+                            for (const auto &[key, v] : derive_rock_knobs(swept(r, 9.81 * r / 6371, s, p, w, a, h))) {
+                                const rock::RockParam &q = rock_param(key);
+                                if (!std::isfinite(v) || v < q.wild_low || v > q.wild_high) {
+                                    if (++bad < 5)
+                                        std::fprintf(stderr, "%s = %g outside %g to %g (r %g s %g p %g w %g a %g h %g)\n",
+                                                     key.c_str(), v, q.wild_low, q.wild_high, r, s, p, w, a, h);
+                                }
+                            }
+    CHECK(bad == 0);
+
+    // knobs_smooth: along each axis from Mars, 1% steps
+    const double base[7] = {3390, 3.71, 0.431, 0.006, 0.01, 4.5, 0.01};
+    for (int axis : {0, 2, 3, 4, 5, 6}) {
+        double v[7];
+        std::copy(base, base + 7, v);
+        std::map<std::string, double> last;
+        for (int i = 0; i < 200; i++) {
+            if (axis == 0)
+                v[1] = 3.71 * v[0] / 3390;
+            auto now = derive_rock_knobs(swept(v[0], v[1], v[2], v[3], v[4], v[5], v[6]));
+            if (now.at("caps") == 0)
+                now["caps"] = 90;   // no cap is a cap at the pole: same extent, other encoding
+            for (const auto &[key, x] : now) {
+                const rock::RockParam &q = rock_param(key);
+                if (!last.empty() && !q.integer && std::abs(x - last[key]) > 0.1 * (q.wild_high - q.wild_low)) {
+                    std::fprintf(stderr, "%s jumps %g to %g along axis %d\n", key.c_str(), last[key], x, axis);
+                    CHECK(false);
+                }
+            }
+            last = now;
+            v[axis] *= 1.01;
+            if (axis == 0)
+                v[1] = 3.71 * v[0] / 3390;
+        }
+    }
+}
+
 }   // namespace
 
 int main(int argc, char **argv)
@@ -156,6 +242,7 @@ int main(int argc, char **argv)
     derived();
     knobs();
     heat_and_age();
+    ice_air_water();
     if (argc > 1)
         shipped_worlds(argv[1]);
     return test_result("world");

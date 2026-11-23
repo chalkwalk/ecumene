@@ -74,6 +74,30 @@ constexpr double FLOOD_EARLY = 0.6, FLOOD_SPAN = 0.3; // late floods on a world 
 constexpr int SHIELDS_MAX = 6;
 constexpr double SHIELD_FROM = 0.3, SHIELD_SPAN = 0.5, RIFT_FROM = 0.3, RIFT_SPAN = 0.3;
 constexpr double MOON_GRAVITY = 1.62, ROUGH_GRAVITY_EXP = 0.2, ICE_SMOOTHS = 0.6;
+// Air and water. Dust: thin air (from ~3 mbar) lifts it on a dry world;
+// thick air (Venus) and seas hold it down.
+constexpr double DUST_MAX = 0.9, DUST_AIR_BAR = 0.003, DUST_WET_KM = 0.3, DUST_THICK_BAR = 1, DUST_THICK_SPAN = 2;
+constexpr double ROCK_ALBEDO = 0.12, ICE_ALBEDO = 0.1, DUST_ALBEDO = 0.12;
+// Caps: frost at the poles of a dry world with some air (Mars's CO2 and water).
+constexpr double FROST_K = 200, FROST_SPAN_K = 40, CAPS_AIR_BAR = 0.001, CAPS_DRY_KM = 0.2;
+constexpr double CLOUDS_MAX = 0.6, CLOUDS_WET_KM = 0.5, CLOUDS_AIR_BAR = 0.3;
+constexpr double STORMS_MAX = 2, STORMS_THICK_BAR = 0.5;
+constexpr double VALLEYS_MAX = 0.6, VALLEYS_WARM_K = 150, VALLEYS_SPAN_K = 50, VALLEYS_HOT_K = 400, VALLEYS_HOT_SPAN = 100;
+constexpr double EROSION_WET_KM = 0.2, EROSION_AIR_BAR = 0.3;
+
+// How far the main gas oxidises (rusts) iron-bearing dust: 1 oxidising, 0 reducing.
+double oxidising(const World &world)
+{
+    auto it = world.texts.find("composition.atmosphere");
+    if (it == world.texts.end())
+        return 0.5;
+    const std::string &g = it->second;
+    if (g == "co2" || g == "o2" || g == "h2o" || g == "so2")
+        return 1;
+    if (g == "h2" || g == "ch4" || g == "nh3")
+        return 0;
+    return 0.5;
+}
 
 }   // namespace
 
@@ -137,6 +161,24 @@ std::map<std::string, double> derive_rock_knobs(const World &world)
     k["rift"] = smooth01((now - RIFT_FROM) / RIFT_SPAN) * (1 - plates);
     k["continents"] = plates;
     k["roughness"] = std::pow(MOON_GRAVITY / physical(world, "body.gravity"), ROUGH_GRAVITY_EXP) * (1 - ICE_SMOOTHS * ice);
+
+    const double ins = physical(world, "star.insolation");
+    const double t_air = mean_surface_k(ins, bar);
+    const double dust = DUST_MAX * smooth01(bar / DUST_AIR_BAR) * (1 - smooth01(water / DUST_WET_KM)) *
+                        (1 - smooth01((bar - DUST_THICK_BAR) / DUST_THICK_SPAN));
+    k["dust"] = dust;
+    k["rust"] = dust * oxidising(world);
+    k["albedo"] = ROCK_ALBEDO + ICE_ALBEDO * ice + DUST_ALBEDO * dust;
+    const double pole_k =
+        surface_k_at(t_air, hadley_edge_deg(physical(world, "body.rotation_hours") > 0 ? physical(world, "body.rotation_hours") : 24, ins), 1);
+    k["caps"] = bar > CAPS_AIR_BAR && water < CAPS_DRY_KM && pole_k < FROST_K
+                    ? 90 - 30 * smooth01((FROST_K - pole_k) / FROST_SPAN_K)
+                    : 0;
+    k["clouds"] = CLOUDS_MAX * smooth01(water / CLOUDS_WET_KM) * smooth01(bar / CLOUDS_AIR_BAR);
+    k["dust_storms"] = std::round(STORMS_MAX * dust * (1 - smooth01(bar / STORMS_THICK_BAR)));
+    k["valleys"] = VALLEYS_MAX * smooth01(bar / DUST_AIR_BAR) * (1 - smooth01(water / DUST_WET_KM)) *
+                   smooth01((t0 - VALLEYS_WARM_K) / VALLEYS_SPAN_K) * (1 - smooth01((t_air - VALLEYS_HOT_K) / VALLEYS_HOT_SPAN));
+    k["erosion"] = smooth01(water / EROSION_WET_KM) * smooth01(bar / EROSION_AIR_BAR);
     return k;
 }
 
