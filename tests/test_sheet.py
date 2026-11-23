@@ -83,6 +83,25 @@ class Features(unittest.TestCase):
             self.assertAlmostEqual(fa[k], fb[k], places=9, msg=k)
 
 
+class GlobeLayers(unittest.TestCase):
+    def test_glow_under_air(self):
+        """A glowing world under air (a young lava world): the glow fades
+        with the air's cover, the air's own glow adds; nothing breaks."""
+        with tempfile.TemporaryDirectory() as d:
+            name = fake_bake(d)
+            meta = {'maps': {'emission': {'scale': 1.0},
+                             'air': {'cover': 0.5, 'maps': ['albedo', 'normal', 'emission'], 'emission_scale': 1.0}}}
+            with open(f'{d}/{name}_world.json', 'w') as f:
+                json.dump(meta, f)
+            Image.new('RGB', (64, 32), (255, 80, 0)).save(f'{d}/{name}_emission_equirect.png')
+            Image.new('RGB', (64, 32), (128, 128, 128)).save(f'{d}/{name}_air_albedo_equirect.png')
+            Image.new('RGB', (64, 32), (128, 128, 255)).save(f'{d}/{name}_air_normal_equirect.png')
+            Image.new('RGB', (64, 32), (0, 0, 40)).save(f'{d}/{name}_air_emission_equirect.png')
+            img = np.asarray(globe.globe(d, name, n=48, night=True), float)
+            self.assertEqual(img.shape, (48, 48, 4))
+            self.assertGreater(img[24, 24, 0], img[24, 24, 2])   # the ground's glow shows through
+
+
 class SpreadNovelty(unittest.TestCase):
     def test_spread_zero_for_identical(self):
         self.assertEqual(diversity.spread(np.array([[1.0, 2.0], [1.0, 2.0], [1.0, 2.0]])), 0.0)

@@ -132,13 +132,17 @@ def globe(bake_dir, name, n=480, lon0=0.0, relief=1.0, night=False, glow_exposur
         if night:
             acol = acol * 0.0
         col = col * (1 - ca) + acol * ca
+        # the glows on screen: the ground's through the air, the air's by its cover
         if emission is not None:
-            emission = emission * (1 - ca)
+            emission = sample(emission, lat, lon) * (1 - ca)
         if 'emission' in air['maps']:
-            ae = load(q('emission'), True)[..., :3] * air['emission_scale'] * ca
+            ae = sample(load(q('emission'), True)[..., :3] * air['emission_scale'], lat, lon) * ca
             emission = ae if emission is None else emission + ae
+        glow_sampled = emission is not None
+    else:
+        glow_sampled = False
     if emission is not None:
-        e = sample(emission, lat, lon) * (1 - 0.7 * cover)
+        e = (emission if glow_sampled else sample(emission, lat, lon)) * (1 - 0.7 * cover)
         m = e.max(-1, keepdims=True)   # tone-map by the brightest channel: the glow keeps its colour
         # A compressive curve (exposure times glow, to the 0.7): lava at 900 K
         # is ~1/30 as bright as at 1400 K, and both should read.
