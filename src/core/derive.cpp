@@ -182,7 +182,31 @@ std::map<std::string, double> derive_rock_knobs(const World &world)
     return k;
 }
 
-std::map<std::string, double> derive_giant_knobs(const World &) { return {}; }
+std::map<std::string, double> derive_giant_knobs(const World &world)
+{
+    // Jupiter = 1 throughout. What the world emits goes as T^4 at its cloud
+    // tops; its internal heat as mass^0.6 (Saturn 0.49, Neptune 0.17 of
+    // Jupiter's, near their measured ratios), cooling as age^-1.25
+    // (Kelvin-Helmholtz contraction).
+    constexpr double JUPITER_K = 165, JUPITER_G = 24.79, JUPITER_KM = 71492;
+    std::map<std::string, double> k;
+    const double top = world.numbers.count("giant.temperature")  ? physical(world, "giant.temperature")
+                       : world.numbers.count("star.insolation") ? giant_top_k(physical(world, "star.insolation"))
+                                                                : 150;   // the model's default
+    const double r = physical(world, "body.radius_km") / JUPITER_KM;
+    const double g = world.numbers.count("body.gravity") ? physical(world, "body.gravity") : JUPITER_G;
+    const double mass = g / JUPITER_G * r * r;
+    const double age = std::max(physical(world, "body.age_gyr"), 0.01);
+    const double emitted = std::pow(top / JUPITER_K, 4);
+    const double inner = std::pow(std::max(mass, 1e-6), 0.6) * std::pow(HEAT_AGE_GYR / age, 1.25);
+    // More power, stronger eddies; more of it from inside, more plumes;
+    // cold tops and weak gravity (a tall atmosphere) carry more haze above
+    // the clouds (Saturn, the ice giants).
+    k["turbulence"] = std::clamp(0.78 + 0.12 * std::log10(emitted), 0.2, 0.95);
+    k["activity"] = std::clamp(0.5 + 0.2 * std::log2(inner / emitted), 0.1, 0.9);
+    k["haze"] = std::clamp(0.2 + 0.4 * smooth01((JUPITER_K - top) / 70) + 0.2 * smooth01((20 - g) / 12), 0.0, 0.9);
+    return k;
+}
 
 double mean_surface_k(double insolation, double atmosphere_bar)
 {

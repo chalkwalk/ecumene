@@ -172,6 +172,27 @@ const rock::RockParam &rock_param(const std::string &key)
     throw std::out_of_range(key);
 }
 
+// Giants' weather from heat and light.
+void giants()
+{
+    const std::string jupiter = "[body]\nradius_km = 71492\ngravity = 24.79\n[star]\ninsolation = 0.0369\n";
+    auto G = [](const std::string &body) { return derive_giant_knobs(physical_world(body)); };
+    auto j = G(jupiter);   // jupiter_like
+    CHECK(j.at("turbulence") >= 0.7 && j.at("turbulence") <= 0.85);
+    CHECK(j.at("activity") >= 0.4 && j.at("activity") <= 0.6);
+    // cold_light_giant_hazier
+    auto saturn = G("[body]\nradius_km = 60268\ngravity = 10.44\n[star]\ninsolation = 0.011\n");
+    auto hot = G("[body]\nradius_km = 71492\ngravity = 24.79\n[giant]\ntemperature = 1650\n");
+    CHECK(saturn.at("haze") > j.at("haze") && j.at("haze") > hot.at("haze"));
+    // young_giant_more_active
+    CHECK(G("[body]\nradius_km = 71492\ngravity = 24.79\nage_gyr = 0.5\n[star]\ninsolation = 0.0369\n").at("activity") >
+          j.at("activity"));
+    // explicit_giant_key_wins, no_derive_keeps_defaults
+    World w = physical_world(jupiter + "[giant]\nturbulence = 0.3\n");
+    CHECK(giant_description(w).values.at("turbulence") == 0.3);
+    CHECK(giant_description(physical_world(jupiter), false).values.count("turbulence") == 0);
+}
+
 // Ices, air and water.
 void ice_air_water()
 {
@@ -243,6 +264,7 @@ int main(int argc, char **argv)
     knobs();
     heat_and_age();
     ice_air_water();
+    giants();
     if (argc > 1)
         shipped_worlds(argv[1]);
     return test_result("world");
