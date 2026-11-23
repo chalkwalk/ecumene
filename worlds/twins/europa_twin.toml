@@ -1,0 +1,13 @@
+# europa_twin: worlds/rocky/europa.toml's physical keys only, with its tides. Every other
+# knob is derived (src/core/derive.cpp): how near derivation gets is a test, not a target.
+look = 1
+seed = 7
+name = "europa_twin"
+
+[star]
+insolation = 0.0369      # Earth = 1 (5.20 AU, with Jupiter)
+
+[body]
+radius_km = 1561.0
+gravity = 1.31
+tidal_heating = 0.3    # Io = 1

@@ -104,7 +104,7 @@ Drawn draw_world(uint32_t seed)
         rocky_size(200, 3000, 1.4, 2.4);
         b.s = rng.log_uniform(1e-4, 0.03);
         b.ice = rng.uniform(0.3, 0.9);
-        if (rng.chance(0.5))
+        if (rng.chance(0.6))   // a moon of a giant: tides, and over an ocean a cracked shell
             b.tidal = rng.uniform(0.05, 0.8);
         if (rng.chance(smooth01((escape_q(b.g, b.r, b.s) - AIR_FROM_Q) / AIR_SPAN_Q))) {
             b.bar = rng.log_uniform(1e-5, 2);
@@ -158,7 +158,7 @@ Drawn draw_world(uint32_t seed)
         b.s = rng.log_uniform(0.005, 3);
         hold_air(2500, 9000, 1.8, 5.5);
         b.bar = rng.log_uniform(5, 150);
-        if (rng.chance(0.5))
+        if (rng.chance(1.0 / 3))   // a Titan, all orange veil; the rest show a deck
             b.haze = rng.log_uniform(0.5, 6);
         gas(0.5);
         break;

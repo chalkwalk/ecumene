@@ -1,0 +1,13 @@
+# enceladus_twin: worlds/rocky/enceladus.toml's physical keys only, with its tides. Every other
+# knob is derived (src/core/derive.cpp): how near derivation gets is a test, not a target.
+look = 1
+seed = 42
+name = "enceladus_twin"
+
+[star]
+insolation = 0.011      # Earth = 1 (9.54 AU, with Saturn)
+
+[body]
+radius_km = 252.0
+gravity = 0.113
+tidal_heating = 0.3    # Io = 1

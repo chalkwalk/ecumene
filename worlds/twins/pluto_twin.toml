@@ -1,0 +1,15 @@
+# pluto_twin: worlds/rocky/pluto.toml's physical keys only. Every other
+# knob is derived (src/core/derive.cpp): how near derivation gets is a test, not a target.
+look = 1
+seed = 9
+name = "pluto_twin"
+
+[star]
+insolation = 0.000642      # Earth = 1 (39.5 AU, its mean)
+
+[body]
+radius_km = 1188.0
+gravity = 0.62
+
+[composition]
+atmosphere_bar = 1e-05   # N2, ~10 microbar

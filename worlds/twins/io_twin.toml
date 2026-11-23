@@ -1,0 +1,13 @@
+# io_twin: worlds/rocky/io.toml's physical keys only, with its tides. Every other
+# knob is derived (src/core/derive.cpp): how near derivation gets is a test, not a target.
+look = 1
+seed = 6
+name = "io_twin"
+
+[star]
+insolation = 0.0369      # Earth = 1 (5.20 AU, with Jupiter)
+
+[body]
+radius_km = 1822.0
+gravity = 1.8
+tidal_heating = 1.0    # Io = 1
