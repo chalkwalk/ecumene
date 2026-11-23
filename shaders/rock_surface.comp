@@ -315,6 +315,20 @@ float melt(vec3 d, uint i) { return smooth01((temperature(d, height[i]) - 1150.0
 // pools where it is hottest, at the ground's temperature (pools hotter).
 vec3 glow(vec3 d, uint i)
 {
+    // Tidally heated volcanic paterae (Io): active basaltic lava lakes glow
+    // incandescent orange-red in their cracks and margins even on a 110 K moon.
+    vec3 patera_L = vec3(0.0);
+    if (uSulfur > 0.0 && marks[i].w > 0.20) {
+        float pit = marks[i].w;
+        float act = smooth01(0.55 + 1.1 * fbm(d + vec3(1.9), 6.0, 3, 0.55));
+        float seam = smooth01((1.0 - abs(fbm(d, 26.0, 3, 0.5)) - 0.68) / 0.18);
+        float margin = smooth01(1.0 - abs(pit - 0.65) / 0.32);
+        float hot_p = pit * act * clamp(0.25 + 0.75 * max(seam, 0.7 * margin), 0.0, 1.0);
+        if (hot_p > 0.02) {
+            float T_p = mix(980.0, 1480.0, hot_p);
+            patera_L = blackbody_glow(T_p) * hot_p * uSulfur;
+        }
+    }
     // Radiance, as a hot surface really emits it: each texel a mix, by
     // area, of surfaces at their own temperatures, so the glow spans orders
     // of magnitude and every exposure finds structure: dull crust at long
@@ -322,7 +336,7 @@ vec3 glow(vec3 d, uint i)
     // at short ones.
     float Tg = temperature(d, height[i]);   // the ground's (and the melt's) temperature
     if (Tg < 600.0)
-        return vec3(0.0);
+        return patera_L;
     float m = melt(d, i);
     // Hot spots and cooler provinces, at two scales.
     float hot = smooth01(0.5 + 0.9 * fbm(d, 1.3, 5, 0.55));
@@ -418,6 +432,7 @@ void main()
     dry_rough = mix(dry_rough, 0.84, min(marks[i].y * 1.5, 1.0));   // fresh pulverized ejecta
     dry_rough = mix(dry_rough, 0.96, steep);   // blocky crater walls & scarps
     dry_rough = mix(dry_rough, 0.35, g_smooth_ice);   // smooth bare ice shell
+    dry_rough = mix(dry_rough, 0.38, marks[i].w * uSulfur);   // glassy basaltic patera lava lakes
     imageStore(uOrm, t.xy, vec4(1.0, mix(mix(dry_rough, g_rough, uClimate), 0.3, g_open * uHeatOn), 0.0, 0.0));
     imageStore(uEmission, t.xy, vec4(light, 0.0));   // occlusion (set on the CPU), roughness, not metal
 
@@ -443,8 +458,8 @@ void main()
     float water_w = open_sea * (1.0 - g_open * uHeatOn);
     // Physical clear coat: smooth bare ice (Europa shells, Pluto N2 glaciers),
     // wind-scoured sea ice, liquid water, and fresh glassy lava skin; matte snow stays 0.
-    float coat = clamp(max(max(max(0.60 * g_smooth_ice * (1.0 - uClimate), 0.55 * open_sea),
-                               0.22 * sea_ice_w), 0.85 * g_open * uHeatOn),
+    float coat = clamp(max(max(max(max(0.60 * g_smooth_ice * (1.0 - uClimate), 0.55 * open_sea),
+                                   0.22 * sea_ice_w), 0.65 * marks[i].w * uSulfur), 0.85 * g_open * uHeatOn),
                        0.0, 1.0);
     imageStore(uDetail, t.xy, mask1);
     imageStore(uDetail2, t.xy, vec4(forest_w, water_w, coat, 0.0));

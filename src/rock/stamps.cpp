@@ -217,28 +217,36 @@ void valleys(Fields &f, double s, StampRandom &rng)
     }
 }
 
-// Dark volcanic calderas; some ringed by red plume fall, 300 km and more out.
+// Dark volcanic calderas (Io paterae): steep-walled sunken floors flanked by
+// raised volcanic rims; some ringed by mottled red pyroclastic plume fall.
 void calderas(Fields &f, int count, StampRandom &rng)
 {
     for (int k = 0; k < count; k++) {
         Vec3 c = random_direction(rng);
         double a = 0.005 * std::exp(uniform(rng, 0, 1.9));
-        stamp(f, c, a, [&](std::size_t t, double x) {
-            x *= 1 + 0.5 * wobble(f, t);
-            double w = smooth01((1.1 - x) / 0.3);
-            f.height[t] = float(f.height[t] - 1.5 * w);
-            f.marks[t * 4 + 3] = float(std::max(double(f.marks[t * 4 + 3]), w));
-        });
-        if (rng.uniform() < 0.08) {
-            double r = uniform(rng, 0.08, 0.2), width = r * uniform(rng, 0.15, 0.4);
+        double depth = uniform(rng, 1.4, 2.8);
+        stamp(
+            f, c, a,
+            [&](std::size_t t, double x) {
+                double wb = wobble(f, t);
+                double xr = x * (1.0 + 0.45 * wb);
+                double floor_w = smooth01((1.0 - xr) / 0.25);
+                double rim = std::exp(-std::pow((xr - 1.05) / 0.28, 2.0));
+                f.height[t] = float(f.height[t] - depth * floor_w + 0.34 * depth * rim);
+                f.marks[t * 4 + 3] = float(std::max(double(f.marks[t * 4 + 3]), floor_w));
+            },
+            1.8 * a);
+        if (rng.uniform() < 0.10) {
+            double r = uniform(rng, 0.08, 0.22), width = r * uniform(rng, 0.18, 0.42);
             stamp(
                 f, c, a,
                 [&](std::size_t t, double x) {
-                    double y = x * a * (1 + 0.1 * wobble(f, t));
-                    double v = std::exp(-((y - r) / width) * ((y - r) / width));
+                    double wb = wobble(f, t);
+                    double y = x * a * (1.0 + 0.18 * wb);
+                    double v = std::exp(-((y - r) / width) * ((y - r) / width)) * std::clamp(0.75 + 0.45 * wb, 0.25, 1.0);
                     f.more[t * 4] = float(std::max(double(f.more[t * 4]), v));
                 },
-                1.5 * r);
+                1.6 * r);
         }
     }
 }
