@@ -13,6 +13,8 @@ obliquity_deg = 97.77   # the pole's tilt to the orbit; read by exports, not the
 gravity = 8.87
 
 [giant]
+activity = 0.5       # Uranus gives off almost no heat of its own (Voyager 2): derivation from its
+                     # mass and age (0.86) doesn't know that; the model's old default kept
 temperature = 76.0
 jet_speed = 240.0
 equator = -0.3

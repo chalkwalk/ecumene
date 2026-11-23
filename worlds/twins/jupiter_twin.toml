@@ -1,0 +1,14 @@
+# jupiter_twin: worlds/giants/jupiter.toml's physical keys only. Every other knob is derived
+# (src/core/derive.cpp): how near derivation gets is a test, not a target.
+look = 1
+seed = 1
+name = "jupiter_twin"
+
+[star]
+insolation = 0.0369      # Earth = 1 (5.20 AU)
+
+[body]
+radius_km = 71492.0
+rotation_hours = 9.925
+obliquity_deg = 3.13   # the pole's tilt to the orbit; read by exports, not the bake
+gravity = 24.79

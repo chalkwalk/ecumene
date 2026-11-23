@@ -1,0 +1,12 @@
+# callisto_twin: worlds/rocky/callisto.toml's physical keys only. Every other knob is derived
+# (src/core/derive.cpp): how near derivation gets is a test, not a target.
+look = 1
+seed = 5
+name = "callisto_twin"
+
+[star]
+insolation = 0.0369      # Earth = 1 (5.20 AU, with Jupiter)
+
+[body]
+radius_km = 2410.0
+gravity = 1.24

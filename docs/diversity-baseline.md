@@ -54,3 +54,23 @@ nearest other giant is about one unit off; that is distance between files too.)
 
 So today variety lives in hand-written files. A seed gives a new map of the same
 world, not a new world: the case for steps 2 to 4.
+
+## After step 2 (2026-11-23)
+
+The physical keys now set every knob a file leaves out (`DESIGN.md §5`). The hand-written
+worlds keep their explicit knobs, so they barely move: spread 2.95 (2.95 before), median
+nearest-other 0.85. The ones that moved most, by feature distance from their baseline:
+Uranus 0.55 (calmer eddies; its activity pinned, as it has almost no internal heat),
+desert 0.39 (a derived shield, so its canyon sits beside it), Pluto 0.39 (an icy crust),
+Neptune 0.35 (more haze, thinned by its convection). Shown blind in
+`ecumene-blind/2026-11-23-step2`.
+
+Twins (`worlds/twins/`, physical keys only) against their hand-written files: Mars 0.18,
+Earth 0.24, Moon 0.42, Mercury 0.42, Callisto 0.44, Jupiter 0.84: all under the known
+worlds' median nearest-other distance (0.85), so each reads as its own kind of world.
+Venus is 4.9 away: a rocky world under thick clear air gets a plain veil, not a cloud
+deck; deriving the deck is for step 4.
+
+Seeds of the twins stay inside their kind (spread within a file 0.0 to 0.94, median
+novelty 0.36). Variety between worlds is still what the files say: a description only
+reaches new worlds once step 3 draws the physical keys themselves.

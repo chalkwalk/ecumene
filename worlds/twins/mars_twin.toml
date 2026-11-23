@@ -1,0 +1,17 @@
+# mars_twin: worlds/rocky/mars.toml's physical keys only. Every other knob is derived
+# (src/core/derive.cpp): how near derivation gets is a test, not a target.
+look = 1
+seed = 4
+name = "mars_twin"
+
+[star]
+insolation = 0.431      # Earth = 1 (1.524 AU)
+
+[body]
+radius_km = 3390.0
+gravity = 3.71
+obliquity_deg = 25.19
+
+[composition]
+atmosphere_bar = 0.006   # CO2, 6 mbar
+atmosphere = "co2"

@@ -1,0 +1,13 @@
+# moon_twin: worlds/rocky/moon.toml's physical keys only. Every other knob is derived
+# (src/core/derive.cpp): how near derivation gets is a test, not a target.
+look = 1
+seed = 3
+name = "moon_twin"
+
+[star]
+insolation = 1      # Earth = 1 (1 AU)
+
+[body]
+radius_km = 1737.0
+gravity = 1.62
+obliquity_deg = 1.54   # to the ecliptic

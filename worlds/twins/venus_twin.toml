@@ -1,0 +1,18 @@
+# venus_twin: worlds/veiled/venus.toml's physical keys only. Every other knob is derived
+# (src/core/derive.cpp): how near derivation gets is a test, not a target.
+look = 1
+seed = 1
+name = "venus_twin"
+
+[star]
+insolation = 1.91      # Earth = 1 (0.723 AU)
+
+[body]
+radius_km = 6052.0
+rotation_hours = 96.0
+gravity = 8.87
+obliquity_deg = 177.36   # retrograde: the pole's tilt to the orbit
+
+[composition]
+atmosphere_bar = 92.0
+atmosphere = "co2"

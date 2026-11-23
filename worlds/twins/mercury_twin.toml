@@ -1,0 +1,12 @@
+# mercury_twin: worlds/rocky/mercury.toml's physical keys only. Every other knob is derived
+# (src/core/derive.cpp): how near derivation gets is a test, not a target.
+look = 1
+seed = 2
+name = "mercury_twin"
+
+[star]
+insolation = 6.67      # Earth = 1 (0.387 AU)
+
+[body]
+radius_km = 2440.0
+gravity = 3.7

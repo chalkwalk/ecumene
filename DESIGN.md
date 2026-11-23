@@ -153,6 +153,22 @@ use, and `ecumene derive` prints them:
 
 Derivation is `fluid_advect`'s `new_planet.py` and `rings.py`, generalised.
 
+The low-level knobs follow from the physical keys too (`src/core/derive.cpp`,
+`derive_rock_knobs` and `derive_giant_knobs`, 2026-11-23). A world file sets only the
+knobs it means to override, and `ecumene derive` shows each one as derived or set:
+
+| From | Drives |
+|---|---|
+| internal heat: size and `body.tidal_heating` over the world's life, size and `body.age_gyr` now | `history.volcanism` and `history.tectonics` defaults; `volcanism`, `flood_time`, `shields`, `rift`, `continents` |
+| `body.age_gyr`, `history.crater_density`, resurfacing, air and water | `craters`, `degradation`, `rays` |
+| `composition.ice` (default: the ice line, from the airless temperature; tides drive it out) | `ice`, `albedo`; no silicate lava in an icy crust; smoother relief |
+| gravity | `roughness` |
+| air, water, temperature, `composition.atmosphere` | `dust`, `rust` (oxidising gas), `caps`, `clouds`, `dust_storms`, `valleys`, `erosion` |
+| a giant's cloud-top temperature, mass, gravity and age | `turbulence` (what it emits), `activity` (the share from inside), `haze` (cold tops, weak gravity, thinned by convection) |
+
+Twins with physical keys only (`worlds/twins/`) are baked beside the hand-written files;
+how near they come is a test, not a target (`PRINCIPLES §6`).
+
 ## 6. Layers
 
 Each layer is a set of GPU passes over the cube sphere. A world runs the layers

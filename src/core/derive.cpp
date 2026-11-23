@@ -72,7 +72,7 @@ constexpr double DEGRADE_MOON = 0.6;                 // at 4.5 Gyr, airless rock
 constexpr double RAYS_MOON = 0.05, RAYS_AIR_BAR = 0.001;
 constexpr double FLOOD_EARLY = 0.6, FLOOD_SPAN = 0.3; // late floods on a world still hot (Venus 0.9)
 constexpr int SHIELDS_MAX = 6;
-constexpr double SHIELD_FROM = 0.3, SHIELD_SPAN = 0.5, RIFT_FROM = 0.3, RIFT_SPAN = 0.3;
+constexpr double SHIELD_FROM = 0.3, SHIELD_SPAN = 0.5, RIFT_FROM = 0.4, RIFT_SPAN = 0.2;   // Mars cracks (0.53), Mercury (0.38) doesn't
 constexpr double MOON_GRAVITY = 1.62, ROUGH_GRAVITY_EXP = 0.2, ICE_SMOOTHS = 0.6;
 // Air and water. Dust: thin air (from ~3 mbar) lifts it on a dry world;
 // thick air (Venus) and seas hold it down.
@@ -204,7 +204,11 @@ std::map<std::string, double> derive_giant_knobs(const World &world)
     // the clouds (Saturn, the ice giants).
     k["turbulence"] = std::clamp(0.78 + 0.12 * std::log10(emitted), 0.2, 0.95);
     k["activity"] = std::clamp(0.5 + 0.2 * std::log2(inner / emitted), 0.1, 0.9);
-    k["haze"] = std::clamp(0.2 + 0.4 * smooth01((JUPITER_K - top) / 70) + 0.2 * smooth01((20 - g) / 12), 0.0, 0.9);
+    // Strong convection keeps the haze thin (Neptune against Uranus): the
+    // haze above Jupiter's grows less the more active the world is.
+    const double act = world.numbers.count("giant.activity") ? physical(world, "giant.activity") : k["activity"];
+    const double more = 0.4 * smooth01((JUPITER_K - top) / 70) + 0.2 * smooth01((20 - g) / 12);
+    k["haze"] = std::clamp(0.2 + more * (1 - 0.8 * smooth01((act - 0.5) / 0.4)), 0.0, 0.9);
     return k;
 }
 
