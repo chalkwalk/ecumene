@@ -62,9 +62,10 @@ Vec3 velocity(const Plate &q, const Vec3 &p, double R)
 
 }   // namespace
 
-std::vector<float> warp_noise(const Grid &g, uint32_t seed, double scale_rad)
+std::vector<float> value_fbm(const std::vector<Vec3> &dir, uint32_t seed, double base_freq, int octaves)
 {
-    // Three octaves of trilinear value noise on a 3D lattice, read on the sphere.
+    // Trilinear value noise on a 3D lattice, read on the sphere; each octave
+    // its own lattice, twice the last one's frequency at half its amplitude.
     auto lattice = [&](int64_t x, int64_t y, int64_t z, int oct) {
         uint64_t h = mix(uint64_t(seed) * 0x100000001B3ull + uint64_t(oct));
         h = mix(h ^ uint64_t(x) * 0x9E3779B97F4A7C15ull);
@@ -72,11 +73,11 @@ std::vector<float> warp_noise(const Grid &g, uint32_t seed, double scale_rad)
         h = mix(h ^ uint64_t(z) * 0x165667B19E3779F9ull);
         return double(h >> 11) * 0x1.0p-52 - 1;
     };
-    std::vector<float> out(g.dir.size());
+    std::vector<float> out(dir.size());
     for (std::size_t t = 0; t < out.size(); t++) {
-        double sum = 0, amp = 1, norm = 0, f = 1 / std::max(scale_rad, 1e-6);
-        for (int oct = 0; oct < 3; oct++, amp *= 0.5, f *= 2) {
-            const double x = g.dir[t].x * f, y = g.dir[t].y * f, z = g.dir[t].z * f;
+        double sum = 0, amp = 1, norm = 0, f = base_freq;
+        for (int oct = 0; oct < octaves; oct++, amp *= 0.5, f *= 2) {
+            const double x = dir[t].x * f + 0.31 * oct, y = dir[t].y * f + 0.17 * oct, z = dir[t].z * f + 0.53 * oct;
             const double fx = std::floor(x), fy = std::floor(y), fz = std::floor(z);
             const double u = smooth01(x - fx), v = smooth01(y - fy), w = smooth01(z - fz);
             const int64_t ix = int64_t(fx), iy = int64_t(fy), iz = int64_t(fz);
@@ -91,6 +92,11 @@ std::vector<float> warp_noise(const Grid &g, uint32_t seed, double scale_rad)
         out[t] = float(sum / norm * 2);
     }
     return out;
+}
+
+std::vector<float> warp_noise(const Grid &g, uint32_t seed, double scale_rad)
+{
+    return value_fbm(g.dir, seed, 1 / std::max(scale_rad, 1e-6), 3);
 }
 
 Plates assign_plates(const Grid &g, std::vector<Plate> plates, double warp_rad, uint32_t seed)
@@ -315,7 +321,7 @@ std::vector<float> uplift_km_myr(const Plates &p, const std::vector<Belt> &b, co
             if (!mine && theirs)
                 u = 0;   // the ocean goes under; the continent rises
         } else
-            u *= mine ? -0.3 : 0.2;
+            u *= mine ? -0.3 : 0.0;   // rifts sink; a ridge's swell is in the ocean floor's mean depth already
         out[t] = float(u);
     }
     return out;

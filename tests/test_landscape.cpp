@@ -9,6 +9,7 @@
 #include "core/cube.hpp"
 #include "rock/landscape.hpp"
 #include "rock/plates.hpp"
+#include "rock/history.hpp"
 
 using namespace ecumene;
 using namespace ecumene::rock;
@@ -481,6 +482,175 @@ void plates()
     CHECK(jump <= 0.5 && last > 1);
 }
 
+
+HistoryInput earthlike(int n, int out_n)
+{
+    HistoryInput in;
+    in.seed = 5;
+    in.radius_km = 6371;
+    in.gravity = 9.81;
+    in.water_km = 2.7;
+    in.continents = 1;
+    in.rain_strength = 1;
+    in.hadley_deg = 30;
+    in.locked = false;
+    in.history_n = n;
+    in.out_n = out_n;
+    Grid g = make_grid(n, in.radius_km);
+    in.crust_256 = relief(g, 3);   // about a km of rough crust
+    return in;
+}
+
+// Land-only correlation, RMS ratio and mask agreement of two maps at one size.
+struct Compare {
+    double corr, rms_ratio, mask;
+};
+Compare compare(const std::vector<float> &a, double sea_a, const std::vector<float> &b, double sea_b)
+{
+    double sa = 0, sb = 0, saa = 0, sbb = 0, sab = 0, ra = 0, rb = 0;
+    std::size_t k = 0, agree = 0;
+    for (std::size_t t = 0; t < a.size(); t++) {
+        const bool la = a[t] > sea_a, lb = b[t] > sea_b;
+        agree += la == lb;
+        ra += la ? std::pow(a[t] - sea_a, 2) : 0;
+        rb += lb ? std::pow(b[t] - sea_b, 2) : 0;
+        if (!(la && lb))
+            continue;
+        k++;
+        sa += a[t], sb += b[t], saa += double(a[t]) * a[t], sbb += double(b[t]) * b[t], sab += double(a[t]) * b[t];
+    }
+    const double ma = sa / double(k), mb = sb / double(k);
+    const double corr = (sab / double(k) - ma * mb) /
+                        std::sqrt((saa / double(k) - ma * ma) * (sbb / double(k) - mb * mb));
+    return {corr, std::sqrt(ra / std::max(rb, 1e-12)), double(agree) / double(a.size())};
+}
+
+double land_share(const Grid &g, const std::vector<float> &h, double sea)
+{
+    double land = 0, all = 0;
+    for (std::size_t t = 0; t < h.size(); t++)
+        all += g.area_km2[t], land += h[t] > sea ? g.area_km2[t] : 0;
+    return land / all;
+}
+
+void history()
+{
+    // resample_round_trip
+    {
+        Grid a = make_grid(32, 1), b = make_grid(64, 1);
+        std::vector<float> v(a.dir.size());
+        for (std::size_t t = 0; t < v.size(); t++)
+            v[t] = float(std::sin(2 * a.dir[t].x) + a.dir[t].y * a.dir[t].z);
+        std::vector<float> back = downsample_faces(upsample_faces(v, 32, 64), 64, 32);
+        double worst = 0;
+        for (std::size_t t = 0; t < v.size(); t++)
+            worst = std::max(worst, std::abs(double(back[t]) - v[t]));
+        std::vector<float> fine(b.dir.size());
+        for (std::size_t t = 0; t < fine.size(); t++)
+            fine[t] = float(std::sin(7 * b.dir[t].x) * std::cos(5 * b.dir[t].z));
+        std::vector<float> coarse = downsample_faces(fine, 64, 32);
+        double mf = 0, mc = 0, af = 0, ac = 0;
+        for (std::size_t t = 0; t < fine.size(); t++)
+            mf += fine[t] * b.area_km2[t], af += b.area_km2[t];
+        for (std::size_t t = 0; t < coarse.size(); t++)
+            mc += coarse[t] * a.area_km2[t], ac += a.area_km2[t];
+        std::fprintf(stderr, "history: round trip off by %.2e; means %.6f and %.6f\n", worst, mf / af, mc / ac);
+        CHECK(worst < 5e-3 && std::abs(mf / af - mc / ac) < 1e-6);
+    }
+    // history_deterministic
+    {
+        History a = run_history(earthlike(32, 32)), b = run_history(earthlike(32, 32));
+        CHECK(a.height == b.height && a.sediment == b.sediment && a.sea_km == b.sea_km);
+    }
+    // history_same_world_any_size, history_land_share, history_no_pits
+    {
+        History base = run_history(earthlike(32, 32));
+        Grid g32 = make_grid(32, 6371);
+        const double share = land_share(g32, base.height, base.sea_km);
+        std::fprintf(stderr, "history: Earth-like land share %.2f, sea at %.2f km\n", share, base.sea_km);
+        CHECK(share >= 0.15 && share <= 0.5);
+        std::vector<float> ref = downsample_faces(base.height, 32, 16);
+        for (int out : {16, 32, 64}) {
+            History h = run_history(earthlike(32, out));
+            std::vector<float> at16 = out == 16 ? h.height : downsample_faces(h.height, out, 16);
+            Compare c = compare(at16, h.sea_km, ref, base.sea_km);
+            std::fprintf(stderr, "history: at %d, land corr %.3f, rms ratio %.3f, mask %.3f\n", out, c.corr,
+                         c.rms_ratio, c.mask);
+            CHECK(c.corr > 0.9 && std::abs(c.rms_ratio - 1) < 0.1 && c.mask > 0.95);
+        }
+        std::size_t land = 0, pits = 0;
+        for (uint32_t t = 0; t < base.height.size(); t++) {
+            if (base.height[t] <= base.sea_km)
+                continue;
+            land++;
+            uint32_t nb[8];
+            const int k = neighbours(g32, t, nb);
+            bool pit = true;
+            for (int q = 0; q < k; q++)
+                pit &= base.height[nb[q]] > base.height[t];
+            pits += pit;
+        }
+        std::size_t noise_pits = 0, noise_land = 0;
+        std::vector<float> rough = relief(g32, 3);
+        for (uint32_t t = 0; t < rough.size(); t++) {
+            if (rough[t] <= 0)
+                continue;
+            noise_land++;
+            uint32_t nb[8];
+            const int k = neighbours(g32, t, nb);
+            bool pit = true;
+            for (int q = 0; q < k; q++)
+                pit &= rough[nb[q]] > rough[t];
+            noise_pits += pit;
+        }
+        std::fprintf(stderr, "history: %zu pits in %zu land texels (the crust alone: %zu in %zu)\n", pits, land,
+                     noise_pits, noise_land);
+        CHECK(double(pits) < 0.005 * double(land));
+    }
+    // history_without_plates
+    {
+        HistoryInput in = earthlike(32, 32);
+        in.continents = 0;
+        in.water_km = 0.3;   // a shallow sea, so the rough crust has land to rain on
+        History h = run_history(in);
+        Grid g = make_grid(32, 6371);
+        Plates none = make_plates(g, in.seed, 0);
+        std::vector<float> crust = crust_km(none, g, 0);
+        const float top = *std::max_element(h.river.begin(), h.river.end());
+        std::fprintf(stderr, "history: without plates, strongest river %.2f, land %.2f\n", double(top),
+                     land_share(g, h.height, h.sea_km));
+        CHECK(top > 0.5 && *std::max_element(crust.begin(), crust.end()) <= 0.0f);
+    }
+    // dry_plates_bounded
+    {
+        HistoryInput in = earthlike(32, 32);
+        in.water_km = 0;
+        in.rain_strength = 0;
+        History h = run_history(in);
+        bool finite = true;
+        for (float v : h.height)
+            finite &= std::isfinite(v);
+        const float top = *std::max_element(h.height.begin(), h.height.end());
+        std::fprintf(stderr, "history: dry plate world's highest point %.2f km\n", double(top));
+        CHECK(finite && top < 12);
+    }
+    // locked_rain_follows_star
+    {
+        Grid g = make_grid(32, 6371);
+        std::vector<float> r = rain_field(g, 1, 30, true);
+        double near = 0, far = 0;
+        int kn = 0, kf = 0;
+        for (std::size_t t = 0; t < r.size(); t++) {
+            const double a = std::acos(std::clamp(g.dir[t].x, -1.0, 1.0)) * 180 / M_PI;
+            if (a < 30)
+                near += r[t], kn++;
+            else if (a > 120)
+                far += r[t], kf++;
+        }
+        CHECK(near / kn > 2 * far / kf);
+    }
+}
+
 }   // namespace
 
 int main()
@@ -490,5 +660,6 @@ int main()
     diagonals();
     stepping();
     plates();
+    history();
     return test_result("landscape");
 }

@@ -4,6 +4,7 @@
 // small bake has the large one's terrain, and the maps are well formed.
 
 #include <cmath>
+#include <string>
 #include <vector>
 
 #include "check.hpp"
@@ -86,7 +87,7 @@ void level_holding_holds()
     CHECK(std::abs(rock::detail::level_holding(bowl, area, 0.3) - 0.6) < 1e-6);   // level_holding_bowl
 }
 
-int main()
+int main(int argc, char **argv)
 {
     prefilter_interpolates();
     level_holding_holds();
@@ -239,14 +240,15 @@ int main()
     BakedWorld spun = rock::bake_rocky(*device, slow, 96);
     CHECK(spun.height == e1.height && spun.albedo != e1.albedo);
     // Erosion: repeatable, lowers the land overall (creep may lift a valley
-    // floor a little), raises no peak, cuts nothing below the sea, and
-    // leaves the sea where it was.
+    // floor a little), raises no peak, and cuts nothing below the sea. The
+    // sediment it carries to the sea lifts the sea a little.
     rock::RockyDescription cut = earth;
     cut.values["erosion"] = 1;
     rock::RockyStats cs;
     BakedWorld c1 = rock::bake_rocky(*device, cut, 96, &cs), c2 = rock::bake_rocky(*device, cut, 96);
     CHECK(c1.height == c2.height && c1.albedo == c2.albedo);
-    CHECK(cs.sea_level_km == es.sea_level_km);
+    std::fprintf(stderr, "rocky: erosion moved the sea from %.3f to %.3f km\n", es.sea_level_km, cs.sea_level_km);
+    CHECK(std::abs(cs.sea_level_km - es.sea_level_km) < 0.5);
     bool lowered = true;
     double removed = 0;
     for (std::size_t t = 0; t < c1.height.size(); t += 4) {
@@ -261,6 +263,16 @@ int main()
     BakedWorld d1 = rock::bake_rocky(*device, dry, 96, &ds);
     CHECK(ds.ocean_share == 0);
     CHECK(d1.height_min_m < e1.height_min_m - 2000);   // the dry basins are open
+
+    // earthlike_bakes: the Earth twin's history gives it a sea, continents
+    // and rivers.
+    if (argc > 1) {
+        rock::RockyStats ts;
+        rock::bake_rocky(*device, rocky_description(load_world(std::string(argv[1]) + "/twins/earth_twin.toml")), 64, &ts);
+        std::fprintf(stderr, "rocky: Earth twin at 64: sea %.2f km, %.0f%% under water, strongest river %.2f\n",
+                     ts.sea_level_km, 100 * ts.ocean_share, ts.river_max);
+        CHECK(ts.ocean_share > 0.5 && ts.ocean_share < 0.85 && ts.river_max > 0.5);
+    }
 
     // Seasons and tilt. Luminance by band of latitude (the albedo is scaled
     // to the same mean whatever the season, so compare shares).

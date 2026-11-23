@@ -86,9 +86,9 @@ add_library(ecumene_core STATIC
   src/flow/rings.cpp
   src/flow/look.cpp
   src/rock/rocky.cpp
-  src/rock/erosion.cpp
   src/rock/landscape.cpp
   src/rock/plates.cpp
+  src/rock/history.cpp
   src/rock/stamps.cpp
   "${ECUMENE_SHADER_CPP}")
 target_include_directories(ecumene_core PUBLIC src)
@@ -162,7 +162,7 @@ if(BUILD_TESTING)
   add_executable(test_rocky tests/test_rocky.cpp)
   target_include_directories(test_rocky PRIVATE tests)
   target_link_libraries(test_rocky PRIVATE ecumene_core ecumene_warnings)
-  add_test(NAME rocky COMMAND test_rocky)
+  add_test(NAME rocky COMMAND test_rocky "${CMAKE_SOURCE_DIR}/worlds")
   set_tests_properties(rocky PROPERTIES SKIP_RETURN_CODE 77)
 
   add_executable(test_giant tests/test_giant.cpp)

@@ -114,7 +114,7 @@
 | `rock.caps` | number | deg | 0 to 90 | Latitude of the polar caps; 0 none. |
 | `rock.atmosphere` | number |  | 0 to 1 | Brightness of a thin air in the lab; 0 airless. *Not yet used.* |
 | `rock.valleys` | number |  | 0 to 1 | Old river networks carved downhill through the highlands. |
-| `rock.salt` | number |  | 0 to 1 | Evaporite flats: the dried beds of old seas in the lowest basins, crusted with salt. How much water the old seas held, 0 to 1 (0.3 km over the world at 1). |
+| `rock.salt` | number |  | 0 to 1 | Evaporite flats: the dried beds of old seas in the lowest basins, crusted with salt. How much water the old seas held, 0 to 1 (0.08 km over the world at 1). |
 | `rock.clouds` | number |  | 0 to 1 | Thin ice cloud: streaks, polar hoods, and plumes behind tall volcanoes. |
 | `rock.dust_storms` | integer |  | 0 to 4 | Regional dust storms, a tan cloud deck over part of the world. |
 | `rock.sulfur` | number |  | 0 to 1 | A tidally heated volcanic surface: yellow, white and orange sulfur compounds. |
@@ -124,5 +124,6 @@
 | `rock.nitrogen` | number |  | 0 to 0.5 | Share of the world under a young, convecting nitrogen-ice sheet in the deepest basin (Pluto's Sputnik Planitia). |
 | `rock.cell_km` | number |  | 5 to 200 | Size of the nitrogen sheet's convection cells, km. |
 | `rock.tholins` | number |  | 0 to 1 | Dark red-brown haze fallout over the low latitudes (Pluto's Cthulhu); fresh ice stays clean. |
-| `rock.continents` | number |  | 0 to 1.5 | Continental crust: plateaus about 5 km above the ocean floors, with mountain ranges (plate tectonics). |
+| `rock.continents` | number |  | 0 to 1.5 | Plate tectonics: continental crust about 5 km above the ocean floors, raising ranges where plates meet. |
 | `rock.erosion` | number |  | 0 to 3 | Rivers cutting valleys down to the sea, with rain gathered along the drainage (needs water). |
+| `rock.erodibility_contrast` | number |  | 0 to 1 | How much rock strength varies, at every scale: the rivers find the weak rock and carve structure from it. |

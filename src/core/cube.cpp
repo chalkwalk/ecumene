@@ -129,4 +129,52 @@ std::vector<float> box_faces(const std::vector<float> &v, int n, int width)
 }
 
 
+std::vector<float> downsample_faces(const std::vector<float> &v, int from_n, int to_n)
+{
+    const int k = from_n / to_n;
+    std::vector<double> w(std::size_t(from_n) * std::size_t(from_n));
+    for (int j = 0; j < from_n; j++)
+        for (int i = 0; i < from_n; i++)
+            w[std::size_t(j) * std::size_t(from_n) + std::size_t(i)] = cube_texel_solid_angle(i, j, from_n);
+    std::vector<float> out(std::size_t(6) * std::size_t(to_n) * std::size_t(to_n));
+    for (int f = 0; f < 6; f++)
+        for (int J = 0; J < to_n; J++)
+            for (int I = 0; I < to_n; I++) {
+                double s = 0, a = 0;
+                for (int j = J * k; j < J * k + k; j++)
+                    for (int i = I * k; i < I * k + k; i++) {
+                        const double ww = w[std::size_t(j) * std::size_t(from_n) + std::size_t(i)];
+                        s += ww * v[(std::size_t(f) * std::size_t(from_n) + std::size_t(j)) * std::size_t(from_n) + std::size_t(i)];
+                        a += ww;
+                    }
+                out[(std::size_t(f) * std::size_t(to_n) + std::size_t(J)) * std::size_t(to_n) + std::size_t(I)] = float(s / a);
+            }
+    return out;
+}
+
+std::vector<float> upsample_faces(const std::vector<float> &v, int from_n, int to_n)
+{
+    const int n = from_n;
+    auto at = [&](int f, int i, int j) {
+        if (i >= 0 && j >= 0 && i < n && j < n)
+            return double(v[(std::size_t(f) * std::size_t(n) + std::size_t(j)) * std::size_t(n) + std::size_t(i)]);
+        FacePoint p = cube_face_point(cube_texel_direction(f, i, j, n));   // past an edge: the next face's texel
+        const int a = std::clamp(int((p.a * 0.5 + 0.5) * n), 0, n - 1), b = std::clamp(int((p.b * 0.5 + 0.5) * n), 0, n - 1);
+        return double(v[(std::size_t(p.face) * std::size_t(n) + std::size_t(b)) * std::size_t(n) + std::size_t(a)]);
+    };
+    std::vector<float> out(std::size_t(6) * std::size_t(to_n) * std::size_t(to_n));
+    const double scale = double(from_n) / double(to_n);
+    for (int f = 0; f < 6; f++)
+        for (int j = 0; j < to_n; j++)
+            for (int i = 0; i < to_n; i++) {
+                const double x = (i + 0.5) * scale - 0.5, y = (j + 0.5) * scale - 0.5;
+                const int i0 = int(std::floor(x)), j0 = int(std::floor(y));
+                const double u = x - i0, w = y - j0;
+                const double s = (1 - u) * (1 - w) * at(f, i0, j0) + u * (1 - w) * at(f, i0 + 1, j0) +
+                                 (1 - u) * w * at(f, i0, j0 + 1) + u * w * at(f, i0 + 1, j0 + 1);
+                out[(std::size_t(f) * std::size_t(to_n) + std::size_t(j)) * std::size_t(to_n) + std::size_t(i)] = float(s);
+            }
+    return out;
+}
+
 }   // namespace ecumene

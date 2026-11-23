@@ -31,6 +31,10 @@ struct Plates {
     std::vector<std::array<uint16_t, 2>> pairs;       // each boundary's two plates, lower id first
 };
 
+// Seeded value-noise fBm at unit directions, about -1 to 1: `octaves` octaves
+// from `base_freq` (lattice cells per unit length) up, each twice as fine.
+std::vector<float> value_fbm(const std::vector<Vec3> &dir, uint32_t seed, double base_freq, int octaves);
+
 // Value noise on the sphere, seeded, about -1 to 1, with features about `scale_rad` across.
 std::vector<float> warp_noise(const Grid &g, uint32_t seed, double scale_rad);
 

@@ -66,6 +66,7 @@ struct RockyStats {
     double smallest_km = 0;   // radius of the smallest crater drawn
     double sea_level_km = 0;  // with water: the sea's level, and the share of the world under it
     double ocean_share = 0;
+    double river_max = 0;     // the strongest river (flood.y), 0 to 1; 0 with none
 };
 
 BakedWorld bake_rocky(Device &device, const RockyDescription &d, int size, RockyStats *stats = nullptr);

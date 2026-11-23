@@ -61,4 +61,9 @@ Vec3 direction_from_lat_lon(double lat, double lon);
 // n x n, face by face, rows from the top), edges clamped (ndimage's 'nearest').
 std::vector<float> box_faces(const std::vector<float> &v, int n, int width);
 
+// Between cube grids whose sizes divide: down by area-weighted means (the
+// area-weighted mean is kept exactly), up bilinearly, across face edges.
+std::vector<float> downsample_faces(const std::vector<float> &v, int from_n, int to_n);
+std::vector<float> upsample_faces(const std::vector<float> &v, int from_n, int to_n);
+
 }   // namespace ecumene

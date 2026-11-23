@@ -1,0 +1,49 @@
+#pragma once
+
+// A world's history: plates raise belts, rivers cut and fill, slopes wear
+// back, over 200 Myr on a fixed grid (256 a face), then carried to the
+// output size, where the same laws run a little longer at each doubling.
+
+#include <cstdint>
+#include <vector>
+
+#include "rock/landscape.hpp"
+
+namespace ecumene::rock {
+
+// Rock strength (erodibility), at every scale down to the texel: exp(contrast * fbm).
+// The same lattice at any n, so each size samples one field.
+std::vector<float> erodibility(int n, uint32_t seed, double contrast);
+
+// Rain, relative: strength times the climate's belts by latitude, or, locked,
+// strength times (0.3 + 0.7 max(0, cos θ)) from the sub-stellar point (+x).
+std::vector<float> rain_field(const Grid &g, double strength, double hadley_deg, bool locked);
+
+struct HistoryInput {
+    uint32_t seed = 1;
+    double radius_km = 6371;
+    double gravity = 9.81;               // m/s2: how high rock can stand
+    double water_km = 0;                 // the sea, spread over the world; 0: none
+    double continents = 0;               // 0: no plates
+    double rain_strength = 0;            // rock.erosion times the climate's weight
+    double hadley_deg = 30;
+    double erodibility_contrast = 0.5;
+    bool locked = false;
+    std::vector<float> crust_256;        // the crust at history_n, km
+    int out_n = 256;
+    int history_n = 256;
+};
+
+struct History {
+    std::vector<float> height;     // km, at out_n
+    std::vector<float> sediment;   // km of loose cover
+    std::vector<float> river;      // 0 to 1
+    double sea_km = -1e9;          // the level holding the water; -1e9 with none
+};
+
+History run_history(const HistoryInput &in);
+
+// River strength, 0 to 1, where enough rain gathers on land.
+std::vector<float> rivers(const Grid &g, const std::vector<float> &h, const std::vector<float> &rain, double sea_km);
+
+}   // namespace ecumene::rock

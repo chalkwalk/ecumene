@@ -14,7 +14,7 @@
 #include "core/derive.hpp"
 #include "flow/giant.hpp"
 #include "flow/look.hpp"
-#include "rock/erosion.hpp"
+#include "rock/history.hpp"
 #include "rock/stamps.hpp"
 
 namespace ecumene::rock {
@@ -119,9 +119,11 @@ const std::vector<RockParam> PARAMS = {
     {"tholins", 0, 0, 0, 0, 1, false, false, true,
      "Dark red-brown haze fallout over the low latitudes (Pluto's Cthulhu); fresh ice stays clean."},
     {"continents", 0, 0, 0, 0, 1.5, false, false, true,
-     "Continental crust: plateaus about 5 km above the ocean floors, with mountain ranges (plate tectonics)."},
+     "Plate tectonics: continental crust about 5 km above the ocean floors, raising ranges where plates meet."},
     {"erosion", 0, 0, 0, 0, 3, false, false, true,
      "Rivers cutting valleys down to the sea, with rain gathered along the drainage (needs water)."},
+    {"erodibility_contrast", 0.5, 0.3, 0.7, 0, 1, false, false, true,
+     "How much rock strength varies, at every scale: the rivers find the weak rock and carve structure from it."},
     // From the world's other tables (src/core/bake.cpp), not rock.* keys.
     {"water_km", 0, 0, 0, 0, 500, false, false, true, "composition.water"},
     {"insolation", 1, 0.3, 3, 0.0001, 5000, true, false, true, "star.insolation"},
@@ -473,15 +475,20 @@ BakedWorld bake_rocky(Device &device, const RockyDescription &desc, int size, Ro
         climate_buf.upload(calm);
     }
 
+    // The climate, which the history's rain needs.
+    const double tmean = mean_surface_k(d("insolation"), d("atmosphere_bar"));
+    const double climate = climate_weight(d("water_km"), tmean);
+    const double hadley = hadley_edge_deg(d("rotation_h"), d("insolation"));
+    const bool history_on = (d("erosion") > 0 && climate > 0) || d("continents") > 0;
+
     // 1. The crust.
-    {
+    auto run_crust = [&](int crust_n, Buffer &h_, Buffer &marks_, Buffer &more_, Buffer &noise_) {
         Rng rng(stream(desc.seed, POLE));
         Vec3 pole = normalized({rng.uniform(-0.3, 0.3), 1.0, rng.uniform(-0.3, 0.3)});
         struct {
             float pole[4];
-            float roughness, dichotomy, continents, pad;
-        } u = {{float(pole.x), float(pole.y), float(pole.z), 0}, float(d("roughness")), float(d("dichotomy")),
-               float(d("continents")), 0};
+            float roughness, dichotomy, unused, pad;
+        } u = {{float(pole.x), float(pole.y), float(pole.z), 0}, float(d("roughness")), float(d("dichotomy")), 0, 0};
         Kernel::Layout layout;
         layout.read_buffers = 1;
         layout.buffers = 4;
@@ -489,9 +496,39 @@ BakedWorld bake_rocky(Device &device, const RockyDescription &desc, int size, Ro
         Kernel crust(device, "rock_crust", layout);
         Bindings b;
         b.read_buffers = {&lattice};
-        b.buffers = {&height, &marks, &more, &noise};
+        b.buffers = {&h_, &marks_, &more_, &noise_};
         b.uniforms = {{&u, sizeof u}};
-        crust.run_all_faces(b, n);
+        crust.run_all_faces(b, crust_n);
+    };
+    run_crust(n, height, marks, more, noise);
+
+    // 1b. The history: plates raise belts, rivers cut and fill over 200 Myr
+    // on a grid of 256 a face (whatever the output), then carried to n.
+    if (history_on) {
+        constexpr int HISTORY_N = 256;
+        HistoryInput in;
+        in.seed = desc.seed;
+        in.radius_km = R;
+        in.gravity = d("gravity");
+        in.water_km = climate > 0 ? d("water_km") : 0;
+        in.continents = d("continents");
+        in.rain_strength = d("erosion") * climate;
+        in.hadley_deg = hadley;
+        in.erodibility_contrast = d("erodibility_contrast");
+        in.locked = d("tidally_locked") > 0.5;
+        in.history_n = HISTORY_N;
+        in.out_n = n;
+        if (n == HISTORY_N)
+            in.crust_256 = height.read<float>();
+        else {
+            const std::size_t t256 = std::size_t(6) * HISTORY_N * HISTORY_N;
+            Buffer h256(device, t256 * sizeof(float)), m256(device, t256 * 16), o256(device, t256 * 16),
+                f256(device, t256 * 16);
+            run_crust(HISTORY_N, h256, m256, o256, f256);
+            in.crust_256 = h256.read<float>();
+        }
+        History past = run_history(in);
+        height.upload(past.height);
     }
     std::vector<float> more_cpu = more.read<float>();
 
@@ -737,10 +774,8 @@ BakedWorld bake_rocky(Device &device, const RockyDescription &desc, int size, Ro
     // climate's weight grows with the water, so dry worlds are unchanged.
     // Seas boil away as the world warms past ~340 K (mean): the climate's
     // weight falls with them, gone by ~380 K.
-    const double tmean = mean_surface_k(d("insolation"), d("atmosphere_bar"));
-    const double climate = climate_weight(d("water_km"), tmean);
-    const double hadley = hadley_edge_deg(d("rotation_h"), d("insolation"));
     double sea = -1e9, paleo_sea = -1e9;
+    bool rivers_on = false;
     if (d("salt") > 0 && climate < 1) {
         // Evaporite flats: the level an old sea of salt * SALT_SEA_KM stood at,
         // dried now; the shader crusts the ground below it with salt.
@@ -787,23 +822,19 @@ BakedWorld bake_rocky(Device &device, const RockyDescription &desc, int size, Ro
         moisture.run_all_faces(b, n);
         st.sea_level_km = sea;
 
-        // Rivers and their valleys, from the rain the moisture brings.
-        if (d("erosion") > 0) {
-            std::vector<float> fl = noise.read<float>(), wetness(texels);
-            for (std::size_t t = 0; t < texels; t++)
-                wetness[t] = fl[t * 4];
-            ErosionInput e;
-            e.n = n;
-            e.radius_km = R;
-            e.sea_km = sea;
-            e.strength = d("erosion") * climate;
-            e.hadley_deg = hadley;
-            std::vector<float> river = erode(h, wetness, e);
+        // Rivers, on the final height: the history cut their valleys; this
+        // finds where they run now, past the craters and the stamps.
+        if (history_on && d("erosion") > 0) {
+            std::vector<float> fl = noise.read<float>();
+            const Grid g = make_grid(n, R);
+            const std::vector<float> river =
+                rivers(g, h, rain_field(g, d("erosion") * climate, hadley, d("tidally_locked") > 0.5), sea);
             for (std::size_t t = 0; t < texels; t++)
                 fl[t * 4 + 1] = river[t];
-            height.upload(h);
             noise.upload(fl);
-            report("erosion");
+            rivers_on = true;
+            st.river_max = *std::max_element(river.begin(), river.end());
+            report("rivers");
         }
         double wet = 0;
         for (std::size_t t = 0; t < texels; t++)
@@ -847,7 +878,7 @@ BakedWorld bake_rocky(Device &device, const RockyDescription &desc, int size, Ro
             float tidal_lock, star_temp_k, salt, paleo_sea;
         } u = {float(R), float(d("iron")), float(d("mare_dark")), float(d("ice")), float(d("dust")), float(d("rust")),
                float(d("sulfur")), float(d("lineae")), float(d("chaos")), float(d("caps")), float(d("tholins")),
-               float(d("erosion") > 0 && climate > 0 ? 1 : 0),
+               float(rivers_on ? 1 : 0),
                float(sea), float(climate), float(tmean), float(hadley), 1, 0, float(lapse), float(surface_km),
                float(sky.tilt), float(sky.on), float(sky.season), float(sky.shift),
                float(d("tidally_locked") > 0.5 ? 1.0 : 0.0), float(d("star_temp_k")), float(d("salt") * (1 - climate)), float(paleo_sea)};   // crust: set once the scale is known
