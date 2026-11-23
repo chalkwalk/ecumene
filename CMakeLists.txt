@@ -87,6 +87,7 @@ add_library(ecumene_core STATIC
   src/flow/look.cpp
   src/rock/rocky.cpp
   src/rock/erosion.cpp
+  src/rock/landscape.cpp
   src/rock/stamps.cpp
   "${ECUMENE_SHADER_CPP}")
 target_include_directories(ecumene_core PUBLIC src)
@@ -112,6 +113,9 @@ if(BUILD_TESTING)
   add_executable(test_detail tests/test_detail.cpp)
   target_link_libraries(test_detail PRIVATE ecumene_core ecumene_warnings)
   add_test(NAME detail COMMAND test_detail)
+  add_executable(test_landscape tests/test_landscape.cpp)
+  target_link_libraries(test_landscape PRIVATE ecumene_core ecumene_warnings)
+  add_test(NAME landscape COMMAND test_landscape)
 
   # tools/sheet.py, tools/diversity.py and globe.py's lighting (no GPU needed).
   find_package(Python3 COMPONENTS Interpreter)
