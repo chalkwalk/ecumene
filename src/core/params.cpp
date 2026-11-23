@@ -50,7 +50,8 @@ void add_rock_params(std::vector<Param> &params)
     for (const rock::RockParam &r : rock::rock_params()) {
         std::string k = r.key;
         if (k == "radius_km" || k == "gravity" || k == "water_km" || k == "insolation" || k == "rotation_h" ||
-            k == "atmosphere_bar" || k == "obliquity_deg" || k == "season" || k == "tidally_locked")
+            k == "atmosphere_bar" || k == "obliquity_deg" || k == "season" || k == "tidally_locked" ||
+            k == "star_temp_k")
             continue;
         keys.push_back("rock." + k);
         params.push_back({keys.back().c_str(), r.integer ? ParamKind::Integer : ParamKind::Number,
@@ -94,7 +95,9 @@ const std::vector<Param> &world_params()
 
         {"star.insolation", K::Number, "Earth = 1", 0.0001, 5000,
          "Light received. Sets temperature, and through it clouds, ice and seas.", true},
-        {"star.spectral_type", K::Text, "", 0, 0, "The star's type (\"G2\"). Sets the light's colour.", false},
+        {"star.spectral_type", K::Text, "", 0, 0,
+         "The star's type (\"M3\", \"K5\", \"G2\", \"F2\"). Sets the star's spectrum and adapts photosynthetic vegetation colour.",
+         true},
 
         {"composition.water", K::Number, "km", 0, 500,
          "Water as a global layer. From dry, through lakes and seas, to an ocean world.", true},

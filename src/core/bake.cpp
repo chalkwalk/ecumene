@@ -308,6 +308,25 @@ rock::RockyDescription rocky_description(const World &world)
     }
     if (auto it = world.flags.find("body.tidally_locked"); it != world.flags.end() && it->second)
         d.values["tidally_locked"] = 1.0;
+    if (auto it = world.texts.find("star.spectral_type"); it != world.texts.end() && !it->second.empty()) {
+        const char c = char(std::toupper(static_cast<unsigned char>(it->second[0])));
+        const int sub = (it->second.size() > 1 && it->second[1] >= '0' && it->second[1] <= '9') ? (it->second[1] - '0') : 5;
+        const double f = sub / 9.0;
+        double tk = 5778.0;
+        if (c == 'M')
+            tk = 3850.0 - 1450.0 * f;
+        else if (c == 'K')
+            tk = 5250.0 - 1350.0 * f;
+        else if (c == 'G')
+            tk = 5950.0 - 650.0 * f;
+        else if (c == 'F')
+            tk = 7300.0 - 1300.0 * f;
+        else if (c == 'A')
+            tk = 9500.0 - 2000.0 * f;
+        else if (c == 'B' || c == 'O')
+            tk = 12000.0;
+        d.values["star_temp_k"] = tk;
+    }
     return d;
 }
 

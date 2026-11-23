@@ -12,6 +12,7 @@ tidally_locked = true
 
 [star]
 insolation = 0.74
+spectral_type = "M3"
 
 [composition]
 water = 2.6

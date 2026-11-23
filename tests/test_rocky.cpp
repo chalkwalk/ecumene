@@ -330,6 +330,25 @@ int main()
     CHECK(night_lum / n_night > day_lum / n_day * 1.4);
     CHECK(day_cl / n_day > night_cl / n_night * 1.5);
 
+    // Star-driven vegetation pigments: an M-dwarf world shifts foliage from green
+    // (G > R) to dark crimson/red-absorbing (R > G).
+    rock::RockyDescription mdwarf = earth;
+    mdwarf.values["star_temp_k"] = 3200.0;
+    BakedWorld mg = rock::bake_rocky(*device, mdwarf, 64);
+    double g_r = 0, g_g = 0, m_r = 0, m_g = 0, nv = 0;
+    for (std::size_t t = 0; t < year.albedo.size() / 4; t++) {
+        // Pick vegetated land texels (grass or forest detail weight > 0.4).
+        double veg = year.detail[t * 4 + 3] + year.detail2[t * 4 + 0];
+        if (veg < 0.4)
+            continue;
+        g_r += year.albedo[t * 4 + 0], g_g += year.albedo[t * 4 + 1];
+        m_r += mg.albedo[t * 4 + 0], m_g += mg.albedo[t * 4 + 1];
+        nv += 1;
+    }
+    std::fprintf(stderr, "rocky: vegetation R/G ratio: G-dwarf %.3f, M-dwarf %.3f\n", g_r / g_g, m_r / m_g);
+    CHECK(nv > 100);
+    CHECK(m_r / m_g > g_r / g_g * 1.4);
+
     // Heat: a cold world has no emission map; the same world at 2000x
     // Earth's sunlight is a lava world, glowing orange (red over blue) in
     // its cracks and pools, and its glow is finite.
