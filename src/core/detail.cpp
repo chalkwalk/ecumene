@@ -198,6 +198,9 @@ DetailTiles make_detail_tiles(const World &world, double base_texel_km, int size
     // How much the air works the ground: wind from a few millibar, rain with water.
     const double wind = smooth01((std::log10(std::max(bar, 1e-9)) + 3.0) / 1.5);   // 0 below 1 mbar, 1 from ~30 mbar
     const double craters = 1.0 / (1.0 + 40.0 * bar + 4.0 * water);
+    // The soil's dunes: full on a dry world (Mars 1, the desert catalogue world 0.91), gentler
+    // where seas and rain hold the ground (Earth 0.45: its soil is deserts and fields).
+    const double arid = 0.35 + 0.65 / (1.0 + 2.0 * water);
     const std::size_t px = std::size_t(n) * std::size_t(n);
     auto xy = [n](int i, int j, double &x, double &y) { x = (i + 0.5) / n, y = (j + 0.5) / n; };
 
@@ -360,9 +363,9 @@ DetailTiles make_detail_tiles(const World &world, double base_texel_km, int size
                     const double wx = x + 0.06 * w1, wy = y + 0.06 * w2;
                     const double wadi = std::max(0.0, 0.28 - std::abs(fbm(seed + 28, 4, 5, 0.55, wx - std::floor(wx), wy - std::floor(wy))));
                     const double playa = smooth01(1.8 * fbm(seed + 29, 3, 3, 0.5, x, y) - 0.55) * (1 - erg);
-                    h.at(i, j) += wind * (0.22 * s * (0.12 + 0.88 * erg) * (1 - 0.85 * playa) - 0.05 * wadi * (1 - 0.7 * erg));
+                    h.at(i, j) += wind * arid * (0.22 * s * (0.12 + 0.88 * erg) * (1 - 0.85 * playa) - 0.05 * wadi * (1 - 0.7 * erg));
                     dune_crest[std::size_t(j) * std::size_t(n) + std::size_t(i)] =
-                        wind * (0.26 * crest * erg + 0.40 * playa - 0.55 * wadi * (1 - erg));
+                        wind * arid * (0.26 * crest * erg + 0.40 * playa - 0.55 * wadi * (1 - erg));
                 }
         }
         for (int j = 0; j < n; j++)
@@ -458,7 +461,7 @@ DetailTiles make_detail_tiles(const World &world, double base_texel_km, int size
     // fixed-size Worley circles that read as bubbles from orbit).
     {
         Field h(n);
-        std::vector<double> m(px * 4);
+        std::vector<double> m(px * 4), cleared(px);   // the clearings, as the canopy's height has them
         for (int j = 0; j < n; j++)
             for (int i = 0; i < n; i++) {
                 double x, y;
@@ -469,6 +472,7 @@ DetailTiles make_detail_tiles(const World &world, double base_texel_km, int size
                 const double stands = fbm(seed + 43, 4, 7, 0.58, ux, uy, true);
                 const double canopy = fbm(seed + 44, 12, 6, 0.62, x, y);
                 const double clearing = smooth01(0.25 + 1.1 * fbm(seed + 45, 3, 4, 0.55, ux, uy));   // 1 wooded, 0 clearing
+                cleared[std::size_t(j) * std::size_t(n) + std::size_t(i)] = clearing;
                 h.at(i, j) = 0.035 * stands * (0.4 + 0.6 * clearing) + 0.018 * canopy;
             }
         Field low = blur(h, 5);
@@ -477,7 +481,7 @@ DetailTiles make_detail_tiles(const World &world, double base_texel_km, int size
                 double x, y;
                 xy(i, j, x, y);
                 const double cavity = std::clamp((h.at(i, j) - low.at(i, j)) * 22.0, -0.6, 0.6);
-                const double clearing = smooth01(0.25 + 1.1 * fbm(seed + 45, 3, 4, 0.55, x, y));
+                const double clearing = cleared[std::size_t(j) * std::size_t(n) + std::size_t(i)];
                 const double vary = fbm(seed + 46, 8, 6, 0.62, x, y);
                 const double tone = std::max(1.0 + 0.45 * cavity + 0.28 * vary + 0.30 * (1 - clearing), 0.12);
                 const double warm = 0.11 * (1 - clearing) + 0.08 * vary;

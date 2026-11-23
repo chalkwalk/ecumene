@@ -354,14 +354,17 @@ rock::RockyDescription rocky_description(const World &world)
 // with no rock.* keys that is large enough to keep a hydrogen envelope.
 bool is_giant(const World &world)
 {
+    // A rocky world may wear a giant's ring keys (giant.ring*) and stay rocky;
+    // without a [rock] table, any giant key, rings too, makes a giant.
+    const bool rocky = has_table(world, "rock.");
     auto has_giant_body = [&](const auto &m) {
         for (const auto &[k, _] : m)
-            if (k.rfind("giant.", 0) == 0 && k.rfind("giant.ring", 0) != 0)
+            if (k.rfind("giant.", 0) == 0 && (!rocky || k.rfind("giant.ring", 0) != 0))
                 return true;
         return false;
     };
     return has_giant_body(world.numbers) || has_giant_body(world.flags) || has_giant_body(world.texts) ||
-           (!has_table(world, "rock.") && envelope_share(number(world, "body.radius_km", 0)) > 0);
+           (!rocky && envelope_share(number(world, "body.radius_km", 0)) > 0);
 }
 bool is_rocky(const World &world) { return has_table(world, "rock."); }
 

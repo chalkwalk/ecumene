@@ -83,7 +83,8 @@ and the `cloud` layer has a tileable `1024 x 1024` tile: `albedo` RGBA, the base
 nothing; each tile's mean is 0.5), A the roughness likewise (the cloud tile's RGB is a
 density, mean 0.5); `normal` RGB as `n * 0.5 + 0.5`, in the tile's own frame. The tile is
 laid over each cube face in layers of 2, 3, 4, 6, 9, 13, 19, 28, 41, 60, 88, 129, 190, 279
-and 410 repeats a face edge (x1.47 a step, so no two share a period), and the two or three
+and 410 repeats a face edge (x1.47 a step, so no two share a period; `_world.json`'s
+`detail_tiles.repeats`), and the two or three
 layers whose texels are nearest the pixel are crossfaded, so there is structure at every
 range and no one repeat shows. Layers coarser than a quarter of a base texel are left out;
 the base map holds there. The blend:
