@@ -182,6 +182,33 @@ std::map<std::string, double> derive_rock_knobs(const World &world)
     return k;
 }
 
+namespace {
+constexpr double DECK_FROM_VISIBLE = 0.3, DECK_SPAN = 0.25;     // a deck where under ~30% of the ground shows
+constexpr double DECK_HAZE_FROM = 0.4, DECK_HAZE_SPAN = 0.2;    // a haze-dominated veil stays a veil (Titan)
+constexpr double DECK_TOP_K = 196.6;                            // a bright deck's effective K at Earth's light (Venus ~231)
+constexpr double SULFURIC_FROM_K = 180;
+
+double deck_top_k(const World &world) { return DECK_TOP_K * std::pow(physical(world, "star.insolation"), 0.25); }
+}   // namespace
+
+double deck_weight(const World &world)
+{
+    if (is_giant(world) || !is_rocky(world))
+        return 0;
+    const Visibility v = surface_visibility(world);
+    return smooth01((DECK_FROM_VISIBLE - v.visible) / DECK_SPAN) *
+           (1 - smooth01((v.haze_share - DECK_HAZE_FROM) / DECK_HAZE_SPAN));
+}
+
+std::string derive_giant_family(const World &world)
+{
+    if (deck_weight(world) <= 0)
+        return "";
+    auto it = world.texts.find("composition.atmosphere");
+    const bool sulfur_air = it != world.texts.end() && (it->second == "co2" || it->second == "so2");
+    return sulfur_air && deck_top_k(world) > SULFURIC_FROM_K ? "sulfuric" : "";
+}
+
 std::map<std::string, double> derive_giant_knobs(const World &world)
 {
     // Jupiter = 1 throughout. What the world emits goes as T^4 at its cloud
@@ -190,9 +217,13 @@ std::map<std::string, double> derive_giant_knobs(const World &world)
     // (Kelvin-Helmholtz contraction).
     constexpr double JUPITER_K = 165, JUPITER_G = 24.79, JUPITER_KM = 71492;
     std::map<std::string, double> k;
+    const double deck = deck_weight(world);
     const double top = world.numbers.count("giant.temperature")  ? physical(world, "giant.temperature")
+                       : deck > 0                                ? deck_top_k(world)
                        : world.numbers.count("star.insolation") ? giant_top_k(physical(world, "star.insolation"))
                                                                 : 150;   // the model's default
+    if (deck > 0)
+        k["temperature"] = top;
     const double r = physical(world, "body.radius_km") / JUPITER_KM;
     const double g = world.numbers.count("body.gravity") ? physical(world, "body.gravity") : JUPITER_G;
     const double mass = g / JUPITER_G * r * r;
@@ -209,6 +240,11 @@ std::map<std::string, double> derive_giant_knobs(const World &world)
     const double act = world.numbers.count("giant.activity") ? physical(world, "giant.activity") : k["activity"];
     const double more = 0.4 * smooth01((JUPITER_K - top) / 70) + 0.2 * smooth01((20 - g) / 12);
     k["haze"] = std::clamp(0.2 + more * (1 - 0.8 * smooth01((act - 0.5) / 0.4)), 0.0, 0.9);
+    if (deck > 0) {   // a thin deck is nearly a plain veil, so it fades in
+        k["band_contrast"] = 0.7 * deck;
+        k["detail"] = 0.6 * deck;
+        k["haze"] = std::max(k["haze"], 0.9 * (1 - deck));
+    }
     return k;
 }
 

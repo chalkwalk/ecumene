@@ -404,6 +404,8 @@ flow::GiantDescription giant_description(const World &world, bool derive)
     auto f = world.texts.find("giant.family");
     if (f != world.texts.end())
         d.family = f->second;
+    else if (derive)
+        d.family = derive_giant_family(world);
     return d;
 }
 
@@ -437,7 +439,7 @@ BakedWorld bake_world(Device &device, const World &world, int size, const BakeOp
         if (env > 0)
             std::fprintf(stderr, "%s: hydrogen envelope %.2f\n", world.name.c_str(), env);
         if (visible < VEIL_SKIPPED_ABOVE) {
-            bool flow = (is_giant(world) || env > 0) && visible < DECK_SKIPPED_ABOVE;
+            bool flow = (is_giant(world) || env > 0 || deck_weight(world) > 0) && visible < DECK_SKIPPED_ABOVE;
             BakedWorld deck = flow ? bake_giant(device, world, size, options)
                                    : plain_veil(size, vis.haze_share);
             if (options.bake_down) {

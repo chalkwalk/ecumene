@@ -64,6 +64,13 @@ double heat_now(const World &world);
 // history.tectonics, or its default: a hot interior with water to lubricate it.
 double tectonics(const World &world);
 std::map<std::string, double> derive_giant_knobs(const World &world);
+// A rocky world under thick clear air shows a cloud deck, as Venus does, not a
+// plain veil: how much, 0 to 1 (0 for Earth's air, for a haze-dominated veil
+// such as Titan's, and for a world whose giant keys already make one).
+double deck_weight(const World &world);
+// The deck's cloud family where the physical keys decide it ("" leaves it to
+// the model's choice by temperature): sulfuric over warm CO2 or SO2 air.
+std::string derive_giant_family(const World &world);
 
 // Everything above for one world, as text, one quantity a line.
 std::string derive_report(const World &world);

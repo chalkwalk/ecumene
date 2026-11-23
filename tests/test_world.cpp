@@ -256,6 +256,29 @@ void ice_air_water()
     }
 }
 
+// Conditioned processes (step 4): what only hand-written worlds reached.
+void processes()
+{
+    World venus = physical_world(VENUS + "atmosphere = \"co2\"\n");
+    CHECK(deck_weight(venus) > 0.95);   // venus_deck
+    CHECK(derive_giant_family(venus) == "sulfuric");
+    CHECK(std::abs(derive_giant_knobs(venus).at("temperature") - 231) < 10);
+    CHECK(deck_weight(physical_world(EARTH)) == 0);   // earth_no_deck
+    CHECK(deck_weight(physical_world("[body]\nradius_km = 2575\ngravity = 1.35\n[star]\ninsolation = 0.011\n"
+                                     "[composition]\natmosphere_bar = 1.5\nhaze = 4\n")) == 0);   // titan_no_deck
+    double last = 0;   // deck_fades_in
+    for (double bar = 1; bar <= 100; bar *= 1.01) {
+        char buf[200];
+        std::snprintf(buf, sizeof buf, "[body]\nradius_km = 6052\ngravity = 8.87\n[star]\ninsolation = 1.91\n"
+                                       "[composition]\natmosphere_bar = %.9g\n", bar);
+        const double w = deck_weight(physical_world(buf));
+        CHECK(w >= last - 1e-12 && w - last < 0.05);
+        if (bar == 1)
+            CHECK(w == 0);
+        last = w;
+    }
+}
+
 // Drawn worlds: physical keys only, from a seed, coherent.
 void draws()
 {
@@ -324,6 +347,7 @@ int main(int argc, char **argv)
     heat_and_age();
     ice_air_water();
     giants();
+    processes();
     draws();
     if (argc > 1)
         shipped_worlds(argv[1]);
