@@ -131,5 +131,19 @@ class Sheet(unittest.TestCase):
         self.assertIsNone(row['novelty'])
 
 
+class Structure(unittest.TestCase):
+    def test_flat_world_has_no_structure(self):
+        """The sphere's own shading is divided out: a flat grey world is flat."""
+        with tempfile.TemporaryDirectory() as d:
+            name = fake_bake(d)
+            g, f = sheet.structure((d, name), 64)
+            self.assertLess(f['contrast'], 0.01)
+            self.assertLess(f['banding'], 0.05)
+
+    def test_nearest_other(self):
+        got = diversity.nearest_other(np.array([[0.0, 0.0], [3.0, 4.0], [3.0, 5.0]]))
+        np.testing.assert_allclose(got, [5.0, 1.0, 1.0])
+
+
 if __name__ == '__main__':
     unittest.main()

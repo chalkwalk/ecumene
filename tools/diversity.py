@@ -11,6 +11,7 @@ import numpy as np
 MATCH_MEAN, MATCH_STD = 0.5, 0.18
 EDGE = 0.08          # a gradient (matched grey a pixel) that counts as an edge
 BLOB_BLUR = 3        # px, before counting local extrema
+FLAT = 1 / 255       # luminance spread below one 8-bit step is rounding, not structure
 
 
 class Grey(np.ndarray):
@@ -24,14 +25,15 @@ class Grey(np.ndarray):
 
 def grey_matched(rgba):
     """The globe's luminance in the disc (alpha > 0.5), set to mean 0.5 and
-    standard deviation 0.18 there; NaN outside. A flat disc stays at 0.5."""
+    standard deviation 0.18 there; NaN outside. A flat disc (spread under
+    FLAT, rounding) stays at 0.5."""
     a = np.asarray(rgba, float) / 255
     lum = 0.2126 * a[..., 0] + 0.7152 * a[..., 1] + 0.0722 * a[..., 2]
     inside = a[..., 3] > 0.5
     v = lum[inside]
     sd = float(v.std()) if v.size else 0.0
     g = np.full(lum.shape, np.nan)
-    g[inside] = MATCH_MEAN + (v - v.mean()) * (MATCH_STD / sd if sd > 1e-9 else 0.0)
+    g[inside] = MATCH_MEAN + (v - v.mean()) * (MATCH_STD / sd if sd > FLAT else 0.0)
     out = g.view(Grey)
     out.contrast = sd
     return out
@@ -117,3 +119,12 @@ def novelty(x, known):
     """Each world's (row's) distance to its nearest known world."""
     x, known = np.asarray(x, float), np.asarray(known, float)
     return np.sqrt(((x[:, None, :] - known[None, :, :]) ** 2).sum(-1)).min(1)
+
+
+def nearest_other(x):
+    """Each world's (row's) distance to the nearest other row: novelty within
+    a set, when there are no known worlds to measure against."""
+    x = np.asarray(x, float)
+    d = np.sqrt(((x[:, None, :] - x[None, :, :]) ** 2).sum(-1))
+    np.fill_diagonal(d, np.inf)
+    return d.min(1)

@@ -103,10 +103,31 @@ def cell_image(baked, n):
     return out
 
 
-def structure(baked, n):
-    """The matched grey globe (without rings) and its features."""
+HEAD_ON = np.array([0.0, 0.0, 1.0])
+INNER = 0.9   # of the disc's radius: the limb, where the shading divided out is small, is left out
+
+
+def surface_rgba(baked, n):
+    """The globe lit from the viewer, with the sphere's own shading divided
+    out: what is left is the surface (albedo, relief, clouds), the same for
+    every world's lighting. Grey RGBA, alpha the disc inside INNER."""
     d, name = baked
-    g = diversity.grey_matched(np.asarray(globe.globe(d, name, n=n)))
+    a = np.asarray(globe.globe(d, name, n=n, light=HEAD_ON), float) / 255
+    lum = globe.lin(0.2126 * a[..., 0] + 0.7152 * a[..., 1] + 0.0722 * a[..., 2])
+    u = (np.arange(n) + 0.5) / n * 2 - 1
+    x, y = np.meshgrid(u, -u)
+    r2 = x * x + y * y
+    z = np.sqrt(np.clip(1 - r2, 0, 1))
+    surf = np.clip(lum / (2.2 * z + 0.015), 0, 1)     # globe.globe's Lambert term, flat ground
+    out = np.zeros((n, n, 4))
+    out[..., :3] = surf[..., None]
+    out[..., 3] = r2 < INNER * INNER
+    return (out * 255 + 0.5).astype(np.uint8)
+
+
+def structure(baked, n):
+    """The matched grey surface (without rings) and its features."""
+    g = diversity.grey_matched(surface_rgba(baked, n))
     return g, diversity.features(g)
 
 
@@ -173,9 +194,11 @@ def run(name, files, seeds, size, binary, known_dir, cell, cache_root, out_root)
     if good:
         z = diversity.normalise([r['features'] for r in good] + known)
         mine, ref = z[:len(good)], z[len(good):]
-        if len(ref):
-            for r, v in zip(good, diversity.novelty(mine, ref)):
-                r['novelty'] = float(v)
+        # against the known worlds; a sheet of known worlds alone, each
+        # against the nearest other on it
+        nov = diversity.novelty(mine, ref) if len(ref) else diversity.nearest_other(mine)
+        for r, v in zip(good, nov):
+            r['novelty'] = float(v)
         spread = diversity.spread(mine)
     else:
         spread = 0.0
@@ -188,8 +211,9 @@ def run(name, files, seeds, size, binary, known_dir, cell, cache_root, out_root)
     with open(os.path.join(out, 'report.json'), 'w') as f:
         json.dump(report, f, indent=1)
     keys = list(good[0]['features']) if good else []
-    lines = [f'# {name}', '', f'Spread {spread:.3f} over {len(good)} worlds; novelty against {len(known)} known '
-             f'worlds. Bakes at {size}. Read beside sheet.png and grey.png.', '',
+    against = f'{len(known)} known worlds' if known else 'the nearest other world on the sheet'
+    lines = [f'# {name}', '', f'Spread {spread:.3f} over {len(good)} worlds; novelty against {against}. '
+             f'Bakes at {size}. Read beside sheet.png and grey.png.', '',
              '| world | novelty | ' + ' | '.join(keys) + ' |', '|---|---|' + '---|' * len(keys)]
     for r in sorted(rows, key=lambda r: -(r['novelty'] or -1)):
         if r['error']:
