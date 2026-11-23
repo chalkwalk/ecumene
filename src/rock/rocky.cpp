@@ -21,6 +21,22 @@ namespace ecumene::rock {
 
 namespace detail {
 
+double level_holding(const std::vector<float> &h, const std::vector<double> &area, double water_km)
+{
+    double sphere = 0;
+    for (double a : area)
+        sphere += a;
+    auto [lo_it, hi_it] = std::minmax_element(h.begin(), h.end());
+    double lo = *lo_it, hi = *hi_it + water_km, want = water_km * sphere;
+    for (int it = 0; it < 60; it++) {
+        double mid = (lo + hi) / 2, held = 0;
+        for (std::size_t t = 0; t < h.size(); t++)
+            held += area[t] * std::max(0.0, mid - h[t]);
+        (held < want ? lo : hi) = mid;
+    }
+    return (lo + hi) / 2;
+}
+
 // scipy's spline_filter along one periodic line ('grid-wrap'): the cubic
 // B-spline coefficients that interpolate v, by the causal and anticausal
 // recursions with pole sqrt(3) - 2, started from their periodic sums.
@@ -87,6 +103,7 @@ const std::vector<RockParam> PARAMS = {
     {"caps", 0, 0, 0, 0, 90, false, false, true, "Latitude of the polar caps; 0 none."},
     {"atmosphere", 0, 0, 0, 0, 1, false, false, false, "Brightness of a thin air in the lab; 0 airless."},
     {"valleys", 0, 0, 0, 0, 1, false, false, true, "Old river networks carved downhill through the highlands."},
+    {"salt", 0, 0, 0, 0, 1, false, false, true, "Evaporite flats: the dried beds of old seas in the lowest basins, crusted with salt. How much water the old seas held, 0 to 1 (0.3 km over the world at 1)."},
     {"clouds", 0, 0, 0, 0, 1, false, false, true, "Thin ice cloud: streaks, polar hoods, and plumes behind tall volcanoes."},
     {"dust_storms", 0, 0, 0, 0, 4, false, true, true, "Regional dust storms, a tan cloud deck over part of the world."},
     {"sulfur", 0, 0, 0, 0, 1, false, false, true, "A tidally heated volcanic surface: yellow, white and orange sulfur compounds."},
@@ -730,15 +747,7 @@ BakedWorld bake_rocky(Device &device, const RockyDescription &desc, int size, Ro
             for (int j = 0; j < n; j++)
                 for (int i = 0; i < n; i++, t++)
                     sphere += area[std::size_t(t)] = cube_texel_solid_angle(i, j, n);
-        auto [lo_it, hi_it] = std::minmax_element(h.begin(), h.end());
-        double lo = *lo_it, hi = *hi_it + d("water_km"), want = d("water_km") * sphere;
-        for (int it = 0; it < 60; it++) {   // the level that holds the water
-            double mid = (lo + hi) / 2, held = 0;
-            for (std::size_t t = 0; t < texels; t++)
-                held += area[t] * std::max(0.0, mid - h[t]);
-            (held < want ? lo : hi) = mid;
-        }
-        sea = (lo + hi) / 2;
+        sea = detail::level_holding(h, area, d("water_km"));   // the level that holds the water
         if (std::getenv("ECUMENE_ROCK_DEBUG")) {
             std::vector<float> sorted = h;
             std::sort(sorted.begin(), sorted.end());

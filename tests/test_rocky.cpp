@@ -73,9 +73,23 @@ double correlation(const std::vector<double> &a, const std::vector<double> &b)
 
 }   // namespace
 
+// The level that holds a layer of water over a height map (the sea's, and
+// an old sea's for evaporite flats).
+void level_holding_holds()
+{
+    std::vector<float> flat(100, 0.0f);
+    std::vector<double> area(100, 1.0);
+    CHECK(std::abs(rock::detail::level_holding(flat, area, 0.3) - 0.3) < 1e-6);   // level_holding_flat
+    std::vector<float> bowl(100, 0.0f);
+    for (int i = 50; i < 100; i++)
+        bowl[std::size_t(i)] = 10.0f;
+    CHECK(std::abs(rock::detail::level_holding(bowl, area, 0.3) - 0.6) < 1e-6);   // level_holding_bowl
+}
+
 int main()
 {
     prefilter_interpolates();
+    level_holding_holds();
 
     std::unique_ptr<Device> device;
     try {

@@ -200,8 +200,12 @@ std::map<std::string, double> derive_rock_knobs(const World &world)
                     : 0;
     k["clouds"] = CLOUDS_MAX * smooth01(water / CLOUDS_WET_KM) * smooth01(bar / CLOUDS_AIR_BAR);
     k["dust_storms"] = std::round(STORMS_MAX * dust * (1 - smooth01(bar / STORMS_THICK_BAR)));
-    k["valleys"] = VALLEYS_MAX * smooth01(bar / DUST_AIR_BAR) * (1 - smooth01(water / DUST_WET_KM)) *
-                   smooth01((t0 - VALLEYS_WARM_K) / VALLEYS_SPAN_K) * (1 - smooth01((t_air - VALLEYS_HOT_K) / VALLEYS_HOT_SPAN));
+    // Water once ran on a world dry now: its valleys, and its old seas'
+    // beds as salt flats (step 5).
+    const double ran = smooth01(bar / DUST_AIR_BAR) * (1 - smooth01(water / DUST_WET_KM)) *
+                       smooth01((t0 - VALLEYS_WARM_K) / VALLEYS_SPAN_K) * (1 - smooth01((t_air - VALLEYS_HOT_K) / VALLEYS_HOT_SPAN));
+    k["valleys"] = VALLEYS_MAX * ran;
+    k["salt"] = ran;
     k["erosion"] = smooth01(water / EROSION_WET_KM) * smooth01(bar / EROSION_AIR_BAR);
     return k;
 }

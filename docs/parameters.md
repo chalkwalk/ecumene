@@ -114,6 +114,7 @@
 | `rock.caps` | number | deg | 0 to 90 | Latitude of the polar caps; 0 none. |
 | `rock.atmosphere` | number |  | 0 to 1 | Brightness of a thin air in the lab; 0 airless. *Not yet used.* |
 | `rock.valleys` | number |  | 0 to 1 | Old river networks carved downhill through the highlands. |
+| `rock.salt` | number |  | 0 to 1 | Evaporite flats: the dried beds of old seas in the lowest basins, crusted with salt. How much water the old seas held, 0 to 1 (0.3 km over the world at 1). |
 | `rock.clouds` | number |  | 0 to 1 | Thin ice cloud: streaks, polar hoods, and plumes behind tall volcanoes. |
 | `rock.dust_storms` | integer |  | 0 to 4 | Regional dust storms, a tan cloud deck over part of the world. |
 | `rock.sulfur` | number |  | 0 to 1 | A tidally heated volcanic surface: yellow, white and orange sulfur compounds. |

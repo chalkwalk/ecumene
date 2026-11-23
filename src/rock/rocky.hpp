@@ -73,6 +73,9 @@ BakedWorld bake_rocky(Device &device, const RockyDescription &d, int size, Rocky
 namespace detail {
 // scipy's spline_filter along one periodic line, in place (for tests).
 void prefilter(double *v, int n, int stride);
+// The level, km, that holds water_km of water spread over the whole world
+// (area: each height's share of the sphere): the sea's, or an old sea's.
+double level_holding(const std::vector<float> &h, const std::vector<double> &area, double water_km);
 }
 
 }   // namespace ecumene::rock

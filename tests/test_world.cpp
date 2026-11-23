@@ -295,6 +295,10 @@ void processes()
                    "[composition]\natmosphere_bar = 1e-5\n");
     CHECK(pluto.at("nitrogen") >= 0.03 && pluto.at("nitrogen") <= 0.05 && pluto.at("tholins") > 0.6);
     CHECK(callisto.at("nitrogen") < 0.005 && callisto.at("tholins") == 0);
+    // Evaporite flats (step 5): a dry world whose air once ran water
+    auto dry_mars = K(MARS);
+    CHECK(dry_mars.at("salt") > 0.3);
+    CHECK(K(EARTH).at("salt") == 0 && moon.at("salt") == 0);   // salt_none_wet, salt_none_airless
 }
 
 // Drawn worlds: physical keys only, from a seed, coherent.
