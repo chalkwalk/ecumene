@@ -116,8 +116,11 @@ def cell_image(baked, n):
         ringed = 'ring' in json.load(f)['maps']
     draw = globe.ringed if ringed else globe.globe
     out = Image.new('RGB', (2 * n, n))
-    for k, light in enumerate((globe.LIGHT, SIDE_LIGHT)):
-        out.paste(_on_black(draw(d, name, n=n, light=light)), (k * n, 0))
+    first = draw(d, name, n=n, light=globe.LIGHT, exposure='auto')
+    factor = first.info['exposure']   # the side view keeps the first's, so the two compare
+    out.paste(_on_black(first), (0, 0))
+    out.paste(_on_black(draw(d, name, n=n, light=SIDE_LIGHT, exposure=factor)), (n, 0))
+    out.info['exposure'] = factor
     return out
 
 
@@ -131,7 +134,7 @@ def surface_rgba(baked, n):
     out: what is left is the surface (albedo, relief, clouds), the same for
     every world's lighting. Grey RGBA, alpha the disc inside INNER."""
     d, name = baked
-    a = np.asarray(globe.globe(d, name, n=n, light=HEAD_ON, gain=SURFACE_GAIN), float) / 255
+    a = np.asarray(globe.globe(d, name, n=n, light=HEAD_ON, gain=SURFACE_GAIN, exposure=1.0), float) / 255
     lum = globe.lin(0.2126 * a[..., 0] + 0.7152 * a[..., 1] + 0.0722 * a[..., 2])
     u = (np.arange(n) + 0.5) / n * 2 - 1
     x, y = np.meshgrid(u, -u)
@@ -200,7 +203,9 @@ def run(name, files, seeds, size, binary, known_dir, cell, cache_root, out_root,
             rows.append(report_row(path, nm, feats))
             cells.append(cell_image((d, nm), cell))
             greys.append(_grey_image(g))
-        labels.append(f'{nm} {drawn_class(text)}'.strip())
+        label = f'{nm} {drawn_class(text)}'.strip()
+        exposure = cells[-1].info.get('exposure', 1.0)
+        labels.append(label + (f' ×{exposure:.2f}' if exposure < 1 else ''))
     known = []
     for path in known_files:
         with open(path) as f:

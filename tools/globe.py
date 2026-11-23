@@ -44,7 +44,7 @@ def specular(N, L, rough, f0=0.02):
     F = f0 + (1 - f0) * (1 - float(np.clip(V @ H, 0, 1))) ** 5
     return D * G * F / (4 * nv) * np.ones(3)
 
-def globe(bake_dir, name, n=480, lon0=0.0, relief=1.0, night=False, glow_exposure=2.2, tilt=0.0, regolith=False, minnaert=0.0, gain=2.2,
+def globe(bake_dir, name, n=480, lon0=0.0, relief=1.0, night=False, glow_exposure=2.2, tilt=0.0, regolith=False, minnaert=0.0, gain=2.2, exposure='auto',
           light=LIGHT):
     # night: the side away from the star, lit only by its own glow (at glow_exposure);
     # tilt: the north pole leans toward the viewer by this many radians
@@ -147,9 +147,22 @@ def globe(bake_dir, name, n=480, lon0=0.0, relief=1.0, night=False, glow_exposur
         # A compressive curve (exposure times glow, to the 0.7): lava at 900 K
         # is ~1/30 as bright as at 1400 K, and both should read.
         col = col + e / np.maximum(m, 1e-9) * (1 - np.exp(-(glow_exposure * m) ** 0.7)) * (gain / 2.2)
+    # Exposure: 'auto' lowers it (never raises it) so the lit disc's brightest
+    # channel, at its 99.5th percentile, sits at 0.95: bright decks and ice
+    # stay readable. A float fixes it.
+    if exposure == 'auto':
+        bright = col.max(-1)[r2 < 1]
+        p = float(np.percentile(bright, 99.5)) if bright.size else 0.0
+        factor = min(1.0, 0.95 / p) if p > 0 else 1.0
+    else:
+        factor = float(exposure)
+    if factor != 1.0:
+        col = col * factor
     out = np.zeros((n, n, 4)); out[..., :3] = srgb(col)
     out[..., 3] = np.clip((1 - np.sqrt(r2)) * n / 2, 0, 1)
-    return Image.fromarray((out * 255 + 0.5).astype(np.uint8), 'RGBA')
+    img = Image.fromarray((out * 255 + 0.5).astype(np.uint8), 'RGBA')
+    img.info['exposure'] = factor
+    return img
 
 
 
@@ -166,7 +179,9 @@ def ringed(bake_dir, name, n=480, tilt=0.45, light=LIGHT, **kw):
     extent = 1.04 * (a0 + (a1 - a0) * (seen[-1] + 1) / ring.shape[1] if seen.size else info['ring_outer_r'])
     m = int(round(n / extent)) // 2 * 2                   # the globe's diameter, pixels
     light = np.asarray(light, float) / np.linalg.norm(light)
-    g = np.asarray(globe(bake_dir, name, n=m, tilt=tilt, light=light, **kw), float) / 255
+    gimg = globe(bake_dir, name, n=m, tilt=tilt, light=light, **kw)
+    factor = gimg.info['exposure']   # the ring takes the globe's exposure
+    g = np.asarray(gimg, float) / 255
     u = ((np.arange(n) + 0.5) / n * 2 - 1) * extent
     x, y = np.meshgrid(u, -u)
     ct, st = np.cos(tilt), np.sin(tilt)
@@ -183,7 +198,7 @@ def ringed(bake_dir, name, n=480, tilt=0.45, light=LIGHT, **kw):
     b = (P * light).sum(-1); c = r * r - 1
     shadow = (b < 0) & (b * b > c)
     lit = 2.2 * max(abs(float(axis @ light)), 0.15)
-    rgb = lin(tex[..., :3]) * lit * np.where(shadow, 0.03, 1)[..., None]
+    rgb = lin(tex[..., :3]) * lit * factor * np.where(shadow, 0.03, 1)[..., None]
     out = np.zeros((n, n, 4))
     out[..., :3] = srgb(rgb); out[..., 3] = alpha
     # the globe, centred
@@ -200,7 +215,9 @@ def ringed(bake_dir, name, n=480, tilt=0.45, light=LIGHT, **kw):
     fa = (alpha * front)[..., None]
     c2, a2 = over(out[..., :3], fa, c1, a1_)
     res = np.concatenate([c2, a2], -1)
-    return Image.fromarray((np.clip(res, 0, 1) * 255 + 0.5).astype(np.uint8), 'RGBA')
+    img = Image.fromarray((np.clip(res, 0, 1) * 255 + 0.5).astype(np.uint8), 'RGBA')
+    img.info['exposure'] = factor
+    return img
 
 
 if __name__ == '__main__':

@@ -197,5 +197,52 @@ class Structure(unittest.TestCase):
         np.testing.assert_allclose(got, [5.0, 1.0, 1.0])
 
 
+
+def fake_ring(d, name):
+    """Adds a ring to a fake bake: a uniform white strip from 1.5 to 2.2 radii."""
+    with open(f'{d}/{name}_world.json') as f:
+        meta = json.load(f)
+    meta['maps']['ring'] = {'inner_r': 1.5, 'outer_r': 2.2, 'ring_outer_r': 2.2}
+    with open(f'{d}/{name}_world.json', 'w') as f:
+        json.dump(meta, f)
+    Image.new('RGBA', (32, 8), (120, 120, 120, 255)).save(f'{d}/{name}_ring.png')
+
+
+class Exposure(unittest.TestCase):
+    def disc(self, img):
+        a = np.asarray(img, float)
+        return a[..., :3][a[..., 3] > 250]
+
+    def test_auto_exposure_unclips_bright(self):
+        with tempfile.TemporaryDirectory() as d:
+            name = fake_bake(d, grey=250)
+            img = globe.globe(d, name, n=96, exposure='auto')
+            px = self.disc(img)
+            self.assertLess((px.max(-1) >= 255).mean(), 0.01)
+            self.assertLess(img.info['exposure'], 1.0)
+
+    def test_auto_exposure_leaves_dark(self):
+        with tempfile.TemporaryDirectory() as d:
+            name = fake_bake(d, grey=90)   # sRGB 90: albedo ~0.1
+            auto = globe.globe(d, name, n=64, exposure='auto')
+            fixed = globe.globe(d, name, n=64, exposure=1.0)
+            self.assertTrue(np.array_equal(np.asarray(auto), np.asarray(fixed)))
+            self.assertEqual(auto.info['exposure'], 1.0)
+
+    def test_ring_shares_exposure(self):
+        with tempfile.TemporaryDirectory() as d:
+            name = fake_bake(d, grey=250)
+            fake_ring(d, name)
+            g = globe.globe(d, name, n=40, tilt=0.45, exposure='auto')
+            r = globe.ringed(d, name, n=96, exposure='auto')
+            self.assertAlmostEqual(r.info['exposure'], g.info['exposure'], delta=0.02)   # the ring's globe is drawn at its own size
+            full = globe.lin(np.asarray(globe.ringed(d, name, n=96, exposure=1.0), float)[..., :3] / 255)
+            half = globe.lin(np.asarray(globe.ringed(d, name, n=96, exposure=0.5), float)[..., :3] / 255)
+            ring_only = (np.asarray(globe.ringed(d, name, n=96, exposure=1.0))[..., 3] > 250)
+            ring_only[22:74, 22:74] = False   # leave the globe (42 px across, centred) out
+            ratio = half[ring_only].max() / full[ring_only].max()
+            self.assertAlmostEqual(ratio, 0.5, delta=0.03)
+
+
 if __name__ == '__main__':
     unittest.main()
