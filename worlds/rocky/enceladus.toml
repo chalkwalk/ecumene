@@ -1,0 +1,25 @@
+# enceladus: Saturn's bright icy moon — fresh snow-white 0.81 Bond albedo,
+# lightly cratered northern plains, and deep tectonic cryovolcanic fissures.
+look = 1
+seed = 42
+name = "enceladus"
+
+[star]
+insolation = 0.011      # Earth = 1 (9.54 AU, with Saturn)
+
+[body]
+radius_km = 252.0
+gravity = 0.113
+
+[rock]
+albedo = 0.81
+craters = 0.28
+crater_slope = 2.25
+largest_basin = 100.0
+degradation = 0.45
+roughness = 0.22
+volcanism = 0.0
+rays = 0.02
+iron = 0.05
+lineae = 140
+chaos = 0.30

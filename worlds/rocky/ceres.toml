@@ -1,0 +1,24 @@
+# ceres: the largest asteroid-belt dwarf planet — dark carbonaceous crust
+# saturated with craters and bright Occator-style salt/ice spots in young pits.
+look = 1
+seed = 19
+name = "ceres"
+
+[star]
+insolation = 0.130      # Earth = 1 (2.77 AU)
+
+[body]
+radius_km = 469.7
+gravity = 0.28
+
+[rock]
+albedo = 0.09
+craters = 0.95
+crater_slope = 2.25
+largest_basin = 280.0
+degradation = 0.72
+roughness = 0.75
+volcanism = 0.0
+rays = 0.04
+iron = 0.15
+ice = 0.55
