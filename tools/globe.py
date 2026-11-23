@@ -44,12 +44,14 @@ def specular(N, L, rough, f0=0.02):
     F = f0 + (1 - f0) * (1 - float(np.clip(V @ H, 0, 1))) ** 5
     return D * G * F / (4 * nv) * np.ones(3)
 
-def globe(bake_dir, name, n=480, lon0=0.0, relief=1.0, night=False, glow_exposure=2.2, tilt=0.0, regolith=False, minnaert=0.0):
+def globe(bake_dir, name, n=480, lon0=0.0, relief=1.0, night=False, glow_exposure=2.2, tilt=0.0, regolith=False, minnaert=0.0,
+          light=LIGHT):
     # night: the side away from the star, lit only by its own glow (at glow_exposure);
     # tilt: the north pole leans toward the viewer by this many radians
     # regolith: an airless world's dust (SNIS's pbr_lit): Lommel-Seeliger blended
     # with Lambert, so the disc barely darkens toward its limb
     # minnaert: a giant's limb darkening exponent (Minnaert 1941), ~1.1; 0 Lambert
+    # light: the unit direction to the star, in view space (+z toward the viewer)
     p = lambda m: f'{bake_dir}/{name}_{m}_equirect.png'
     meta = json.load(open(f'{bake_dir}/{name}_world.json'))
     albedo = load(p('albedo'), True)
@@ -75,7 +77,7 @@ def globe(bake_dir, name, n=480, lon0=0.0, relief=1.0, night=False, glow_exposur
     tn[..., :2] *= relief
     N = tn[..., 0:1] * east + tn[..., 1:2] * north + tn[..., 2:3] * up
     N /= np.linalg.norm(N, axis=-1, keepdims=True) + 1e-9
-    L = LIGHT
+    L = np.asarray(light, float) / np.linalg.norm(light)
     lit = np.clip((N * L).sum(-1), 0, 1)[..., None]
     nv = np.clip(N[..., 2:3], 1e-3, 1)
     if regolith:
@@ -146,7 +148,7 @@ def globe(bake_dir, name, n=480, lon0=0.0, relief=1.0, night=False, glow_exposur
 
 
 
-def ringed(bake_dir, name, n=480, tilt=0.45, **kw):
+def ringed(bake_dir, name, n=480, tilt=0.45, light=LIGHT, **kw):
     """The globe with its ring (NAME_ring.png), seen tilted, the ring in the planet's
     equatorial plane: in front of the globe below it, behind above it, and in the
     planet's shadow where the globe hides the star. The image spans the ring."""
@@ -158,7 +160,8 @@ def ringed(bake_dir, name, n=480, tilt=0.45, **kw):
     seen = np.nonzero(cover > 0.02)[0]
     extent = 1.04 * (a0 + (a1 - a0) * (seen[-1] + 1) / ring.shape[1] if seen.size else info['ring_outer_r'])
     m = int(round(n / extent)) // 2 * 2                   # the globe's diameter, pixels
-    g = np.asarray(globe(bake_dir, name, n=m, tilt=tilt, **kw), float) / 255
+    light = np.asarray(light, float) / np.linalg.norm(light)
+    g = np.asarray(globe(bake_dir, name, n=m, tilt=tilt, light=light, **kw), float) / 255
     u = ((np.arange(n) + 0.5) / n * 2 - 1) * extent
     x, y = np.meshgrid(u, -u)
     ct, st = np.cos(tilt), np.sin(tilt)
@@ -172,10 +175,10 @@ def ringed(bake_dir, name, n=480, tilt=0.45, **kw):
     tex = ring[row, col]
     alpha = tex[..., 3] * ((r >= a0) & (r <= a1))
     axis = np.array([0, ct, st])
-    b = (P * LIGHT).sum(-1); c = r * r - 1
+    b = (P * light).sum(-1); c = r * r - 1
     shadow = (b < 0) & (b * b > c)
-    light = 2.2 * max(abs(float(axis @ LIGHT)), 0.15)
-    rgb = lin(tex[..., :3]) * light * np.where(shadow, 0.03, 1)[..., None]
+    lit = 2.2 * max(abs(float(axis @ light)), 0.15)
+    rgb = lin(tex[..., :3]) * lit * np.where(shadow, 0.03, 1)[..., None]
     out = np.zeros((n, n, 4))
     out[..., :3] = srgb(rgb); out[..., 3] = alpha
     # the globe, centred
