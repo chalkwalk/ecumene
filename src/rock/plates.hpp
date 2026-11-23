@@ -1,0 +1,54 @@
+#pragma once
+
+// Plates on the sphere, their crust, and the belts their boundaries raise,
+// each active in its own window of the history's time.
+
+#include <array>
+#include <cstdint>
+#include <vector>
+
+#include "rock/landscape.hpp"
+
+namespace ecumene::rock {
+
+struct Plate {
+    Vec3 centre;           // the Voronoi seed, a unit vector
+    Vec3 euler_pole;       // the rotation's axis, a unit vector
+    double rate_rad_myr;   // about the pole; the sign turns it
+    bool continental;
+};
+
+struct Belt {
+    double start_myr, end_myr;   // when a boundary is active
+};
+
+struct Plates {
+    std::vector<Plate> plate;
+    std::vector<uint16_t> id;                         // each texel's plate
+    std::vector<float> to_boundary_km;                // to the nearest boundary, along the grid
+    std::vector<float> convergence_km_myr;            // there: closing speed (> 0) or opening (< 0)
+    std::vector<uint16_t> boundary;                   // which boundary that is (an index into pairs)
+    std::vector<std::array<uint16_t, 2>> pairs;       // each boundary's two plates, lower id first
+};
+
+// Value noise on the sphere, seeded, about -1 to 1, with features about `scale_rad` across.
+std::vector<float> warp_noise(const Grid &g, uint32_t seed, double scale_rad);
+
+// Texels to the nearest (warped) plate centre; boundaries, distances, convergence.
+Plates assign_plates(const Grid &g, std::vector<Plate> plates, double warp_rad, uint32_t seed);
+
+// 8 to 14 seeded plates, a share 0.35 s(continents / 0.8) of the sphere
+// continental. At continents 0 there are none.
+Plates make_plates(const Grid &g, uint32_t seed, double continents);
+
+// One window a boundary, inside [0, span]: some ended long ago, a third still active at the end.
+std::vector<Belt> belts(const Plates &p, uint32_t seed, double span_myr);
+
+// The crust's standing height, km: +0.8 continental, -4.5 oceanic, scaled by
+// s(continents / 0.8), with a 150 km ramp across continental edges.
+std::vector<float> crust_km(const Plates &p, const Grid &g, double continents);
+
+// Uplift (km/Myr) at time t from the boundaries active then.
+std::vector<float> uplift_km_myr(const Plates &p, const std::vector<Belt> &b, const Grid &g, double t_myr);
+
+}   // namespace ecumene::rock

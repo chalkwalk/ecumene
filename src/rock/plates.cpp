@@ -1,0 +1,324 @@
+#include "rock/plates.hpp"
+
+#include <algorithm>
+#include <cmath>
+#include <functional>
+#include <limits>
+#include <map>
+#include <queue>
+#include <tuple>
+
+namespace ecumene::rock {
+
+namespace {
+
+// SplitMix64: the same numbers on every machine.
+struct Rng {
+    uint64_t s;
+    uint64_t next()
+    {
+        uint64_t z = (s += 0x9E3779B97F4A7C15ull);
+        z = (z ^ (z >> 30)) * 0xBF58476D1CE4E5B9ull;
+        z = (z ^ (z >> 27)) * 0x94D049BB133111EBull;
+        return z ^ (z >> 31);
+    }
+    double uniform() { return double(next() >> 11) * 0x1.0p-53; }
+};
+
+uint64_t mix(uint64_t x)
+{
+    Rng r{x};
+    return r.next();
+}
+
+double smooth01(double x)
+{
+    x = std::clamp(x, 0.0, 1.0);
+    return x * x * (3 - 2 * x);
+}
+
+Vec3 normalise(Vec3 v)
+{
+    const double l = std::sqrt(v.x * v.x + v.y * v.y + v.z * v.z);
+    return {v.x / l, v.y / l, v.z / l};
+}
+
+Vec3 cross(const Vec3 &a, const Vec3 &b) { return {a.y * b.z - a.z * b.y, a.z * b.x - a.x * b.z, a.x * b.y - a.y * b.x}; }
+double dot(const Vec3 &a, const Vec3 &b) { return a.x * b.x + a.y * b.y + a.z * b.z; }
+
+Vec3 random_unit(Rng &r)
+{
+    const double z = 2 * r.uniform() - 1, a = 2 * M_PI * r.uniform(), s = std::sqrt(std::max(0.0, 1 - z * z));
+    return {s * std::cos(a), s * std::sin(a), z};
+}
+
+// A plate's surface velocity at p, km/Myr.
+Vec3 velocity(const Plate &q, const Vec3 &p, double R)
+{
+    const Vec3 w = cross(q.euler_pole, p);
+    const double k = q.rate_rad_myr * R;
+    return {w.x * k, w.y * k, w.z * k};
+}
+
+}   // namespace
+
+std::vector<float> warp_noise(const Grid &g, uint32_t seed, double scale_rad)
+{
+    // Three octaves of trilinear value noise on a 3D lattice, read on the sphere.
+    auto lattice = [&](int64_t x, int64_t y, int64_t z, int oct) {
+        uint64_t h = mix(uint64_t(seed) * 0x100000001B3ull + uint64_t(oct));
+        h = mix(h ^ uint64_t(x) * 0x9E3779B97F4A7C15ull);
+        h = mix(h ^ uint64_t(y) * 0xC2B2AE3D27D4EB4Full);
+        h = mix(h ^ uint64_t(z) * 0x165667B19E3779F9ull);
+        return double(h >> 11) * 0x1.0p-52 - 1;
+    };
+    std::vector<float> out(g.dir.size());
+    for (std::size_t t = 0; t < out.size(); t++) {
+        double sum = 0, amp = 1, norm = 0, f = 1 / std::max(scale_rad, 1e-6);
+        for (int oct = 0; oct < 3; oct++, amp *= 0.5, f *= 2) {
+            const double x = g.dir[t].x * f, y = g.dir[t].y * f, z = g.dir[t].z * f;
+            const double fx = std::floor(x), fy = std::floor(y), fz = std::floor(z);
+            const double u = smooth01(x - fx), v = smooth01(y - fy), w = smooth01(z - fz);
+            const int64_t ix = int64_t(fx), iy = int64_t(fy), iz = int64_t(fz);
+            double c = 0;
+            for (int k = 0; k < 8; k++) {
+                const int dx = k & 1, dy = (k >> 1) & 1, dz = (k >> 2) & 1;
+                c += (dx ? u : 1 - u) * (dy ? v : 1 - v) * (dz ? w : 1 - w) * lattice(ix + dx, iy + dy, iz + dz, oct);
+            }
+            sum += amp * c;
+            norm += amp;
+        }
+        out[t] = float(sum / norm * 2);
+    }
+    return out;
+}
+
+Plates assign_plates(const Grid &g, std::vector<Plate> plates, double warp_rad, uint32_t seed)
+{
+    const std::size_t T = g.dir.size();
+    Plates p;
+    p.plate = std::move(plates);
+    p.id.assign(T, 0);
+    p.to_boundary_km.assign(T, std::numeric_limits<float>::max());
+    p.convergence_km_myr.assign(T, 0);
+    p.boundary.assign(T, 0);
+    if (p.plate.empty())
+        return p;
+
+    std::vector<float> wx, wy, wz;
+    if (warp_rad > 0) {
+        wx = warp_noise(g, seed * 3 + 0, 0.5);
+        wy = warp_noise(g, seed * 3 + 1, 0.5);
+        wz = warp_noise(g, seed * 3 + 2, 0.5);
+    }
+    for (std::size_t t = 0; t < T; t++) {
+        Vec3 d = g.dir[t];
+        if (warp_rad > 0)
+            d = normalise({d.x + warp_rad * wx[t], d.y + warp_rad * wy[t], d.z + warp_rad * wz[t]});
+        double best = -2;
+        for (std::size_t q = 0; q < p.plate.size(); q++) {
+            const double c = dot(d, p.plate[q].centre);
+            if (c > best)
+                best = c, p.id[t] = uint16_t(q);
+        }
+    }
+
+    // Boundary texels: those with a neighbour on another plate. Each takes the
+    // closing speed across to that neighbour's plate (the first such, in
+    // neighbour order) and the boundary of the two.
+    std::map<std::array<uint16_t, 2>, uint16_t> index;
+    using Entry = std::tuple<double, uint32_t>;
+    std::priority_queue<Entry, std::vector<Entry>, std::greater<Entry>> front;
+    std::vector<double> dist(T, std::numeric_limits<double>::infinity());
+    for (uint32_t t = 0; t < T; t++) {
+        uint32_t nb[8];
+        const int k = neighbours(g, t, nb);
+        int across = -1;
+        Vec3 n = {0, 0, 0};
+        double half = 0;
+        const Vec3 &a = g.dir[t];
+        for (int q = 0; q < k; q++) {
+            const uint32_t u = nb[q];
+            if (p.id[u] == p.id[t] || (across >= 0 && p.id[u] != across))
+                continue;
+            // The normal: summed over the neighbours across, on the first plate met.
+            across = p.id[u];
+            n = {n.x + g.dir[u].x - a.x, n.y + g.dir[u].y - a.y, n.z + g.dir[u].z - a.z};
+            half = std::max(half, 0.5 * chord_km(g, t, u));
+        }
+        if (across < 0)
+            continue;
+        const double along = dot(n, a);
+        n = normalise({n.x - along * a.x, n.y - along * a.y, n.z - along * a.z});
+        const Plate &A = p.plate[p.id[t]], &B = p.plate[std::size_t(across)];
+        const Vec3 va = velocity(A, a, g.radius_km), vb = velocity(B, a, g.radius_km);
+        p.convergence_km_myr[t] = float(dot({va.x - vb.x, va.y - vb.y, va.z - vb.z}, n));
+        const std::array<uint16_t, 2> key = {std::min(p.id[t], uint16_t(across)), std::max(p.id[t], uint16_t(across))};
+        auto it = index.try_emplace(key, uint16_t(index.size())).first;
+        p.boundary[t] = it->second;
+        dist[t] = half;
+        front.emplace(dist[t], t);
+    }
+    // Number the boundaries in pair order, so they don't depend on the scan.
+    p.pairs.clear();
+    std::vector<uint16_t> renumber(index.size());
+    for (const auto &[key, i] : index) {
+        renumber[i] = uint16_t(p.pairs.size());
+        p.pairs.push_back(key);
+    }
+    for (uint32_t t = 0; t < T; t++)
+        if (std::isfinite(dist[t]))
+            p.boundary[t] = renumber[p.boundary[t]];
+
+    // Every texel takes its nearest boundary texel's values, over the grid,
+    // within its own plate.
+    while (!front.empty()) {
+        auto [d, t] = front.top();
+        front.pop();
+        if (d > dist[t])
+            continue;
+        uint32_t nb[8];
+        const int k = neighbours(g, t, nb);
+        for (int q = 0; q < k; q++) {
+            const uint32_t u = nb[q];
+            if (p.id[u] != p.id[t])
+                continue;
+            const double e = d + chord_km(g, t, u);
+            if (e < dist[u]) {
+                dist[u] = e;
+                p.boundary[u] = p.boundary[t];
+                p.convergence_km_myr[u] = p.convergence_km_myr[t];
+                front.emplace(e, u);
+            }
+        }
+    }
+    for (std::size_t t = 0; t < T; t++)
+        p.to_boundary_km[t] = std::isfinite(dist[t]) ? float(dist[t]) : std::numeric_limits<float>::max();
+    return p;
+}
+
+Plates make_plates(const Grid &g, uint32_t seed, double continents)
+{
+    if (continents <= 0)
+        return assign_plates(g, {}, 0, seed);
+    Rng r{mix(uint64_t(seed) ^ 0x706C61746573ull)};   // "plates"
+    const int count = 8 + int(r.next() % 7);
+    std::vector<Plate> plates(static_cast<std::size_t>(count));
+    for (Plate &q : plates) {
+        q.centre = random_unit(r);
+        q.euler_pole = random_unit(r);
+        q.rate_rad_myr = 0.003 + 0.012 * r.uniform();
+        q.continental = false;
+    }
+    Plates p = assign_plates(g, plates, 0.15, seed);
+
+    // Continents: whole plates in a seeded order, each taken if it brings the
+    // share closer to the target.
+    std::vector<double> area(p.plate.size(), 0);
+    double total = 0;
+    for (std::size_t t = 0; t < p.id.size(); t++)
+        area[p.id[t]] += g.area_km2[t], total += g.area_km2[t];
+    std::vector<std::size_t> order(p.plate.size());
+    for (std::size_t i = 0; i < order.size(); i++)
+        order[i] = i;
+    for (std::size_t i = order.size(); i > 1; i--)
+        std::swap(order[i - 1], order[r.next() % i]);
+    const double target = 0.35 * smooth01(continents / 0.8);
+    double share = 0;
+    for (std::size_t i : order) {
+        const double a = area[i] / total;
+        if (std::abs(share + a - target) < std::abs(share - target)) {
+            p.plate[i].continental = true;
+            share += a;
+        }
+    }
+    return p;
+}
+
+std::vector<Belt> belts(const Plates &p, uint32_t seed, double span_myr)
+{
+    Rng r{mix(uint64_t(seed) ^ 0x62656C7473ull)};   // "belts"
+    const std::size_t B = p.pairs.size();
+    std::vector<Belt> out(B);
+    // A seeded order: the first is still active at the end, the second ended
+    // before half the span, and the rest by chance, a third of them young.
+    std::vector<std::size_t> order(B);
+    for (std::size_t i = 0; i < B; i++)
+        order[i] = i;
+    for (std::size_t i = B; i > 1; i--)
+        std::swap(order[i - 1], order[r.next() % i]);
+    for (std::size_t k = 0; k < B; k++) {
+        const double u = r.uniform(), v = r.uniform(), w = r.uniform();
+        const bool young = k == 0 || (k > 1 && u < 1.0 / 3);
+        Belt &b = out[order[k]];
+        if (young) {
+            b.start_myr = span_myr * (0.2 + 0.6 * v);
+            b.end_myr = span_myr * 1.001 + 1;   // past the end
+        } else {
+            const double length = span_myr * (0.15 + 0.25 * w);
+            const double latest_end = k == 1 ? 0.45 * span_myr : 0.9 * span_myr;
+            b.end_myr = length + v * std::max(0.0, latest_end - length);
+            b.start_myr = b.end_myr - length;
+        }
+    }
+    return out;
+}
+
+std::vector<float> crust_km(const Plates &p, const Grid &g, double continents)
+{
+    const std::size_t T = g.dir.size();
+    std::vector<float> out(T, 0);
+    if (p.plate.empty())
+        return out;
+    const double s = smooth01(continents / 0.8);
+    constexpr double LAND = 0.8, OCEAN = -4.5, SHELF_KM = 150;
+    for (std::size_t t = 0; t < T; t++) {
+        const bool mine = p.plate[p.id[t]].continental;
+        double v = mine ? LAND : OCEAN;
+        const auto &pr = p.pairs.empty() ? std::array<uint16_t, 2>{0, 0} : p.pairs[p.boundary[t]];
+        const uint16_t other = pr[0] == p.id[t] ? pr[1] : pr[0];
+        const double d = p.to_boundary_km[t];
+        if (!p.pairs.empty() && p.plate[other].continental != mine && d < SHELF_KM) {
+            // Across the edge: halfway at the boundary, all the way 150 km in.
+            const double f = 0.5 + 0.5 * d / SHELF_KM;
+            v = mine ? OCEAN + (LAND - OCEAN) * f : LAND + (OCEAN - LAND) * f;
+        }
+        out[t] = float(v * s);
+    }
+    return out;
+}
+
+std::vector<float> uplift_km_myr(const Plates &p, const std::vector<Belt> &b, const Grid &g, double t_myr)
+{
+    const std::size_t T = g.dir.size();
+    std::vector<float> out(T, 0);
+    if (p.plate.empty() || p.pairs.empty())
+        return out;
+    for (std::size_t t = 0; t < T; t++) {
+        const uint16_t k = p.boundary[t];
+        if (k >= b.size() || t_myr < b[k].start_myr || t_myr >= b[k].end_myr)
+            continue;
+        const auto &pr = p.pairs[k];
+        const uint16_t other = pr[0] == p.id[t] ? pr[1] : pr[0];
+        const bool mine = p.plate[p.id[t]].continental, theirs = p.plate[other].continental;
+        const double conv = p.convergence_km_myr[t];
+        double w;
+        if (mine && theirs)
+            w = 400;
+        else if (mine || theirs)
+            w = 200;
+        else
+            w = 100;
+        const double d = p.to_boundary_km[t];
+        double u = 0.02 * std::abs(conv) * std::exp(-(d / w) * (d / w));
+        if (conv >= 0) {
+            if (!mine && theirs)
+                u = 0;   // the ocean goes under; the continent rises
+        } else
+            u *= mine ? -0.3 : 0.2;
+        out[t] = float(u);
+    }
+    return out;
+}
+
+}   // namespace ecumene::rock

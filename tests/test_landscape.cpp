@@ -8,6 +8,7 @@
 #include "check.hpp"
 #include "core/cube.hpp"
 #include "rock/landscape.hpp"
+#include "rock/plates.hpp"
 
 using namespace ecumene;
 using namespace ecumene::rock;
@@ -382,6 +383,104 @@ void stepping()
     }
 }
 
+
+// Two hand-made plates split at x = 0: A (x > 0) turning about +z at `rate`
+// carries the texels near (0, 1, 0) toward B, which stands still.
+Plates pair(const Grid &g, double rate, bool continental)
+{
+    std::vector<Plate> p(2);
+    p[0] = {unit(1, 0, 0), unit(0, 0, 1), rate, continental};
+    p[1] = {unit(-1, 0, 0), unit(0, 0, 1), 0.0, continental};
+    return assign_plates(g, p, 0.0, 1);
+}
+
+void plates()
+{
+    Grid g = make_grid(32, 6371);
+    const std::size_t T = g.dir.size();
+    // plates_cover and plates_deterministic
+    for (uint32_t seed : {1u, 2u, 3u}) {
+        Plates a = make_plates(g, seed, 0.5), b = make_plates(g, seed, 0.5);
+        CHECK(a.plate.size() >= 8 && a.plate.size() <= 14);
+        std::vector<int> count(a.plate.size(), 0);
+        bool named = a.id.size() == T;
+        for (uint16_t i : a.id) {
+            named &= i < a.plate.size();
+            if (i < a.plate.size())
+                count[i]++;
+        }
+        CHECK(named && std::find(count.begin(), count.end(), 0) == count.end());
+        CHECK(a.id == b.id && a.to_boundary_km == b.to_boundary_km && a.convergence_km_myr == b.convergence_km_myr);
+    }
+    CHECK(make_plates(g, 1, 0.0).plate.empty());
+
+    // convergence_sign
+    const Vec3 near = unit(0, 1, 0);
+    auto convergence_near = [&](const Plates &p) {
+        double sum = 0;
+        int k = 0;
+        for (uint32_t t = 0; t < T; t++)
+            if (angle(g.dir[t], near) < 0.3)
+                sum += p.convergence_km_myr[t], k++;
+        return sum / k;
+    };
+    const double toward = convergence_near(pair(g, 0.01, true)), apart = convergence_near(pair(g, -0.01, true));
+    std::fprintf(stderr, "plates: convergence near the meeting %.1f km/Myr, reversed %.1f\n", toward, apart);
+    CHECK(toward > 0 && apart < 0);
+
+    // uplift_peak_in_range: continent meeting continent, w = 400 km.
+    {
+        Grid fine = make_grid(64, 6371);
+        Plates p = pair(fine, 0.01, true);
+        std::vector<Belt> on(p.pairs.size(), Belt{0, 100});
+        std::vector<float> u = uplift_km_myr(p, on, fine, 50);
+        std::size_t top = std::size_t(std::max_element(u.begin(), u.end()) - u.begin());
+        double beyond = 0;
+        for (std::size_t t = 0; t < u.size(); t++)
+            if (p.to_boundary_km[t] > 3 * 400)
+                beyond = std::max(beyond, std::abs(double(u[t])));
+        std::fprintf(stderr, "plates: peak uplift %.2f km/Myr at %.0f km from the boundary; beyond 3w %.4f\n", u[top],
+                     p.to_boundary_km[top], beyond);
+        CHECK(u[top] >= 0.5 && u[top] <= 2 && p.to_boundary_km[top] <= 400 && beyond < 0.01 * u[top]);
+        std::vector<Belt> off(p.pairs.size(), Belt{0, 10});
+        std::vector<float> none = uplift_km_myr(p, off, fine, 50);
+        CHECK(*std::max_element(none.begin(), none.end()) == 0.0f);
+    }
+
+    // belts_old_and_young
+    int good = 0;
+    for (uint32_t seed = 1; seed <= 50; seed++) {
+        Plates p = make_plates(g, seed, 0.5);
+        std::vector<Belt> b = belts(p, seed, 200);
+        bool old = false, young = false;
+        for (const Belt &x : b) {
+            old |= x.end_myr < 100;
+            young |= x.start_myr < 200 && x.end_myr >= 200;
+        }
+        good += old && young && b.size() == p.pairs.size();
+    }
+    CHECK(good == 50);
+
+    // crust_fades_with_continents
+    double last = 0, jump = 0;
+    for (int k = 0; k <= 30; k++) {
+        const double c = 0.05 * k;
+        Plates p = make_plates(g, 7, c);
+        std::vector<float> crust = crust_km(p, g, c);
+        double mean = 0;
+        for (float v : crust)
+            mean += std::abs(double(v));
+        mean /= double(crust.size());
+        if (k == 0)
+            CHECK(mean == 0);
+        else
+            jump = std::max(jump, std::abs(mean - last));
+        last = mean;
+    }
+    std::fprintf(stderr, "plates: mean |crust| ends at %.2f km; largest step %.3f km\n", last, jump);
+    CHECK(jump <= 0.5 && last > 1);
+}
+
 }   // namespace
 
 int main()
@@ -390,5 +489,6 @@ int main()
     corners();
     diagonals();
     stepping();
+    plates();
     return test_result("landscape");
 }

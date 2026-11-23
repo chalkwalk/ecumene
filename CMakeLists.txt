@@ -88,6 +88,7 @@ add_library(ecumene_core STATIC
   src/rock/rocky.cpp
   src/rock/erosion.cpp
   src/rock/landscape.cpp
+  src/rock/plates.cpp
   src/rock/stamps.cpp
   "${ECUMENE_SHADER_CPP}")
 target_include_directories(ecumene_core PUBLIC src)
