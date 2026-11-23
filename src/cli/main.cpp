@@ -4,6 +4,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <exception>
+#include <fstream>
 #include <stdexcept>
 #include <string>
 #include <vector>
@@ -14,6 +15,7 @@
 #include "core/snis.hpp"
 #include "core/sweep.hpp"
 #include "core/derive.hpp"
+#include "core/draw.hpp"
 #include "core/world.hpp"
 
 namespace {
@@ -40,6 +42,10 @@ const char *USAGE =
     "  ecumene derive WORLD.toml\n"
     "      Print what the world's keys imply before any layer runs: its kind, how much surface shows,\n"
     "      temperatures, climate, craters, glow, and a giant's cloud family and jets.\n"
+    "  ecumene draw SEED [-o FILE]\n"
+    "      Draw a whole world from a seed (0 to 4294967295): a world file of physical keys only\n"
+    "      (star, body, composition), drawn in formation order from a population of airless, icy,\n"
+    "      dusty, wet, volcanic, veiled and giant worlds. To stdout, or FILE.\n"
     "  ecumene params [--markdown]\n"
     "      Every world file key, with its unit, range and effect.\n"
     "  ecumene --version\n";
@@ -139,6 +145,37 @@ int cmd_derive(int argc, char **argv)
     return 0;
 }
 
+int cmd_draw(int argc, char **argv)
+{
+    std::string out;
+    std::vector<std::string> pos;
+    for (int i = 0; i < argc; ++i) {
+        std::string a = argv[i];
+        if (a == "-o" && i + 1 < argc)
+            out = argv[++i];
+        else
+            pos.push_back(a);
+    }
+    if (pos.size() != 1)
+        return usage_error("draw takes one seed");
+    char *end = nullptr;
+    const unsigned long long seed = std::strtoull(pos[0].c_str(), &end, 10);
+    if (pos[0].empty() || *end != 0 || pos[0][0] == '-' || seed > 4294967295ULL)
+        return usage_error("the seed is a whole number, 0 to 4294967295: " + pos[0]);
+    const ecumene::Drawn d = ecumene::draw_world(uint32_t(seed));
+    if (out.empty()) {
+        std::fputs(d.text.c_str(), stdout);
+        return 0;
+    }
+    std::ofstream f(out, std::ios::binary | std::ios::trunc);
+    if (!(f << d.text) || !f.flush()) {
+        std::fprintf(stderr, "ecumene: cannot write %s\n", out.c_str());
+        return 1;
+    }
+    std::fprintf(stderr, "%s: %s world\n", out.c_str(), ecumene::class_name(d.cls));
+    return 0;
+}
+
 void sweep_progress(const ecumene::SweepStep &s, int i, int n)
 {
     if (i < 0)   // a large step, looked at closer
@@ -226,6 +263,8 @@ int main(int argc, char **argv)
             return cmd_check(argc - 2, argv + 2);
         if (cmd == "derive")
             return cmd_derive(argc - 2, argv + 2);
+        if (cmd == "draw")
+            return cmd_draw(argc - 2, argv + 2);
         if (cmd == "params")
             return cmd_params(argc - 2, argv + 2);
         if (cmd == "--version") {

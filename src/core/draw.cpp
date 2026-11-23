@@ -1,0 +1,221 @@
+#include "core/draw.hpp"
+
+#include <algorithm>
+#include <cmath>
+#include <cstdio>
+
+#include "core/derive.hpp"
+
+namespace ecumene {
+
+namespace {
+
+constexpr double PI = 3.14159265358979323846;
+constexpr double G_PER_RHO_KM = 2.796e-4;   // surface gravity, m/s^2, per g/cm^3 per km of radius
+constexpr double JUPITER_KM = 71492, JUPITER_G = 24.79;
+constexpr double AIR_FROM_Q = 0.03, AIR_SPAN_Q = 0.08;   // escape index from which air is kept
+constexpr double AIR_FORCED_Q = 0.06;                    // classes that need air redraw size below this
+
+// SplitMix64: the same numbers on every machine.
+class Rng {
+  public:
+    explicit Rng(uint64_t seed) : s_(seed ^ 0x6472617721ULL) {}
+    uint64_t next()
+    {
+        uint64_t z = (s_ += 0x9e3779b97f4a7c15ULL);
+        z = (z ^ (z >> 30)) * 0xbf58476d1ce4e5b9ULL;
+        z = (z ^ (z >> 27)) * 0x94d049bb133111ebULL;
+        return z ^ (z >> 31);
+    }
+    double uniform() { return double(next() >> 11) * (1.0 / 9007199254740992.0); }
+    double uniform(double a, double b) { return a + (b - a) * uniform(); }
+    double log_uniform(double a, double b) { return std::exp(uniform(std::log(a), std::log(b))); }
+    bool chance(double p) { return uniform() < p; }
+    double normal()
+    {
+        double u = 1 - uniform(), v = uniform();
+        return std::sqrt(-2 * std::log(u)) * std::cos(2 * PI * v);
+    }
+
+  private:
+    uint64_t s_;
+};
+
+double smooth01(double x)
+{
+    x = std::clamp(x, 0.0, 1.0);
+    return x * x * (3 - 2 * x);
+}
+
+// The escape index: escape speed squared (km^2/s^2) over the airless temperature.
+double escape_q(double g, double r_km, double insolation)
+{
+    return 2 * g * r_km / 1000 / mean_surface_k(insolation, 0);
+}
+
+struct Body {
+    double r = 0, rho = 0, g = 0, s = 1, bar = 0, water = 0, haze = 0, ice = -1, age = -1, tidal = 0;
+    std::string gas;
+};
+
+}   // namespace
+
+const char *class_name(DrawClass cls)
+{
+    switch (cls) {
+    case DrawClass::Airless: return "airless";
+    case DrawClass::Icy: return "icy";
+    case DrawClass::Dusty: return "dusty";
+    case DrawClass::Wet: return "wet";
+    case DrawClass::Volcanic: return "volcanic";
+    case DrawClass::Veiled: return "veiled";
+    case DrawClass::Giant: return "giant";
+    }
+    return "?";
+}
+
+Drawn draw_world(uint32_t seed)
+{
+    Rng rng(seed);
+    // The star.
+    const double st = rng.uniform();
+    const char type = st < 0.40 ? 'M' : st < 0.65 ? 'K' : st < 0.85 ? 'G' : 'F';
+    const int sub = int(std::round(rng.uniform(0, 9)));
+    // The class.
+    const DrawClass cls = DrawClass(std::min(6, int(rng.uniform() * 7)));
+    Body b;
+    auto rocky_size = [&](double r0, double r1, double rho0, double rho1) {
+        b.r = rng.log_uniform(r0, r1);
+        b.rho = rng.uniform(rho0, rho1);
+        b.g = G_PER_RHO_KM * b.rho * b.r;
+    };
+    auto gas = [&](double co2) { b.gas = rng.chance(co2) ? "co2" : "n2"; };
+    // Air a class needs: redraw the size until the world could hold it.
+    auto hold_air = [&](double r0, double r1, double rho0, double rho1) {
+        for (int i = 0; i < 20 && escape_q(b.g, b.r, b.s) <= AIR_FORCED_Q; i++)
+            rocky_size(r0, r1, rho0, rho1);
+    };
+    switch (cls) {
+    case DrawClass::Airless:
+        rocky_size(300, 4000, 2.5, 5.5);
+        b.s = rng.log_uniform(0.02, 40);
+        break;
+    case DrawClass::Icy:
+        rocky_size(200, 3000, 1.4, 2.4);
+        b.s = rng.log_uniform(1e-4, 0.03);
+        b.ice = rng.uniform(0.3, 0.9);
+        if (rng.chance(0.5))
+            b.tidal = rng.uniform(0.05, 0.8);
+        if (rng.chance(smooth01((escape_q(b.g, b.r, b.s) - AIR_FROM_Q) / AIR_SPAN_Q))) {
+            b.bar = rng.log_uniform(1e-5, 2);
+            gas(0.2);
+            if (b.bar > 0.5 && rng.chance(0.5))
+                b.haze = rng.log_uniform(0.5, 6);   // a Titan
+        }
+        break;
+    case DrawClass::Dusty:
+        rocky_size(1500, 7000, 3.5, 5.5);
+        b.s = rng.log_uniform(0.15, 3);
+        hold_air(1500, 7000, 3.5, 5.5);
+        b.bar = rng.log_uniform(0.002, 0.3);
+        if (rng.chance(0.5))
+            b.water = rng.log_uniform(0.001, 0.08);
+        gas(0.7);
+        break;
+    case DrawClass::Wet: {
+        rocky_size(4000, 9000, 4.5, 6);
+        b.bar = rng.log_uniform(0.3, 4);
+        b.water = rng.log_uniform(0.15, 8);
+        gas(0.4);
+        // The light that gives a temperate mean under this air.
+        const double want = rng.uniform(265, 320);
+        double lo = 1e-4, hi = 5000;
+        for (int i = 0; i < 80; i++) {
+            const double mid = std::sqrt(lo * hi);
+            (mean_surface_k(mid, b.bar) < want ? lo : hi) = mid;
+        }
+        b.s = std::sqrt(lo * hi);
+        hold_air(4000, 9000, 4.5, 6);
+        break;
+    }
+    case DrawClass::Volcanic:
+        if (rng.chance(0.5)) {   // a tidally heated moon
+            rocky_size(1000, 3000, 2.8, 3.8);
+            b.s = rng.log_uniform(0.005, 0.1);
+            b.tidal = rng.uniform(0.6, 1.6);
+        } else {   // young and hot
+            rocky_size(4000, 8000, 4.5, 6);
+            b.age = rng.log_uniform(0.03, 0.8);
+            b.s = rng.log_uniform(0.5, 2000);
+        }
+        if (rng.chance(smooth01((escape_q(b.g, b.r, b.s) - AIR_FROM_Q) / AIR_SPAN_Q))) {
+            b.bar = rng.log_uniform(1e-4, 0.05);
+            b.gas = "so2";
+        }
+        break;
+    case DrawClass::Veiled:
+        rocky_size(2500, 9000, 1.8, 5.5);
+        b.s = rng.log_uniform(0.005, 3);
+        hold_air(2500, 9000, 1.8, 5.5);
+        b.bar = rng.log_uniform(5, 150);
+        if (rng.chance(0.5))
+            b.haze = rng.log_uniform(0.5, 6);
+        gas(0.5);
+        break;
+    case DrawClass::Giant: {
+        const double mass = rng.log_uniform(0.03, 8);
+        b.s = rng.log_uniform(1e-4, 3000);
+        b.r = JUPITER_KM * (0.35 + 0.65 * smooth01(std::log10(mass / 0.03) / 1.2)) *
+              (1 + 0.3 * smooth01(std::log10(b.s / 30) / 2));
+        b.g = JUPITER_G * mass * (JUPITER_KM / b.r) * (JUPITER_KM / b.r);
+        break;
+    }
+    }
+    if (b.age < 0)
+        b.age = rng.uniform(0.5, 10);
+    // Tidal locking: close orbits of small stars; hot Jupiters always.
+    double lock = 0.03;
+    if (type == 'M' && b.s > 0.2)
+        lock = 0.8;
+    else if (type == 'K' && b.s > 0.5)
+        lock = 0.3;
+    bool locked = rng.chance(lock);
+    if (cls == DrawClass::Giant && b.s > 100)
+        locked = true;
+    if (cls == DrawClass::Volcanic && b.tidal > 0)
+        locked = false;   // locked to its giant, not to the star
+    const double rot = locked ? rng.log_uniform(100, 2000)
+                       : cls == DrawClass::Giant ? rng.uniform(8, 20)
+                                                 : rng.log_uniform(8, 200);
+    const double obliquity = rng.chance(0.9) ? std::min(180.0, std::abs(rng.normal() * 12)) : rng.uniform(0, 180);
+
+    std::string t;
+    char line[160];
+    auto put = [&](const char *fmt, auto... v) {
+        std::snprintf(line, sizeof line, fmt, v...);
+        t += line;
+    };
+    put("look = 1\n# drawn: class %s, star %c%d (ecumene draw %u)\n", class_name(cls), type, sub, seed);
+    put("seed = %u\nname = \"drawn_%u\"\n\n[star]\nspectral_type = \"%c%d\"\ninsolation = %.6g\n", seed, seed, type,
+        sub, b.s);
+    put("\n[body]\nradius_km = %.6g\ngravity = %.6g\nage_gyr = %.4g\nrotation_hours = %.5g\nobliquity_deg = %.4g\n",
+        b.r, b.g, b.age, rot, obliquity);
+    if (locked)
+        t += "tidally_locked = true\n";
+    if (b.tidal > 0)
+        put("tidal_heating = %.4g\n", b.tidal);
+    if (cls != DrawClass::Giant) {
+        put("\n[composition]\natmosphere_bar = %.6g\n", b.bar);
+        if (b.bar > 0)
+            put("atmosphere = \"%s\"\n", b.gas.c_str());
+        if (b.water > 0)
+            put("water = %.6g\n", b.water);
+        if (b.haze > 0)
+            put("haze = %.4g\n", b.haze);
+        if (b.ice >= 0)
+            put("ice = %.4g\n", b.ice);
+    }
+    return {cls, t};
+}
+
+}   // namespace ecumene

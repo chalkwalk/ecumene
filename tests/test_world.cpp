@@ -6,10 +6,12 @@
 #include <cstdio>
 #include <filesystem>
 #include <string>
+#include <vector>
 
 #include "check.hpp"
 #include "core/bake.hpp"
 #include "core/derive.hpp"
+#include "core/draw.hpp"
 #include "rock/rocky.hpp"
 #include "core/params.hpp"
 #include "core/world.hpp"
@@ -254,6 +256,63 @@ void ice_air_water()
     }
 }
 
+// Drawn worlds: physical keys only, from a seed, coherent.
+void draws()
+{
+    CHECK(draw_world(7).text == draw_world(7).text);   // draw_same_seed_same_text
+    CHECK(draw_world(7).text != draw_world(8).text);
+    std::map<DrawClass, int> count;
+    int forced = 0, needs_air = 0;
+    auto num = [](const World &w, const char *k, double d) {
+        auto it = w.numbers.find(k);
+        return it == w.numbers.end() ? d : it->second;
+    };
+    std::vector<uint32_t> seeds = {0u, 4294967295u};
+    for (uint32_t s = 1; s <= 2000; s++)
+        seeds.push_back(s);
+    for (uint32_t seed : seeds) {
+        Drawn d = draw_world(seed);
+        World w = parse_world(d.text, "d");
+        if (!w.warnings.empty()) {   // draw_parses_clean
+            std::fprintf(stderr, "draw %u: %s\n", seed, w.warnings[0].c_str());
+            CHECK(false);
+        }
+        CHECK(d.text.find("rock.") == std::string::npos && d.text.find("[rock]") == std::string::npos);
+        CHECK(d.text.find("[giant]") == std::string::npos && d.text.find("[history]") == std::string::npos);
+        if (seed >= 1)
+            count[d.cls]++;
+        // draw_kinds
+        if (d.cls == DrawClass::Giant)
+            CHECK(is_giant(w));
+        else
+            CHECK(is_rocky(w) && !is_giant(w));
+        const double S = num(w, "star.insolation", 1), P = num(w, "composition.atmosphere_bar", 0);
+        const double g = num(w, "body.gravity", 0), R = num(w, "body.radius_km", 0);
+        const double q = 2 * g * R / 1000 / mean_surface_k(S, 0);
+        // draw_air_kept_by_escape
+        if (d.cls == DrawClass::Dusty || d.cls == DrawClass::Wet || d.cls == DrawClass::Veiled) {
+            needs_air++;
+            CHECK(P > 0);
+            if (q <= 0.06)
+                forced++;
+        } else if (d.cls != DrawClass::Giant && P > 0) {
+            CHECK(q > 0.005);
+        }
+        if (d.cls == DrawClass::Wet) {   // draw_wet_is_temperate
+            const double t = mean_surface_k(S, P);
+            CHECK(t >= 260 && t <= 330);
+        }
+        if (d.cls == DrawClass::Icy)   // draw_icy_is_cold
+            CHECK(mean_surface_k(S, 0) < 190);
+    }
+    CHECK(forced * 20 < needs_air);
+    for (const auto &[cls, n] : count) {   // draw_classes_balanced
+        std::fprintf(stderr, "draw: %s %d\n", class_name(cls), n);
+        CHECK(n >= 200 && n <= 380);
+    }
+    CHECK(count.size() == 7);
+}
+
 }   // namespace
 
 int main(int argc, char **argv)
@@ -265,6 +324,7 @@ int main(int argc, char **argv)
     heat_and_age();
     ice_air_water();
     giants();
+    draws();
     if (argc > 1)
         shipped_worlds(argv[1]);
     return test_result("world");

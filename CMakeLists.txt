@@ -75,6 +75,7 @@ add_library(ecumene_core STATIC
   src/core/sweep.cpp
   src/core/bake.cpp
   src/core/derive.cpp
+  src/core/draw.cpp
   src/core/detail.cpp
   src/flow/flow_model.cpp
   src/flow/sim.cpp
