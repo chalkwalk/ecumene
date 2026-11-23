@@ -19,8 +19,9 @@ constexpr double G = 1;                   // deposition
 constexpr double D_KM2_MYR = 20;          // hillslope diffusion
 constexpr double SUPPORT_MYR = 20;        // the crust floats back to its standing height
 constexpr double HIGHEST_EARTH_KM = 9;    // what rock holds up at Earth's gravity
-constexpr double RIVER_AREA_KM2 = 4e4;    // wet catchment where a river shows
+constexpr double RIVER_AREA_KM2 = 3e5;    // wet catchment where a river shows: the large ones, as seen from orbit
 constexpr double NO_SEA = -1e9;
+constexpr double LOAD_SINK = 0.7;         // sediment over mantle: about its density ratio
 constexpr double RIFT_FLOOR_KM = -4.5;     // below the sea (or the datum): an ocean floor's depth
 
 double smooth01(double x)
@@ -74,7 +75,8 @@ void run(const Grid &g, std::vector<float> &h, std::vector<float> &sediment, con
             // Crust worn below its standing height floats back up (Airy
             // isostasy, regionally). Loads don't push it down: sediment on a
             // shelf would sink the deep ocean beside it with these blocks.
-            up[t] = float(lift + std::max(0.0, double(standing[t]) - broad[t]) / SUPPORT_MYR);
+            const double support = double(h[t]) > sea ? std::max(0.0, double(standing[t]) - broad[t]) / SUPPORT_MYR : 0.0;
+            up[t] = float(lift + support);   // the ocean floor is not lifted with the coast beside it
         }
         Routing r = route(g, h, rain, sea);
         Rates k;
@@ -83,7 +85,16 @@ void run(const Grid &g, std::vector<float> &h, std::vector<float> &sediment, con
         k.G = G;
         k.D_km2_myr = D_KM2_MYR;
         k.sea_km = sea;
+        const std::vector<float> before = h;
         step(g, h, sediment, up, erod, rain, k, r);
+        // What is laid down sinks under its own weight (Airy, locally): the
+        // crust gives way by LOAD_SINK of each deposit, so basins and shelves
+        // keep room for more and the sea is not filled.
+        for (std::size_t t = 0; t < T; t++) {
+            const double laid = double(h[t]) - before[t] - double(up[t]) * dt;
+            if (laid > 0)
+                h[t] = float(double(h[t]) - LOAD_SINK * laid);
+        }
     }
 }
 

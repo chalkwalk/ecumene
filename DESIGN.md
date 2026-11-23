@@ -199,11 +199,20 @@ erosion, dust and ice.
 - **Volcanism**: shields, calderas and plume deposits (Io); flood lavas.
 - **Ice shells**: crack networks and chaos terrain (Europa); convection cells in
   nitrogen ice (Pluto's Sputnik Planitia).
-- **Erosion**: real hydraulic erosion with flow accumulation, so rivers and
-  valleys come from the terrain and the rain; aeolian smoothing and dune fields;
-  glacial carving where there is ice. Decided 2026-11-02: this is the real
-  simulation, built as its own planned step (`ROADMAP.md`, *Erosion*). Until then,
-  wet worlds use terrain without it and are marked as waiting for it.
+- **Plates and rivers in time** (2026-11-23, `src/rock/plates.cpp`,
+  `landscape.cpp`, `history.cpp`; the design is
+  `docs/superpowers/specs/2026-11-23-worlds-with-history-design.md`):
+  - seeded plates carry a fractal field of continental crust;
+  - each boundary raises a belt in its own window of 200 Myr, so old worn ranges sit
+    beside young ones;
+  - rivers cut by the stream-power law with deposition, solved exactly on the drainage
+    tree, and lakes fill to their passes;
+  - slopes diffuse; worn crust floats back up, and deposits sink under their load.
+
+  It runs on a fixed grid of 256 a face, then each doubling to the output adds what lies
+  below that grid's texel. Rivers are found again on the final height.
+- **Still to come**: aeolian smoothing and dune fields, glacial carving, impacts
+  interleaved with the epochs, and once-wet worlds (phases 2 to 5 of the design above).
 
 Outputs: height, and material fractions (fresh rock, weathered rock, regolith,
 lava, sand, ice, salt) that the materials layer reads (§6.7).

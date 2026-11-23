@@ -50,3 +50,29 @@ Bakes at 512 (about 25 s each), measured at 1024.
 - It has too few large basins: `tau` 1.1 to 1.2 against 0.71, and half the drainage.
 - It has a third of the sediment plains (`flat`) and half the skew.
 - The desert and drawn 39 sit near the noise control on concavity.
+
+## After evolving terrain (2026-11-23)
+
+The history (`src/rock/history.cpp`): plates and belts, rivers with deposition, lakes,
+hillslopes, isostasy, 200 Myr on a 256 grid, cascaded to the output. Bakes at 512, measured
+at 1024.
+
+| World | tau | concavity | rough | skew | drainage | flat |
+|---|---|---|---|---|---|---|
+| `rocky/earth` | 0.766 | 0.381 | 0.445 | 4.774 | 0.029 | 0.042 |
+| `twins/earth_twin` | 0.774 | 0.440 | 0.451 | 4.542 | 0.029 | 0.047 |
+| `catalogue/desert` | 0.737 | 0.078 | 0.621 | 2.209 | 0.087 | 0.032 |
+| drawn 13 | 0.822 | 0.003 | 0.613 | 1.199 | 0.125 | 0.224 |
+| drawn 34 | 0.882 | 0.046 | 0.727 | 5.038 | 0.041 | 0.006 |
+| drawn 39 | 0.879 | 0.126 | 0.582 | 2.737 | 0.023 | 0.027 |
+
+**What this says:**
+- The Earth-like worlds now sit near the reference on `tau`, `rough`, `drainage` and
+  `flat`; their sediment plains came from loads sinking (isostasy), not from more deposition.
+- Their rivers are more concave than ETOPO's (0.38 to 0.44 against 0.26 to 0.31).
+- The desert and drawn 34 are too dry for the history to run; they are unchanged.
+- Drawn 13, a plate world with a shallow sea, fills its dry ocean basins flat.
+- Earth is one reference for what grown terrain looks like, not a target: worlds should
+  differ (`PRINCIPLES §6`).
+- Seen close up, valleys still run along the grid's axes (steepest descent on a square
+  grid): the next thing to fix.

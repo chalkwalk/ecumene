@@ -152,7 +152,8 @@ here:
       one basin by a priority flood; tholins over the low latitudes
       (`rock.nitrogen`, `rock.cell_km`, `rock.tholins`; worlds/rocky/pluto.toml)
 - [ ] Moons as worlds (`moons.py`)
-- [ ] Materials from the world's story (raised 2026-11-23 from the blind rounds
+- [ ] Materials from the world's story (superseded by phase 2 of
+      `docs/superpowers/specs/2026-11-23-worlds-with-history-design.md`; raised 2026-11-23 from the blind rounds
       `2026-11-23-step2` and `2026-11-23-drawn`; waiting for the `step4` and
       `step5` rounds to be scored before any design):
       - Today's surfaces read as disjoint layers painted on: blurred, "scribbly"
@@ -183,9 +184,11 @@ here:
 The real simulation, as its own step after wet worlds first work (`DESIGN.md
 §6.1`).
 
-- [ ] Hydraulic erosion on the GPU: rain, flow accumulation, sediment carried and
-      laid down, so rivers, valleys and deltas come from the terrain
-- [ ] Its rain from the climate layer, not uniform
+- [x] Rivers that cut and fill over a history (on the CPU, `src/rock/history.cpp`):
+      flow accumulation, sediment carried and laid down, lakes, plates raising belts
+- [x] Its rain from the climate's belts (or the star, on a locked world)
+- [ ] Valleys free of the grid's axes (steepest descent on a square grid shows
+      close up; seen in the `2026-11-23-terrain` round's crops)
 - [ ] Aeolian smoothing and dune fields for dry worlds
 - [ ] Glacial carving under ice
 - [ ] Mars's ancient valley networks from the same model, run on an earlier,

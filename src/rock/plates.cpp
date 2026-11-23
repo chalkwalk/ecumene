@@ -108,6 +108,10 @@ Plates assign_plates(const Grid &g, std::vector<Plate> plates, double warp_rad, 
     p.to_boundary_km.assign(T, std::numeric_limits<float>::max());
     p.convergence_km_myr.assign(T, 0);
     p.boundary.assign(T, 0);
+    p.land.assign(T, 0);
+    p.across.resize(T);
+    for (uint32_t t = 0; t < T; t++)
+        p.across[t] = t;
     if (p.plate.empty())
         return p;
 
@@ -148,6 +152,8 @@ Plates assign_plates(const Grid &g, std::vector<Plate> plates, double warp_rad, 
             if (p.id[u] == p.id[t] || (across >= 0 && p.id[u] != across))
                 continue;
             // The normal: summed over the neighbours across, on the first plate met.
+            if (across < 0)
+                p.across[t] = u;
             across = p.id[u];
             n = {n.x + g.dir[u].x - a.x, n.y + g.dir[u].y - a.y, n.z + g.dir[u].z - a.z};
             half = std::max(half, 0.5 * chord_km(g, t, u));
@@ -194,12 +200,15 @@ Plates assign_plates(const Grid &g, std::vector<Plate> plates, double warp_rad, 
                 dist[u] = e;
                 p.boundary[u] = p.boundary[t];
                 p.convergence_km_myr[u] = p.convergence_km_myr[t];
+                p.across[u] = p.across[t];
                 front.emplace(e, u);
             }
         }
     }
     for (std::size_t t = 0; t < T; t++)
         p.to_boundary_km[t] = std::isfinite(dist[t]) ? float(dist[t]) : std::numeric_limits<float>::max();
+    for (std::size_t t = 0; t < T; t++)
+        p.land[t] = p.plate[p.id[t]].continental ? 1.0f : 0.0f;
     return p;
 }
 
@@ -218,26 +227,34 @@ Plates make_plates(const Grid &g, uint32_t seed, double continents)
     }
     Plates p = assign_plates(g, plates, 0.15, seed);
 
-    // Continents: whole plates in a seeded order, each taken if it brings the
-    // share closer to the target.
-    std::vector<double> area(p.plate.size(), 0);
-    double total = 0;
-    for (std::size_t t = 0; t < p.id.size(); t++)
-        area[p.id[t]] += g.area_km2[t], total += g.area_km2[t];
-    std::vector<std::size_t> order(p.plate.size());
-    for (std::size_t i = 0; i < order.size(); i++)
-        order[i] = i;
-    for (std::size_t i = order.size(); i > 1; i--)
-        std::swap(order[i - 1], order[r.next() % i]);
-    const double target = 0.35 * smooth01(continents / 0.8);
-    double share = 0;
-    for (std::size_t i : order) {
-        const double a = area[i] / total;
-        if (std::abs(share + a - target) < std::abs(share - target)) {
-            p.plate[i].continental = true;
-            share += a;
-        }
+    // Continents: a warped fractal field, its top `target` share by area
+    // continental, with a ramp at the edge (shelves). Plates carry it; its
+    // coasts cross them.
+    const double target = 0.42 * smooth01(continents / 0.8);   // Earth: 41% continental crust, shelves included
+    const std::vector<float> wx = value_fbm(g.dir, seed * 7 + 1, 1.5, 4), wy = value_fbm(g.dir, seed * 7 + 2, 1.5, 4),
+                             wz = value_fbm(g.dir, seed * 7 + 3, 1.5, 4);
+    std::vector<Vec3> warped(g.dir.size());
+    for (std::size_t t = 0; t < warped.size(); t++)
+        warped[t] = normalise({g.dir[t].x + 0.25 * wx[t], g.dir[t].y + 0.25 * wy[t], g.dir[t].z + 0.25 * wz[t]});
+    const std::vector<float> field = value_fbm(warped, seed * 7 + 4, 1.0, 9);
+    std::vector<std::size_t> idx(field.size());
+    for (std::size_t i = 0; i < idx.size(); i++)
+        idx[i] = i;
+    std::sort(idx.begin(), idx.end(), [&](std::size_t a, std::size_t b) { return field[a] > field[b] || (field[a] == field[b] && a < b); });
+    double total = 0, acc = 0;
+    for (double a : g.area_km2)
+        total += a;
+    double threshold = std::numeric_limits<double>::infinity();
+    for (std::size_t i : idx) {
+        if (acc >= target * total)
+            break;
+        acc += g.area_km2[i];
+        threshold = field[i];
     }
+    constexpr double RAMP = 0.06;   // in the field's units: about 150 km of shelf on Earth
+    for (std::size_t t = 0; t < field.size(); t++)
+        p.land[t] = target > 0 ? float(smooth01((field[t] - threshold) / RAMP + 0.5)) : 0.0f;
+    (void)r;
     return p;
 }
 
@@ -277,20 +294,9 @@ std::vector<float> crust_km(const Plates &p, const Grid &g, double continents)
     if (p.plate.empty())
         return out;
     const double s = smooth01(continents / 0.8);
-    constexpr double LAND = 0.8, OCEAN = -4.5, SHELF_KM = 150;
-    for (std::size_t t = 0; t < T; t++) {
-        const bool mine = p.plate[p.id[t]].continental;
-        double v = mine ? LAND : OCEAN;
-        const auto &pr = p.pairs.empty() ? std::array<uint16_t, 2>{0, 0} : p.pairs[p.boundary[t]];
-        const uint16_t other = pr[0] == p.id[t] ? pr[1] : pr[0];
-        const double d = p.to_boundary_km[t];
-        if (!p.pairs.empty() && p.plate[other].continental != mine && d < SHELF_KM) {
-            // Across the edge: halfway at the boundary, all the way 150 km in.
-            const double f = 0.5 + 0.5 * d / SHELF_KM;
-            v = mine ? OCEAN + (LAND - OCEAN) * f : LAND + (OCEAN - LAND) * f;
-        }
-        out[t] = float(v * s);
-    }
+    constexpr double LAND = 0.8, OCEAN = -4.5;
+    for (std::size_t t = 0; t < T; t++)
+        out[t] = float((OCEAN + (LAND - OCEAN) * double(p.land[t])) * s);
     return out;
 }
 
@@ -306,7 +312,8 @@ std::vector<float> uplift_km_myr(const Plates &p, const std::vector<Belt> &b, co
             continue;
         const auto &pr = p.pairs[k];
         const uint16_t other = pr[0] == p.id[t] ? pr[1] : pr[0];
-        const bool mine = p.plate[p.id[t]].continental, theirs = p.plate[other].continental;
+        (void)other;
+        const bool mine = p.land[t] > 0.5f, theirs = p.land[p.across[t]] > 0.5f;
         const double conv = p.convergence_km_myr[t];
         double w;
         if (mine && theirs)

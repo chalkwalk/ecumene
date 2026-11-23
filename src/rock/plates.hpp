@@ -29,6 +29,8 @@ struct Plates {
     std::vector<float> convergence_km_myr;            // there: closing speed (> 0) or opening (< 0)
     std::vector<uint16_t> boundary;                   // which boundary that is (an index into pairs)
     std::vector<std::array<uint16_t, 2>> pairs;       // each boundary's two plates, lower id first
+    std::vector<float> land;                          // continental crust, 0 to 1 (its edge a 150 km ramp)
+    std::vector<uint32_t> across;                     // the texel across the nearest boundary
 };
 
 // Seeded value-noise fBm at unit directions, about -1 to 1: `octaves` octaves
@@ -41,8 +43,9 @@ std::vector<float> warp_noise(const Grid &g, uint32_t seed, double scale_rad);
 // Texels to the nearest (warped) plate centre; boundaries, distances, convergence.
 Plates assign_plates(const Grid &g, std::vector<Plate> plates, double warp_rad, uint32_t seed);
 
-// 8 to 14 seeded plates, a share 0.35 s(continents / 0.8) of the sphere
-// continental. At continents 0 there are none.
+// 8 to 14 seeded plates carrying continental crust: a fractal field of its
+// own, a share 0.42 s(continents / 0.8) of the sphere, whose coasts cross
+// plates as Earth's do. At continents 0 there are no plates.
 Plates make_plates(const Grid &g, uint32_t seed, double continents);
 
 // One window a boundary, inside [0, span]: some ended long ago, a third still active at the end.
