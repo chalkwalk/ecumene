@@ -110,7 +110,7 @@ def globe(bake_dir, name, n=480, lon0=0.0, relief=1.0, night=False, glow_exposur
         col = col * (1 - 0.5 * shade)
         c = sample(clouds, lat, lon)
         cover = c[..., 3:4]
-        col = col * (1 - cover) + c[..., :3] * geo * 2.2 * cover
+        col = col * (1 - cover) + c[..., :3] * geo * gain * cover
     air = meta['maps'].get('air')
     if air is not None:
         # The air as its own layer over the surface and its clouds (the
@@ -125,10 +125,10 @@ def globe(bake_dir, name, n=480, lon0=0.0, relief=1.0, night=False, glow_exposur
         AN = an[..., 0:1] * east + an[..., 1:2] * north + an[..., 2:3] * up
         AN /= np.linalg.norm(AN, axis=-1, keepdims=True) + 1e-9
         alit = np.clip((AN * L).sum(-1), 0, 1)[..., None] * np.clip(geo * 8, 0, 1)
-        acol = aa * alit * 2.2 + aa * 0.015
+        acol = aa * alit * gain + aa * 0.015
         if 'clouds' in air['maps']:
             ac = sample(load(q('clouds'), False), lat, lon)
-            acol = acol * (1 - ac[..., 3:4]) + ac[..., :3] * geo * 2.2 * ac[..., 3:4]
+            acol = acol * (1 - ac[..., 3:4]) + ac[..., :3] * geo * gain * ac[..., 3:4]
         if night:
             acol = acol * 0.0
         col = col * (1 - ca) + acol * ca
@@ -142,7 +142,7 @@ def globe(bake_dir, name, n=480, lon0=0.0, relief=1.0, night=False, glow_exposur
         m = e.max(-1, keepdims=True)   # tone-map by the brightest channel: the glow keeps its colour
         # A compressive curve (exposure times glow, to the 0.7): lava at 900 K
         # is ~1/30 as bright as at 1400 K, and both should read.
-        col = col + e / np.maximum(m, 1e-9) * (1 - np.exp(-(glow_exposure * m) ** 0.7))
+        col = col + e / np.maximum(m, 1e-9) * (1 - np.exp(-(glow_exposure * m) ** 0.7)) * (gain / 2.2)
     out = np.zeros((n, n, 4)); out[..., :3] = srgb(col)
     out[..., 3] = np.clip((1 - np.sqrt(r2)) * n / 2, 0, 1)
     return Image.fromarray((out * 255 + 0.5).astype(np.uint8), 'RGBA')

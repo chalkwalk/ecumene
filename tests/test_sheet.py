@@ -138,6 +138,20 @@ class Structure(unittest.TestCase):
             name = fake_bake(d)
             g, f = sheet.structure((d, name), 64)
             self.assertLess(f['contrast'], 0.01)
+
+    def test_clouds_lit_like_the_ground(self):
+        """Clouds as bright as the ground beneath them read flat: the cloud
+        layer takes the same sun as the ground."""
+        with tempfile.TemporaryDirectory() as d:
+            name = fake_bake(d, grey=200)
+            c = np.zeros((32, 64, 4), np.uint8)
+            c[..., :3] = round(255 * globe.lin(200 / 255))   # clouds are stored linear, albedo sRGB
+            c[:, :32, 3] = 255     # half the globe under whole cover
+            Image.fromarray(c, 'RGBA').save(f'{d}/{name}_clouds_equirect.png')
+            g, f = sheet.structure((d, name), 64)
+            # 0.21 with the clouds at a fixed sun; ~0.02 left is the ambient
+            # term, which globe.py gives the ground and not the clouds
+            self.assertLess(f['contrast'], 0.04)
             self.assertLess(f['banding'], 0.05)
 
     def test_bright_flat_world_has_no_structure(self):
