@@ -3,6 +3,7 @@
 // levels give exactly what stamping them one by one gives, bakes repeat, a
 // small bake has the large one's terrain, and the maps are well formed.
 
+#include <algorithm>
 #include <cmath>
 #include <string>
 #include <vector>
@@ -233,6 +234,23 @@ int main(int argc, char **argv)
                  100 * es.ocean_share);
     CHECK(es.ocean_share > 0.55 && es.ocean_share < 0.85);
     CHECK(std::abs(e1.height_min_m - es.sea_level_km * 1000) < 1.0);
+    // sea_shows_its_depth: past the shelves the sea is not one flat blue;
+    // ridges, rises and the abyss read through it, so an ocean world's floor
+    // can be seen. Open water is where blue leads green well (not the
+    // shelves' turquoise) and there is no ice.
+    {
+        std::vector<float> blue;
+        for (std::size_t t = 0; t < e1.albedo.size() / 4; t++) {
+            const float *c = &e1.albedo[t * 4];
+            if (e1.height[t] <= float(es.sea_level_km * 1000) + 1.0f && c[2] > 2.5f * c[1] && c[0] < 0.5f * c[2])
+                blue.push_back(c[2]);
+        }
+        std::sort(blue.begin(), blue.end());
+        const double lo = blue.empty() ? 1 : blue[blue.size() / 10], hi = blue.empty() ? 1 : blue[blue.size() * 9 / 10];
+        std::fprintf(stderr, "rocky: open sea's blue, 90th over 10th percentile %.2f (%zu texels)\n", hi / lo, blue.size());
+        CHECK(blue.size() > 1000);
+        CHECK(hi / lo > 1.4);
+    }
     // The belts follow the day's length: a slow spinner's climate differs,
     // its height does not.
     rock::RockyDescription slow = earth;
