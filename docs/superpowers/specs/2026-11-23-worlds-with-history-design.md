@@ -122,7 +122,10 @@ and expose what earlier ones left.
    - Plates on the sphere: seeded, with warped boundaries and an Euler-pole rotation each.
    - Continental or oceanic crust, standing at its isostatic height.
    - Convergent boundaries raise mountain belts; divergent ones open rifts and ridges.
-   - The uplift rate field is laid down early in the history and fades with time.
+   - Each belt is active in its own window of time, so one world has old worn ranges
+     beside young sharp ones.
+   - Rock strength (erodibility) varies at every scale. It is a property, not relief:
+     the rivers find it and carve structure from it, below the history grid too.
    - It replaces the continents formula. The rift stamp gives way to a divergent boundary
      in phase 3.
 2. **Rivers** (phase 1): the implicit stream-power law (Braun and Willett 2013), with
@@ -157,12 +160,16 @@ a real elevation map:
 - **The flow-accumulation exponent τ:** `P(A > a) ~ a^-τ` on land. Real fluvial
   landscapes give about 0.43; smooth noise gives a different value.
 - **Roughness by scale:** the structure function's slope over lags of 1 to 64 texels.
+- **Concavity (Flint's law θ):** how slope falls with drained area along rivers. Real rivers give 0.4 to 0.6; noise gives about 0.
+- **Skew:** the skewness of land heights. Carved valleys and filled basins make it positive.
 - **Drainage density:** channel texels over land, at a fixed drained area.
 - **Flat share:** land with a slope under 1°, which sediment-filled basins raise.
 
-Its reference values come from the user's Earth elevation map, at the history grid's
-resolution. That is an 8-bit Wikimedia PNG; only its structure is used, not its
-heights, and only the numbers are kept in the repository (`docs/references/SOURCES.md`).
+Its reference values come from ETOPO 2022, a public-domain float elevation model, at the
+history grid's resolution. Only the numbers are kept in the repository
+(`docs/references/SOURCES.md`). The user's 8-bit map is used for visual crops: its
+quantisation corrupts flatness and drainage. A pit-filled noise control must fail the
+measure, or the measure can't tell rivers from noise.
 The measure explains; the user's blind rounds judge (`PRINCIPLES §2`).
 
 ### Review renders
