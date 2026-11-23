@@ -143,21 +143,36 @@ BakedWorld bake_giant(Device &device, const World &world, int size, const BakeOp
     flow::apply_look(out, g.look);
     out.note = g.family + ", " + std::to_string(g.jets) + " jets";
 
-    // A hot giant glows from below its clouds: more where they are thin (the
-    // darker belts), its colour the cloud tops' temperature's.
+    // A hot giant glows from below its clouds: thick high silicate clouds block
+    // the interior (dark silhouettes on the night side), while deep clear belt
+    // breaks expose hotter atmospheric layers (+340 K) glowing incandescent red-orange.
     const flow::GiantDescription desc = giant_description(world);
     auto tk = desc.values.find("temperature");
-    const auto glow = blackbody_glow(tk == desc.values.end() ? 150.0 : tk->second);
-    if (glow[0] > EMISSION_FLOOR) {
-        double mean = 0;
-        for (std::size_t t = 0; t < n; t++)
+    const double t_top = tk == desc.values.end() ? 150.0 : tk->second;
+    const auto glow_top = blackbody_glow(t_top);
+    if (glow_top[0] > EMISSION_FLOOR) {
+        double mean = 0, mean_h = 0, var_h = 0;
+        for (std::size_t t = 0; t < n; t++) {
             mean += luminance(&out.albedo[t * 4]);
+            mean_h += out.height[t * 4];
+        }
         mean /= double(n);
+        mean_h /= double(n);
+        for (std::size_t t = 0; t < n; t++) {
+            double dh = out.height[t * 4] - mean_h;
+            var_h += dh * dh;
+        }
+        const double sd_h = std::sqrt(var_h / double(n)) + 1e-3;
         out.emission.resize(n * 4);
         for (std::size_t t = 0; t < n; t++) {
-            double thin = std::clamp(1.0 - luminance(&out.albedo[t * 4]) / std::max(mean, 1e-6), -0.5, 0.8);
+            const double dark = std::clamp(1.0 - luminance(&out.albedo[t * 4]) / std::max(1.25 * mean, 1e-6), 0.0, 1.0);
+            const double trough = std::clamp((mean_h - out.height[t * 4]) / (2.5 * sd_h) + 0.3, 0.0, 1.0);
+            const double thin = std::clamp(0.75 * dark + 0.25 * trough, 0.0, 1.0);
+            const double gap = thin * thin;
+            const auto g_deep = blackbody_glow(t_top + 340.0 * gap);
+            const double atten = 0.08 + 0.92 * gap;
             for (int k = 0; k < 3; k++)
-                out.emission[t * 4 + std::size_t(k)] = float(glow[std::size_t(k)] * (0.7 + 0.6 * thin));
+                out.emission[t * 4 + std::size_t(k)] = float(g_deep[std::size_t(k)] * atten);
         }
     }
     out.direction = directions(size);
