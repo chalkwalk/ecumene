@@ -117,6 +117,36 @@ void knobs()
     CHECK(derive_report(physical_world(callisto)).find("rock.ice") != std::string::npos);
 }
 
+std::map<std::string, double> K(const std::string &body) { return derive_rock_knobs(physical_world(body)); }
+
+const std::string MOON = "[body]\nradius_km = 1737\ngravity = 1.62\n[star]\ninsolation = 1\n";
+const std::string EARTH = "[body]\nradius_km = 6371\ngravity = 9.81\n[star]\ninsolation = 1\n"
+                          "[composition]\natmosphere_bar = 1\nwater = 2.7\n";
+const std::string VENUS = "[body]\nradius_km = 6052\ngravity = 8.87\n[star]\ninsolation = 1.91\n"
+                          "[composition]\natmosphere_bar = 92\n";
+const std::string IO = "[body]\nradius_km = 1822\ngravity = 1.8\ntidal_heating = 1\n[star]\ninsolation = 0.0369\n";
+
+// Heat and age: craters, lava, tectonics.
+void heat_and_age()
+{
+    auto moon = K(MOON);   // moon_like
+    CHECK(moon.at("craters") > 0.85);
+    CHECK(moon.at("volcanism") >= 0.05 && moon.at("volcanism") <= 0.25);
+    CHECK(std::abs(moon.at("degradation") - 0.6) < 0.05);
+    auto earth = K(EARTH);   // earth_like
+    CHECK(earth.at("continents") > 0.9 && earth.at("craters") < 0.05);
+    auto venus = K(VENUS);   // venus_like
+    CHECK(venus.at("craters") >= 0.01 && venus.at("craters") <= 0.3);
+    CHECK(venus.at("volcanism") > 0.4 && venus.at("continents") < 0.1 && venus.at("shields") >= 3);
+    auto io = K(IO);   // io_like
+    CHECK(io.at("craters") < 0.05 && io.at("volcanism") > 0.4 && io.at("ice") == 0);
+    // older_more_craters, tidal_resurfaces
+    CHECK(K("[body]\nradius_km = 1737\ngravity = 1.62\nage_gyr = 1\n").at("craters") < moon.at("craters"));
+    CHECK(K("[body]\nradius_km = 1737\ngravity = 1.62\ntidal_heating = 1\n").at("craters") < moon.at("craters"));
+    // explicit_history_key_wins
+    CHECK(K(EARTH + "[history]\ntectonics = 0\n").at("continents") == 0);
+}
+
 }   // namespace
 
 int main(int argc, char **argv)
@@ -125,6 +155,7 @@ int main(int argc, char **argv)
     table();
     derived();
     knobs();
+    heat_and_age();
     if (argc > 1)
         shipped_worlds(argv[1]);
     return test_result("world");

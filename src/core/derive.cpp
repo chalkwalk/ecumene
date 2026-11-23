@@ -52,7 +52,49 @@ constexpr double ICE_LINE_K = 190, ICE_LINE_SPAN_K = 50;   // Callisto 0.6, Cere
 constexpr double ICE_MAX = 0.6;
 constexpr double ICE_LOST_TIDAL = 0.6;                      // tidal heating that drives it all out (Io)
 
+// Heat (Earth = 1). Radiogenic heat flux scales with radius (volume over
+// area); it halves about every 2 Gyr; tides add on top (Io's 30x Earth's
+// flux reads as fully resurfaced at 1).
+constexpr double EARTH_RADIUS_KM = 6371, HEAT_AGE_GYR = 4.5, HEAT_FALL_GYR = 3, TIDAL_HEAT = 3;
+// Tectonics: a hot interior (Earth's) with water (0.1 km lubricates).
+constexpr double PLATES_FROM = 0.6, PLATES_SPAN = 0.4, PLATES_WATER_KM = 0.1;
+// Volcanism over the world's life: from a body a tenth of Earth's heat.
+constexpr double ERUPT_FROM = 0.1, ERUPT_SPAN = 0.6;
+constexpr double LAVA_MAX = 0.6;                     // the lava share at full volcanism (Venus)
+constexpr double LAVA_ICE = 0.4;                     // ice in the crust that stops silicate lava (Callisto)
+// Craters: the record fills over ~1.5 Gyr (the late bombardment); a
+// world resurfaced now (Venus, Io) loses it.
+constexpr double CRATER_FILL_GYR = 1.5;
+constexpr double RESURFACE_FROM = 0.5, RESURFACE_SPAN = 0.5;
+constexpr double AIR_WEARS = 0.4, AIR_WEARS_BAR = 0.005;   // thin air wears craters (Mars ~0.6 of the Moon's)
+constexpr double WATER_WEARS = 0.5, WATER_WEARS_KM = 0.5;
+constexpr double DEGRADE_MOON = 0.6;                 // at 4.5 Gyr, airless rock (the old default)
+constexpr double RAYS_MOON = 0.05, RAYS_AIR_BAR = 0.001;
+constexpr double FLOOD_EARLY = 0.6, FLOOD_SPAN = 0.3; // late floods on a world still hot (Venus 0.9)
+constexpr int SHIELDS_MAX = 6;
+constexpr double SHIELD_FROM = 0.3, SHIELD_SPAN = 0.5, RIFT_FROM = 0.3, RIFT_SPAN = 0.3;
+constexpr double MOON_GRAVITY = 1.62, ROUGH_GRAVITY_EXP = 0.2, ICE_SMOOTHS = 0.6;
+
 }   // namespace
+
+double heat_past(const World &world)
+{
+    return physical(world, "body.radius_km") / EARTH_RADIUS_KM + TIDAL_HEAT * physical(world, "body.tidal_heating");
+}
+
+double heat_now(const World &world)
+{
+    return physical(world, "body.radius_km") / EARTH_RADIUS_KM *
+           std::exp((HEAT_AGE_GYR - physical(world, "body.age_gyr")) / HEAT_FALL_GYR);
+}
+
+double tectonics(const World &world)
+{
+    if (world.numbers.count("history.tectonics"))
+        return physical(world, "history.tectonics");
+    return smooth01((heat_now(world) - PLATES_FROM) / PLATES_SPAN) *
+           smooth01(physical(world, "composition.water") / PLATES_WATER_KM);
+}
 
 double physical(const World &world, const char *key)
 {
@@ -72,6 +114,29 @@ std::map<std::string, double> derive_rock_knobs(const World &world)
     k["ice"] = world.numbers.count("composition.ice")
                    ? physical(world, "composition.ice")
                    : ICE_MAX * smooth01((ICE_LINE_K - t0) / ICE_LINE_SPAN_K) * (1 - smooth01(tidal / ICE_LOST_TIDAL));
+
+    const double age = std::max(physical(world, "body.age_gyr"), 0.01);
+    const double bar = physical(world, "composition.atmosphere_bar"), water = physical(world, "composition.water");
+    const double ice = k["ice"], now = heat_now(world), plates = tectonics(world);
+    const double erupted = world.numbers.count("history.volcanism")
+                               ? physical(world, "history.volcanism")
+                               : smooth01((heat_past(world) - ERUPT_FROM) / ERUPT_SPAN);
+    const double met = world.numbers.count("history.crater_density") ? physical(world, "history.crater_density")
+                                                                       : 1 - std::exp(-age / CRATER_FILL_GYR);
+    const double resurfaced =
+        std::max(plates, smooth01((now + TIDAL_HEAT * tidal - RESURFACE_FROM) / RESURFACE_SPAN));
+    const double no_lava_ice = 1 - smooth01(ice / LAVA_ICE);
+    k["craters"] = met * (1 - resurfaced) * (1 - AIR_WEARS * smooth01(bar / AIR_WEARS_BAR)) *
+                   (1 - WATER_WEARS * smooth01(water / WATER_WEARS_KM));
+    k["degradation"] = std::clamp(DEGRADE_MOON * std::pow(age / HEAT_AGE_GYR, 0.3) + 0.2 * ice +
+                                      0.2 * smooth01(bar / 0.01), 0.0, 1.0);
+    k["rays"] = std::min(0.5, RAYS_MOON * std::sqrt(HEAT_AGE_GYR / age) * (1 + ice) * (1 - smooth01(bar / RAYS_AIR_BAR)));
+    k["volcanism"] = LAVA_MAX * erupted * (1 - plates) * no_lava_ice;
+    k["flood_time"] = FLOOD_EARLY + FLOOD_SPAN * smooth01((now - 0.1) / 0.9);
+    k["shields"] = std::round(SHIELDS_MAX * smooth01((now - SHIELD_FROM) / SHIELD_SPAN) * (1 - plates) * no_lava_ice);
+    k["rift"] = smooth01((now - RIFT_FROM) / RIFT_SPAN) * (1 - plates);
+    k["continents"] = plates;
+    k["roughness"] = std::pow(MOON_GRAVITY / physical(world, "body.gravity"), ROUGH_GRAVITY_EXP) * (1 - ICE_SMOOTHS * ice);
     return k;
 }
 

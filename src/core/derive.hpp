@@ -57,6 +57,12 @@ double physical(const World &world, const char *key);
 // and giant_params() are, without the prefix. The descriptions lay these
 // down first and the file's own `rock.*` / `giant.*` keys over them.
 std::map<std::string, double> derive_rock_knobs(const World &world);
+// Internal heat in Earth's: over the world's life (size, and tides), and
+// now (the radiogenic part, falling with age; tides not included).
+double heat_past(const World &world);
+double heat_now(const World &world);
+// history.tectonics, or its default: a hot interior with water to lubricate it.
+double tectonics(const World &world);
 std::map<std::string, double> derive_giant_knobs(const World &world);
 
 // Everything above for one world, as text, one quantity a line.
