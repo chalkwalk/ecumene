@@ -165,6 +165,10 @@ knobs it means to override, and `ecumene derive` shows each one as derived or se
 | gravity | `roughness` |
 | air, water, temperature, `composition.atmosphere` | `dust`, `rust` (oxidising gas), `caps`, `clouds`, `dust_storms`, `valleys`, `erosion` |
 | a giant's cloud-top temperature, mass, gravity and age | `turbulence` (what it emits), `activity` (the share from inside), `haze` (cold tops, weak gravity, thinned by convection) |
+| thick clear air on a rocky world (the air's own depth; not a haze, not an envelope) | the flow's cloud deck instead of a plain veil, fading in: tops at a bright deck's temperature, sulfuric over warm CO2 or SO2 |
+| tides on a dry crust | `sulfur`, `paterae` (the lava under the sulfur) |
+| tides flexing an ice shell, not too warm | `lineae` (more on a larger world), `chaos` |
+| the cold (airless below ~60 K, on an icy world) | `nitrogen` (convecting in the deepest basin); with any air, `tholins` |
 
 `ecumene draw SEED` (`src/core/draw.cpp`) writes a whole world of physical keys only,
 drawn in formation order: the star, a class (airless, icy, dusty, wet, volcanic, veiled,

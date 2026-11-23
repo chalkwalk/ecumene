@@ -89,3 +89,22 @@ rearranged; but in structure the drawn set is still less spread than the hand-wr
 - volcanic moons have lava but no sulfur or calderas, and dusty worlds are all Mars:
   the one-world switches (step 4) are what would set them apart.
 Scored in `ecumene-blind/2026-11-23-drawn` (does each read as a place that formed?).
+
+## Step 4: processes from conditions (2026-11-23)
+
+The one-world switches now follow from conditions: a cloud deck under thick clear air,
+sulfur and calderas from tides on a dry crust, cracks and chaos in a tidally flexed ice
+shell, nitrogen ice and tholins in the cold. The hand-written worlds set these knobs
+themselves and don't move (distance 0.00 from step 2). New twins, physical keys plus
+their tides: Io 0.80, Europa 1.02, Pluto 1.44, Enceladus 1.56 from their files. Each
+reads as its kind (sulfur and calderas, a cracked shell, a tholin band); the distances
+are of degree (crack density, colour), Venus's twin now shows a deck (2.95, was 4.9).
+
+Drawn (`step4-draw --draw 42`, the population retuned so a third of veiled worlds are
+hazy Titans and icy moons have tides six times in ten): spread 2.44, median novelty
+0.70 (max 1.28), against 40 known worlds now (twins included), so not directly comparable
+with step 3's 0.62. In grey, four of six veiled worlds now carry a deck's structure,
+volcanic moons are Io-like, one icy moon is cracked. Still alike: the cold giants, the
+dusty worlds (all Mars), and the volcanic moons with each other. Those are step 5's:
+new processes (sand seas, glaciers, methane seas, evaporite flats) by measured gain.
+Scored in `ecumene-blind/2026-11-23-step4`.
