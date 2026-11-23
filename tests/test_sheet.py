@@ -162,6 +162,17 @@ class Structure(unittest.TestCase):
             g, f = sheet.structure((d, name), 64)
             self.assertLess(f['contrast'], 0.01)
 
+    def test_drawn_worlds(self):
+        with tempfile.TemporaryDirectory() as d:
+            fake = os.path.join(d, 'ecumene')
+            with open(fake, 'w') as f:
+                f.write('#!/bin/sh\nprintf \'look = 1\\n# drawn: class icy, star M4\\nseed = %s\\nname = "drawn_%s"\\n\' "$2" "$2"\n')
+            os.chmod(fake, 0o755)
+            got = sheet.drawn_worlds(fake, 3, first=5)
+            self.assertEqual([n for n, t in got], ['drawn_5', 'drawn_6', 'drawn_7'])
+            self.assertIn('seed = 6', got[1][1])
+            self.assertEqual(sheet.drawn_class(got[0][1]), 'icy')
+
     def test_nearest_other(self):
         got = diversity.nearest_other(np.array([[0.0, 0.0], [3.0, 4.0], [3.0, 5.0]]))
         np.testing.assert_allclose(got, [5.0, 1.0, 1.0])

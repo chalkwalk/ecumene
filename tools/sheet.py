@@ -1,13 +1,14 @@
 #!/usr/bin/env python3
 """Contact sheets of many worlds, the greyscale test, and how diverse they are.
 
-    tools/sheet.py NAME WORLD.toml... [--seeds N] [--size 128]
+    tools/sheet.py NAME [WORLD.toml...] [--seeds N] [--draw N [--first K]] [--size 128]
 
 bakes each world (cached in out/sheet-cache/, keyed by the file's text and the
 binary), renders it as a lit globe at two phases (tools/globe.py), and writes
 out/sheets/NAME/: sheet.png, grey.png (the surface, lit from the viewer with
 the sphere's shading divided out, grey and contrast-matched: PRINCIPLES §7),
-report.json and report.md. --seeds N turns each file into N worlds, seeds 1..N.
+report.json and report.md. --seeds N turns each file into N worlds, seeds 1..N;
+--draw N adds the worlds `ecumene draw K` gives for K = first..first+N-1.
 
 Spread is how far apart the sheet's worlds are in structure; novelty is each
 world's distance to the nearest known world (worlds/**, the sheet's own files
@@ -59,6 +60,21 @@ def seed_variants(text, name, n):
     top, rest = _top_level(text)
     top = re.sub(r'^\s*(seed|name)\s*=.*\n?', '', top, flags=re.M)
     return [(f'{name}_s{k}', f'seed = {k}\nname = "{name}_s{k}"\n' + top + rest) for k in range(1, n + 1)]
+
+
+def drawn_worlds(binary, n, first=1):
+    """The worlds `ecumene draw K` gives, K = first..first+n-1: [(name, text)]."""
+    out = []
+    for k in range(first, first + n):
+        text = subprocess.run([binary, 'draw', str(k)], capture_output=True, text=True, check=True).stdout
+        out.append((world_name(text, f'drawn_{k}'), text))
+    return out
+
+
+def drawn_class(text):
+    """A drawn world's class, from its comment ('' if it isn't one)."""
+    m = re.search(r'^# drawn: class (\w+)', text, re.M)
+    return m.group(1) if m else ''
 
 
 def bake(text, name, size, binary, cache_root):
@@ -156,7 +172,7 @@ def _grey_image(g):
     return Image.fromarray((v * 255 + 0.5).astype(np.uint8), 'L').convert('RGB')
 
 
-def run(name, files, seeds, size, binary, known_dir, cell, cache_root, out_root):
+def run(name, files, seeds, size, binary, known_dir, cell, cache_root, out_root, draw=0, first=1):
     worlds = []   # (path, name, text)
     for path in files:
         with open(path) as f:
@@ -166,6 +182,7 @@ def run(name, files, seeds, size, binary, known_dir, cell, cache_root, out_root)
             worlds += [(path, vn, vt) for vn, vt in seed_variants(text, nm, seeds)]
         else:
             worlds.append((path, nm, text))
+    worlds += [(f'draw:{nm[6:]}', nm, text) for nm, text in drawn_worlds(binary, draw, first)] if draw else []
     own = {os.path.realpath(p) for p in files}
     known_files = [p for p in sorted(glob.glob(os.path.join(known_dir, '**', '*.toml'), recursive=True))
                    if os.path.realpath(p) not in own and os.path.basename(p) != 'grey.toml']
@@ -183,7 +200,7 @@ def run(name, files, seeds, size, binary, known_dir, cell, cache_root, out_root)
             rows.append(report_row(path, nm, feats))
             cells.append(cell_image((d, nm), cell))
             greys.append(_grey_image(g))
-        labels.append(nm)
+        labels.append(f'{nm} {drawn_class(text)}'.strip())
     known = []
     for path in known_files:
         with open(path) as f:
@@ -233,15 +250,19 @@ def run(name, files, seeds, size, binary, known_dir, cell, cache_root, out_root)
 def main():
     ap = argparse.ArgumentParser(description=__doc__.split('\n\n')[0])
     ap.add_argument('name', help='the sheet: out/sheets/NAME/')
-    ap.add_argument('worlds', nargs='+', help='world files')
+    ap.add_argument('worlds', nargs='*', help='world files')
     ap.add_argument('--seeds', type=int, default=0, help='each file as N worlds, seeds 1..N')
+    ap.add_argument('--draw', type=int, default=0, help='add N drawn worlds (ecumene draw)')
+    ap.add_argument('--first', type=int, default=1, help='the first drawn seed')
     ap.add_argument('--size', type=int, default=128, help='bake size, texels a face')
     ap.add_argument('--ecumene', default=os.path.join(ROOT, f"build-{os.environ.get('USER', 'user')}", 'ecumene'))
     ap.add_argument('--known', default=os.path.join(ROOT, 'worlds'), help='the known worlds, for novelty')
     ap.add_argument('--cell', type=int, default=192, help='globe size, px')
     a = ap.parse_args()
+    if not a.worlds and not a.draw:
+        ap.error('give world files, --draw N, or both')
     run(a.name, a.worlds, a.seeds, a.size, a.ecumene, a.known, a.cell,
-        os.path.join(ROOT, 'out', 'sheet-cache'), os.path.join(ROOT, 'out', 'sheets'))
+        os.path.join(ROOT, 'out', 'sheet-cache'), os.path.join(ROOT, 'out', 'sheets'), a.draw, a.first)
 
 
 if __name__ == '__main__':
