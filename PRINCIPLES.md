@@ -215,6 +215,11 @@ unseeded randomness.
 an existing world; a world file records its look version, and a newer Ecumene
 renders that look or says plainly that it cannot.
 
+> **Suspended, 2026-11-22 (user):** while Ecumene has no consumer, improvements may
+> change existing worlds and `look` stays 1; no backward compatibility is kept. Same
+> world file, same version, same pixels still holds. Restore versioning when a game
+> depends on the maps.
+
 ## 10. The maps are the product
 
 Ecumene bakes textures in formats and conventions every engine already loads, with
