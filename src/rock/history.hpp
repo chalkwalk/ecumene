@@ -25,6 +25,7 @@ std::vector<float> broad_height(const Grid &g, const std::vector<float> &h, int 
 
 // The belts' uplift at time t (uplift_km_myr), as crust bends: smoothed over
 // about 100 km, so it does not jump where a texel's nearest boundary changes.
+// An ocean arc's envelope is bent too, then broken into its volcanoes.
 struct Plates;
 struct Belt;
 std::vector<float> tectonic_uplift(const Plates &p, const std::vector<Belt> &b, const Grid &g, double t_myr);

@@ -31,6 +31,7 @@ struct Plates {
     std::vector<std::array<uint16_t, 2>> pairs;       // each boundary's two plates, lower id first
     std::vector<float> land;                          // continental crust, 0 to 1 (its edge a 150 km ramp)
     std::vector<uint32_t> across;                     // the texel across the nearest boundary
+    std::vector<float> volcanic;                      // where an arc's volcanoes stand, 0 to 1: spots about 120 km apart
 };
 
 // Seeded value-noise fBm at unit directions, about -1 to 1: `octaves` octaves
@@ -55,7 +56,12 @@ std::vector<Belt> belts(const Plates &p, uint32_t seed, double span_myr);
 // s(continents / 0.8), with a 150 km ramp across continental edges.
 std::vector<float> crust_km(const Plates &p, const Grid &g, double continents);
 
-// Uplift (km/Myr) at time t from the boundaries active then.
-std::vector<float> uplift_km_myr(const Plates &p, const std::vector<Belt> &b, const Grid &g, double t_myr);
+// Uplift (km/Myr) at time t from the boundaries active then. Where ocean
+// meets ocean head-on, one plate goes under and the other carries a
+// volcanic arc behind the trench; its envelope goes to `arc` if given
+// (unbroken, for bending; times `volcanic` it is the uplift), else it is
+// broken into volcanoes here.
+std::vector<float> uplift_km_myr(const Plates &p, const std::vector<Belt> &b, const Grid &g, double t_myr,
+                                 std::vector<float> *arc = nullptr);
 
 }   // namespace ecumene::rock

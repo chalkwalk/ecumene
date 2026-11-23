@@ -261,6 +261,19 @@ Plates make_plates(const Grid &g, uint32_t seed, double continents)
     constexpr double RAMP = 0.06;   // in the field's units: about 150 km of shelf on Earth
     for (std::size_t t = 0; t < field.size(); t++)
         p.land[t] = target > 0 ? float(smooth01((field[t] - threshold) / RAMP + 0.5)) : 0.0f;
+    // Volcanoes: the top quarter or so of a seeded noise with cells about 120 km across, rising over 30 points of it.
+    {
+        std::vector<float> v = value_fbm(g.dir, seed ^ 0x766F6C63u, g.radius_km / 120, 1);   // "volc"
+        std::vector<float> s = v;
+        const std::size_t qlo = s.size() * 7 / 10, qhi = s.size() * 97 / 100;
+        std::nth_element(s.begin(), s.begin() + qlo, s.end());
+        const double lo = s[qlo];
+        std::nth_element(s.begin(), s.begin() + qhi, s.end());
+        const double hi = std::max(double(s[qhi]), lo + 1e-6);
+        p.volcanic.resize(v.size());
+        for (std::size_t t = 0; t < v.size(); t++)
+            p.volcanic[t] = float(smooth01((v[t] - lo) / (hi - lo)));
+    }
     (void)r;
     return p;
 }
@@ -307,10 +320,15 @@ std::vector<float> crust_km(const Plates &p, const Grid &g, double continents)
     return out;
 }
 
-std::vector<float> uplift_km_myr(const Plates &p, const std::vector<Belt> &b, const Grid &g, double t_myr)
+std::vector<float> uplift_km_myr(const Plates &p, const std::vector<Belt> &b, const Grid &g, double t_myr,
+                                 std::vector<float> *arc)
 {
+    constexpr double ARC_KM = 150;      // the volcanic front stands this far behind the trench
+    constexpr double ARC_WIDTH_KM = 60;
     const std::size_t T = g.dir.size();
     std::vector<float> out(T, 0);
+    if (arc)
+        arc->assign(T, 0);
     if (p.plate.empty() || p.pairs.empty())
         return out;
     for (std::size_t t = 0; t < T; t++) {
@@ -318,10 +336,23 @@ std::vector<float> uplift_km_myr(const Plates &p, const std::vector<Belt> &b, co
         if (k >= b.size() || t_myr < b[k].start_myr || t_myr >= b[k].end_myr)
             continue;
         const auto &pr = p.pairs[k];
-        const uint16_t other = pr[0] == p.id[t] ? pr[1] : pr[0];
-        (void)other;
         const bool mine = p.land[t] > 0.5f, theirs = p.land[p.across[t]] > 0.5f;
         const double conv = p.convergence_km_myr[t];
+        const double d = p.to_boundary_km[t];
+        if (conv >= 0 && !mine && !theirs) {
+            // Ocean under ocean: which goes under is the pair's own (a hash
+            // standing in for which floor is older and heavier).
+            const uint16_t over = (mix(uint64_t(pr[0]) * 131 + pr[1]) & 1) ? pr[0] : pr[1];
+            if (p.id[t] != over)
+                continue;
+            const double x = (d - ARC_KM) / ARC_WIDTH_KM;
+            const double u = 0.02 * conv * std::exp(-x * x);
+            if (arc)
+                (*arc)[t] = float(u);
+            else
+                out[t] = float(u * (p.volcanic.empty() ? 1.0f : p.volcanic[t]));
+            continue;
+        }
         double w;
         if (mine && theirs)
             w = 400;
@@ -329,7 +360,6 @@ std::vector<float> uplift_km_myr(const Plates &p, const std::vector<Belt> &b, co
             w = 200;
         else
             w = 100;
-        const double d = p.to_boundary_km[t];
         double u = 0.02 * std::abs(conv) * std::exp(-(d / w) * (d / w));
         if (conv >= 0) {
             if (!mine && theirs)

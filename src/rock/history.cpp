@@ -128,11 +128,17 @@ std::vector<float> broad_height(const Grid &g, const std::vector<float> &h, int 
 std::vector<float> tectonic_uplift(const Plates &p, const std::vector<Belt> &b, const Grid &g, double t_myr)
 {
     constexpr double BEND_KM = 100;   // crust bends over about this much
-    std::vector<float> u = uplift_km_myr(p, b, g, t_myr);
+    std::vector<float> arc;
+    std::vector<float> u = uplift_km_myr(p, b, g, t_myr, &arc);
     const double texel_km = g.radius_km * M_PI / 2 / g.n;
     const int passes = std::clamp(int(std::lround(std::pow(BEND_KM / texel_km, 2) / 1.33)), 2, 30);
-    for (int k = 0; k < passes; k++)
+    for (int k = 0; k < passes; k++) {
         average(g, u);
+        average(g, arc);
+    }
+    // The arc's envelope bends with the crust; its volcanoes stand where they erupt.
+    for (std::size_t t = 0; t < u.size(); t++)
+        u[t] += arc[t] * (p.volcanic.empty() ? 1.0f : p.volcanic[t]);
     return u;
 }
 

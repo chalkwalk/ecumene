@@ -589,11 +589,13 @@ void broad()
 
 // uplift_is_continuous: where a texel's nearest boundary changes from an
 // active belt to an idle one, the uplift does not jump (it cut straight
-// walls and trenches over the history). Over a world's whole span.
+// walls and trenches over the history). Over a world's whole span. The
+// volcanoes are left out: they are the one thing meant to rise steeply.
 void continuous()
 {
     Grid g = make_grid(256, 6371);   // the history's grid: a texel is 39 km, under every belt's width
     Plates p = make_plates(g, 11, 1);
+    p.volcanic.clear();
     std::vector<Belt> b = belts(p, 11, 200);
     double worst = 0;
     for (double t = 5; t < 200; t += 30) {
@@ -608,6 +610,63 @@ void continuous()
     }
     std::fprintf(stderr, "uplift: largest step between neighbours %.2f of the peak\n", worst);
     CHECK(worst < 0.4);   // a 100 km belt's flank changes by a third of its peak a texel
+}
+
+// arcs_are_islands: where ocean meets ocean head-on, the plate that rides
+// over raises a chain of volcanoes, not one ridge: the arc's high ground
+// breaks into many pieces along each boundary.
+void arcs()
+{
+    Grid g = make_grid(256, 6371);
+    int pieces = 0, seen = 0;
+    for (uint32_t seed : {3u, 11u, 29u}) {
+        Plates p = make_plates(g, seed, 1);
+        std::vector<Belt> b = belts(p, seed, 200);
+        for (double t : {20.0, 100.0, 180.0}) {
+            std::vector<float> u = tectonic_uplift(p, b, g, t);
+            // Each boundary's arc zone, and its own highest uplift.
+            std::vector<int> zone(u.size(), -1);
+            std::map<int, int> size;
+            std::map<int, double> top;
+            for (uint32_t i = 0; i < u.size(); i++) {
+                const uint16_t k = p.boundary[i];
+                if (k >= b.size() || t < b[k].start_myr || t >= b[k].end_myr)
+                    continue;
+                if (p.convergence_km_myr[i] <= 0 || p.land[i] >= 0.5f || p.land[p.across[i]] >= 0.5f ||
+                    p.to_boundary_km[i] > 300)
+                    continue;
+                zone[i] = k;
+                size[k]++;
+                top[k] = std::max(top[k], double(u[i]));
+            }
+            std::vector<uint8_t> done(u.size(), 0);
+            for (uint32_t i = 0; i < u.size(); i++) {
+                const int k = zone[i];
+                if (k < 0 || size[k] <= 40 || top[k] <= 0 || done[i] || u[i] <= 0.5 * top[k])
+                    continue;
+                pieces++;
+                std::vector<uint32_t> stack{i};
+                done[i] = 1;
+                while (!stack.empty()) {
+                    const uint32_t c = stack.back();
+                    stack.pop_back();
+                    uint32_t nb[8];
+                    const int n = neighbours(g, c, nb);
+                    for (int q = 0; q < n; q++)
+                        if (zone[nb[q]] == k && !done[nb[q]] && u[nb[q]] > 0.5 * top[k]) {
+                            done[nb[q]] = 1;
+                            stack.push_back(nb[q]);
+                        }
+                }
+            }
+            for (auto &kv : size)
+                if (kv.second > 40 && top[kv.first] > 0)   // long enough to carry an arc
+                    seen++;
+        }
+    }
+    std::fprintf(stderr, "arcs: %d pieces of high ground over %d ocean-ocean arcs\n", pieces, seen);
+    CHECK(seen > 0);
+    CHECK(pieces >= 3 * seen);
 }
 
 void history()
@@ -749,6 +808,7 @@ int main()
     plates();
     broad();
     continuous();
+    arcs();
     history();
     return test_result("landscape");
 }
