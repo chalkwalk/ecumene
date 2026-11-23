@@ -251,7 +251,10 @@ std::vector<std::string> write_snis(const World &world, const BakedWorld &b, con
     if (giant)
         kind = number(world, "giant.temperature", giant_top_k(number(world, "star.insolation", 1))) < 100 ? "ice-giant"
                                                                                                         : "gas-giant";
-    else if (bar > 0.05 && (water > 0.1 || number(world, "rock.dust", 0) < 0.7))
+    // Earthlike: air over ground that shows, wet or not too dusty. A veiled
+    // world (Venus's deck, Titan's haze) is seen as its tops, not as ground
+    // under Earth's air.
+    else if (bar > 0.05 && vis.visible > 0.5 && (water > 0.1 || number(world, "rock.dust", 0) < 0.7))
         kind = "earthlike";
     std::string gas = world.texts.count("composition.atmosphere") ? world.texts.at("composition.atmosphere") : "";
     const double mu = gas == "co2" ? 44 : gas == "h2" ? 2.3 : gas == "n2" ? 28 : giant ? 2.3 : 29;
