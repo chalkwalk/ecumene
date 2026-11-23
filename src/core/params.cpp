@@ -96,7 +96,7 @@ const std::vector<Param> &world_params()
         {"star.insolation", K::Number, "Earth = 1", 0.0001, 5000,
          "Light received. Sets temperature, and through it clouds, ice and seas.", true},
         {"star.spectral_type", K::Text, "", 0, 0,
-         "The star's type (\"M3\", \"K5\", \"G2\", \"F2\"). Sets the star's spectrum and adapts photosynthetic vegetation colour.",
+         "The star's type (\"M3\", \"K5\", \"G2\", \"F2\"; L, T, Y; D for a white dwarf). On a rocky world, the plants' pigments: dark red under M dwarfs, russet under K, green under G, pale gold to cyan under F. Nothing else yet.",
          true},
 
         {"composition.water", K::Number, "km", 0, 500,

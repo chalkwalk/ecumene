@@ -18,7 +18,7 @@
 | `body.tidally_locked` | true/false |  |  | One face always toward the star: a day side and a night side instead of bands. |
 | `body.age_gyr` | number | Gyr | 0.01 to 13 | Age. Older surfaces carry more craters and more weathering. *Not yet used.* |
 | `star.insolation` | number | Earth = 1 | 0.0001 to 5000 | Light received. Sets temperature, and through it clouds, ice and seas. |
-| `star.spectral_type` | text |  |  | The star's type ("M3", "K5", "G2", "F2"). Sets the star's spectrum and adapts photosynthetic vegetation colour. |
+| `star.spectral_type` | text |  |  | The star's type ("M3", "K5", "G2", "F2"; L, T, Y; D for a white dwarf). On a rocky world, the plants' pigments: dark red under M dwarfs, russet under K, green under G, pale gold to cyan under F. Nothing else yet. |
 | `composition.water` | number | km | 0 to 500 | Water as a global layer. From dry, through lakes and seas, to an ocean world. |
 | `composition.atmosphere_bar` | number | bar | 0 to 1000 | Surface pressure. The air veils a rocky surface by its optical depth: Earth's a little, above about 10 bar entirely, so the cloud tops (the `giant.*` deck, or a plain veil) are what is seen. It also warms the surface by a greenhouse: airless 255 K at Earth's sunlight, Earth 288 K at 1 bar, Venus ~745 K. |
 | `composition.haze` | number | per bar | 0 to 20 | Haze, as optical depth per bar beyond the clear gas's 0.1: photochemical smog such as Titan's (about 4). It veils the surface and turns a plain veil from blue to orange. |
