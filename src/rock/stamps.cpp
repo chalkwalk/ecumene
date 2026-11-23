@@ -3,6 +3,8 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <unordered_map>
+#include <vector>
 
 namespace ecumene::rock {
 
@@ -11,6 +13,7 @@ namespace {
 constexpr double PI = 3.14159265358979323846;
 
 Vec3 add(const Vec3 &a, const Vec3 &b) { return {a.x + b.x, a.y + b.y, a.z + b.z}; }
+Vec3 sub(const Vec3 &a, const Vec3 &b) { return {a.x - b.x, a.y - b.y, a.z - b.z}; }
 Vec3 scale(const Vec3 &a, double s) { return {a.x * s, a.y * s, a.z * s}; }
 double dot(const Vec3 &a, const Vec3 &b) { return a.x * b.x + a.y * b.y + a.z * b.z; }
 Vec3 cross(const Vec3 &a, const Vec3 &b) { return {a.y * b.z - a.z * b.y, a.z * b.x - a.x * b.z, a.x * b.y - a.y * b.x}; }
@@ -231,11 +234,13 @@ void calderas(Fields &f, int count, StampRandom &rng)
                 double wb = wobble(f, t);
                 double xr = x * (1.0 + 0.45 * wb);
                 double floor_w = smooth01((1.0 - xr) / 0.25);
-                double rim = std::exp(-std::pow((xr - 1.05) / 0.28, 2.0));
+                // The rim, faded out before the stamp's reach: where the wobble
+                // stretches the caldera it would otherwise stop there in a step.
+                double rim = std::exp(-std::pow((xr - 1.05) / 0.28, 2.0)) * smooth01((2.4 - x) / 0.8);
                 f.height[t] = float(f.height[t] - depth * floor_w + 0.34 * depth * rim);
                 f.marks[t * 4 + 3] = float(std::max(double(f.marks[t * 4 + 3]), floor_w));
             },
-            1.8 * a);
+            2.4 * a);
         if (rng.uniform() < 0.10) {
             double r = uniform(rng, 0.08, 0.22), width = r * uniform(rng, 0.18, 0.42);
             stamp(
@@ -268,17 +273,12 @@ void lineae(Fields &f, int count, StampRandom &rng)
         double relief = (major ? 0.42 : 0.22) * faint;
         double length = uniform(rng, 0.2, 1.8);
         double step = 0.75 * a, done = 0, arc = 0;
+        // The track first (the same walk as before), then the profile from each
+        // texel's distance to it, once per lineament: across the track, not
+        // round each step, so the steps don't pile up or fill the trough.
+        std::vector<Vec3> track{p};
         while (done < length) {
             Vec3 e = normalized(cross(p, tilt)), nn = cross(p, e);
-            stamp(f, p, 1.35 * a, [&](std::size_t t, double x) {
-                // x is in units of 1.35 * a: central fissure (x < 0.38) drops
-                // below the shell, flanking double ridges peak near x ~ 0.65.
-                double trough = std::exp(-std::pow(x / 0.28, 2.0));
-                double ridge = std::exp(-std::pow((x - 0.62) / 0.22, 2.0));
-                double stain = smooth01((1.0 - x) / 0.55) * (0.45 + 0.55 * trough) * faint;
-                f.more[t * 4 + 1] = float(std::max(double(f.more[t * 4 + 1]), stain));
-                f.height[t] = float(f.height[t] + relief * (0.55 * ridge - 1.0 * trough));
-            });
             if (scallop) {
                 arc += step;
                 if (arc > 0.13)
@@ -288,7 +288,43 @@ void lineae(Fields &f, int count, StampRandom &rng)
                 heading += gauss(rng, 0, 0.012);
             }
             p = normalized(add(p, scale(add(scale(e, std::cos(heading)), scale(nn, std::sin(heading))), step)));
+            track.push_back(p);
             done += step;
+        }
+        // x, the distance across the track in units of w = 1.35 a: the central
+        // fissure (x < 0.38) drops below the shell, the flanking double ridges
+        // peak near x ~ 0.62, the stain fades out by x = 1.
+        const double w = 1.35 * a, reach = 1.6 * w;
+        std::unordered_map<std::size_t, double> across;
+        const std::size_t face_px = std::size_t(f.n) * std::size_t(f.n);
+        for (std::size_t s = 0; s + 1 < track.size(); s++) {
+            const Vec3 p0 = track[s], p1 = track[s + 1], seg = sub(p1, p0);
+            const double len2 = std::max(dot(seg, seg), 1e-30);
+            stamp(
+                f, normalized(add(p0, p1)), w,
+                [&](std::size_t t, double) {
+                    const int face = int(t / face_px);
+                    const std::size_t r = t % face_px;
+                    const Vec3 d = cube_texel_direction(face, int(r % std::size_t(f.n)), int(r / std::size_t(f.n)), f.n);
+                    const double u = std::clamp(dot(sub(d, p0), seg) / len2, 0.0, 1.0);
+                    const Vec3 q = sub(d, add(p0, scale(seg, u)));
+                    const double x = std::sqrt(dot(q, q)) / w;
+                    auto it = across.find(t);
+                    if (it == across.end())
+                        across.emplace(t, x);
+                    else
+                        it->second = std::min(it->second, x);
+                },
+                reach + 0.5 * std::sqrt(len2));
+        }
+        for (const auto &[t, x] : across) {
+            if (x >= 1.6)
+                continue;
+            const double trough = std::exp(-std::pow(x / 0.28, 2.0));
+            const double ridge = std::exp(-std::pow((x - 0.62) / 0.22, 2.0));
+            const double stain = smooth01((1.0 - x) / 0.55) * (0.45 + 0.55 * trough) * faint;
+            f.more[t * 4 + 1] = float(std::max(double(f.more[t * 4 + 1]), stain));
+            f.height[t] = float(f.height[t] + relief * (0.55 * ridge - 1.0 * trough));
         }
     }
 }
