@@ -282,8 +282,6 @@ bool has_table(const World &world, const char *prefix)
     return false;
 }
 
-// A rocky world's description: its `rock.*` keys, the body's size and
-// gravity, and the seed.
 // The effective temperature, K, of a star of spectral type t ("M3", "G2",
 // "DA2"); the subclass is 0 to 9, 5 if missing. Brown dwarfs (L, T, Y) are
 // cooler than any M; a white dwarf's number is 50400 K over its temperature.
@@ -317,6 +315,8 @@ static double star_temperature_k(const std::string &t, const std::string &world_
     return 5778.0;
 }
 
+// A rocky world's description: its `rock.*` keys, the body's size and
+// gravity, and the seed.
 rock::RockyDescription rocky_description(const World &world)
 {
     rock::RockyDescription d;
