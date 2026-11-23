@@ -152,6 +152,17 @@ here:
       one basin by a priority flood; tholins over the low latitudes
       (`rock.nitrogen`, `rock.cell_km`, `rock.tholins`; worlds/rocky/pluto.toml)
 - [ ] Moons as worlds (`moons.py`)
+- [ ] Materials from the world's story (raised 2026-11-23 from the blind rounds
+      `2026-11-23-step2` and `2026-11-23-drawn`; waiting for the `step4` and
+      `step5` rounds to be scored before any design):
+      - Today's surfaces read as disjoint layers painted on: blurred, "scribbly"
+        on the desert, smooth between the craters.
+      - Wanted: each place mostly one material, transitions as patch density
+        (dithering), not blur, and each material reading as itself at every scale.
+      - DESIGN §6.1 promises material fractions in formation order for §6.7 to
+        colour; `rock_surface.comp`'s `albedo()` paints from settings instead.
+      - A throwaway Pluto spike (sharp, bistable tholin edges) is in
+        `out/spikes/2026-11-23-pluto-tholin-edges.patch`.
 
 ### Detail tiles
 
