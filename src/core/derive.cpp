@@ -195,9 +195,10 @@ double deck_weight(const World &world)
 {
     if (is_giant(world) || !is_rocky(world))
         return 0;
+    // The air's own veil: a hydrogen envelope's deck is the giant's, not this.
     const Visibility v = surface_visibility(world);
-    return smooth01((DECK_FROM_VISIBLE - v.visible) / DECK_SPAN) *
-           (1 - smooth01((v.haze_share - DECK_HAZE_FROM) / DECK_HAZE_SPAN));
+    return smooth01((DECK_FROM_VISIBLE - std::exp(-2 * v.tau)) / DECK_SPAN) *
+           (1 - smooth01((v.haze_share - DECK_HAZE_FROM) / DECK_HAZE_SPAN)) * (1 - v.envelope);
 }
 
 std::string derive_giant_family(const World &world)
@@ -218,10 +219,11 @@ std::map<std::string, double> derive_giant_knobs(const World &world)
     constexpr double JUPITER_K = 165, JUPITER_G = 24.79, JUPITER_KM = 71492;
     std::map<std::string, double> k;
     const double deck = deck_weight(world);
-    const double top = world.numbers.count("giant.temperature")  ? physical(world, "giant.temperature")
-                       : deck > 0                                ? deck_top_k(world)
-                       : world.numbers.count("star.insolation") ? giant_top_k(physical(world, "star.insolation"))
-                                                                : 150;   // the model's default
+    const double lit = world.numbers.count("star.insolation") ? giant_top_k(physical(world, "star.insolation"))
+                                                              : 150;   // the model's default
+    // A deck's tops go from the giant's toward a bright deck's as it forms.
+    const double top = world.numbers.count("giant.temperature") ? physical(world, "giant.temperature")
+                                                                : lit + (deck_top_k(world) - lit) * deck;
     if (deck > 0)
         k["temperature"] = top;
     const double r = physical(world, "body.radius_km") / JUPITER_KM;
