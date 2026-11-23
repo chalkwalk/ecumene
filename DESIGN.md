@@ -313,6 +313,16 @@ Its job is to show the maps as a game would; it never changes them.
 - metrics: RMS contrast, fine-texture spectrum slope, feature counts
 - blind rounds written in the format `/home/programming/blindweb` serves
 
+`tools/sheet.py` (2026-11-22) is the contact sheet and the greyscale test: it bakes
+a list of world files, or seeds of them, small and cached, draws each as a lit globe
+at two phases (`tools/globe.py`), and writes the sheet, its grey twin (luminance
+matched to one mean and contrast, so only structure is left), and two numbers from
+`tools/diversity.py`: **spread**, the mean distance between the sheet's worlds in a
+few structure features (contrast, spectrum slope, edges, banding, blobs), and
+**novelty**, each world's distance to the nearest known world in `worlds/`. They
+measure the random-world work (`docs/superpowers/specs/2026-11-22-random-world-diversity-design.md`);
+they explain what the sheets show and never replace them (`PRINCIPLES §2`).
+
 ## 11. Worlds
 
 A preset is a starting description. The first set, by the layers they use:

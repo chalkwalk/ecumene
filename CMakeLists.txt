@@ -112,6 +112,13 @@ if(BUILD_TESTING)
   target_link_libraries(test_detail PRIVATE ecumene_core ecumene_warnings)
   add_test(NAME detail COMMAND test_detail)
 
+  # tools/sheet.py, tools/diversity.py and globe.py's lighting (no GPU needed).
+  find_package(Python3 COMPONENTS Interpreter)
+  if(Python3_Interpreter_FOUND)
+    add_test(NAME sheet COMMAND ${Python3_EXECUTABLE} -m unittest tests.test_sheet
+             WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})
+  endif()
+
   add_executable(test_gpu tests/test_gpu.cpp)
   target_link_libraries(test_gpu PRIVATE ecumene_core ecumene_warnings)
   add_test(NAME gpu COMMAND test_gpu)

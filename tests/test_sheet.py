@@ -14,6 +14,7 @@ from PIL import Image
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'tools'))
 import globe  # noqa: E402
 import diversity  # noqa: E402
+import sheet  # noqa: E402
 
 
 def fake_bake(d, name='w', w=64):
@@ -94,6 +95,40 @@ class SpreadNovelty(unittest.TestCase):
         x = diversity.normalise([{'a': 1.0, 'b': 5.0}, {'a': 3.0, 'b': 5.0}])
         np.testing.assert_allclose(x[:, 1], [0.0, 0.0])
         np.testing.assert_allclose(x[:, 0], [-1.0, 1.0])
+
+
+class Sheet(unittest.TestCase):
+    def test_cache_key_changes_with_content(self):
+        with tempfile.NamedTemporaryFile() as b:
+            k1 = sheet.cache_key('look = 1\nseed = 1\n', b.name)
+            k2 = sheet.cache_key('look = 1\nseed = 2\n', b.name)
+            self.assertNotEqual(k1, k2)
+            self.assertEqual(k1, sheet.cache_key('look = 1\nseed = 1\n', b.name))
+
+    def test_seed_variants_named_apart(self):
+        text = 'look = 1\nseed = 7\nname = "x"\n\n[body]\nradius_km = 100\n'
+        out = sheet.seed_variants(text, 'x', 3)
+        self.assertEqual([n for n, _ in out], ['x_s1', 'x_s2', 'x_s3'])
+        for k, (n, t) in enumerate(out, 1):
+            self.assertIn(f'seed = {k}\n', t)
+            self.assertIn(f'name = "{n}"', t)
+            self.assertNotIn('seed = 7', t)
+            self.assertIn('radius_km = 100', t)
+
+    def test_seed_variants_without_name_or_seed(self):
+        out = sheet.seed_variants('look = 1\n[body]\nradius_km = 100\n', 'y', 2)
+        self.assertEqual([n for n, _ in out], ['y_s1', 'y_s2'])
+        self.assertTrue(out[1][1].startswith('seed = 2\nname = "y_s2"\n'))
+
+    def test_failed_bake_cell(self):
+        img = sheet.cell_image(None, 32)
+        a = np.asarray(img)
+        self.assertEqual(a.shape[:2], (32, 64))
+        self.assertGreater(int(a[16, 16, 0]), 200)     # the cross, on the diagonal
+        self.assertLess(int(a[16, 16, 1]), 60)
+        row = sheet.report_row('w.toml', 'w', None, 'bake failed: x')
+        self.assertEqual(row['error'], 'bake failed: x')
+        self.assertIsNone(row['novelty'])
 
 
 if __name__ == '__main__':
