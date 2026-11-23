@@ -186,7 +186,7 @@ double num(const World &w, const char *key, double fallback)
 
 }   // namespace
 
-DetailTiles make_detail_tiles(const World &world, double base_texel_km, int size)
+DetailTiles make_detail_tiles(const World &world, double base_texel_km, int size, DetailSurface surface)
 {
     DetailTiles t;
     t.size = size;
@@ -204,7 +204,10 @@ DetailTiles make_detail_tiles(const World &world, double base_texel_km, int size
     // Gas/ice giants and opaque cloud-deck worlds (Venus, Titan): sheared,
     // wispy convective cloud filaments (slot 0) and calm silky haze streaks
     // (slot 1), scaled by clarity (1 - haze), turbulence, and detail.
-    if (is_giant(world) || surface_visibility(world).visible < 0.05) {
+    const bool cloud_tops = surface == DetailSurface::Auto
+                                ? is_giant(world) || surface_visibility(world).visible < 0.05
+                                : surface == DetailSurface::CloudTops;
+    if (cloud_tops) {
         const double haze = std::clamp(num(world, "giant.haze", 0.2), 0.0, 0.9);
         const double turb = std::clamp(num(world, "giant.turbulence", 0.75), 0.0, 1.0);
         const double det = std::clamp(num(world, "giant.detail", 0.6), 0.0, 1.0);

@@ -34,7 +34,14 @@ struct DetailTiles {
 // coarser than half a base texel are left to the base map. tile_km is the
 // tile's span at Earth-like scale, for the slopes (the models are
 // self-similar enough to reuse at every layer).
-DetailTiles make_detail_tiles(const World &world, double base_texel_km, int size = 1024);
+//
+// Which tiles: the ground's materials, or a cloud deck's filaments and streaks
+// (slots 0 and 1). The tiles must match the mask they are laid by, so a caller
+// that writes the mask says which it wrote; Auto guesses from the world (a
+// giant, or a rocky world whose ground hardly shows).
+enum class DetailSurface { Auto, Ground, CloudTops };
+DetailTiles make_detail_tiles(const World &world, double base_texel_km, int size = 1024,
+                              DetailSurface surface = DetailSurface::Auto);
 
 // Writes PREFIX + "detail" SEP MATERIAL SEP {"albedo", "normal"} ".png" (albedo
 // RGBA, normal RGB as 0.5 + 0.5 n, both linear 8-bit), adding each to files.

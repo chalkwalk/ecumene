@@ -235,7 +235,9 @@ std::vector<std::string> write_world(const World &world, const BakedWorld &b, co
     if (!b.detail.empty()) {
         auto r = world.numbers.find("body.radius_km");
         const double radius = r == world.numbers.end() ? 6371.0 : r->second;
-        tiles = make_detail_tiles(world, radius * 1.5707963267948966 / b.size);
+        // The mask (NAME_detail) weights the ground's materials; the air, if
+        // any, is its own layer (air_*), so these are the ground's tiles.
+        tiles = make_detail_tiles(world, radius * 1.5707963267948966 / b.size, 1024, DetailSurface::Ground);
         write_detail_tiles(tiles, path_of(world.name + "_"), "_", files);
     }
 

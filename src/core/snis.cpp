@@ -112,6 +112,15 @@ std::vector<std::string> write_snis(const World &world, const BakedWorld &b, con
     const double cover = b.air ? b.air_cover : 0.0;
     const double deck = smooth01((cover - 0.5) / 0.45);
 
+    // The detail mask weights the ground's materials where the ground shows,
+    // and a deck's filaments where only cloud tops do (a giant; a full deck; a
+    // deck baked down into the surface maps that hides the ground). The tiles
+    // written below follow the same choice.
+    const bool cloud_tops =
+        b.detail.empty() || deck >= 1 || (!b.air && surface_visibility(world).visible < 0.05);
+    // The cloud tops' relief: the deck layer's own normal when it is a layer.
+    const std::vector<float> &top_normal = b.air && deck > 0 && !b.air->normal.empty() ? b.air->normal : b.normal;
+
     std::vector<uint8_t> albedo, normal, orm, clouds, emission, detail, detail2, height;
     const bool has_height = !b.height.empty() && deck < 1 && b.height_max_m > b.height_min_m + 10.0;
     const double h_span = std::max(b.height_max_m - b.height_min_m, 1.0);
@@ -175,7 +184,7 @@ std::vector<std::string> write_snis(const World &world, const BakedWorld &b, con
                         clouds[k * 4 + ch] = srgb_byte(c[ch]);
                     clouds[k * 4 + 3] = byte(c[3] * (1 - deck));
                 }
-                if (!b.detail.empty() && deck < 1) {
+                if (!cloud_tops) {
                     // The lab premultiplies a 4-channel cube's colour by its alpha, so
                     // detail1 packs rock, soil, ice as shares of alpha = rock+soil+ice+grass
                     // (grass = alpha - r - g - b). detail2 is 3-channel RGB (unpremultiplied):
@@ -197,6 +206,8 @@ std::vector<std::string> write_snis(const World &world, const BakedWorld &b, con
                 } else {
                     // Gas/ice giants & opaque cloud decks: weight turbulent cloud filaments (r)
                     // against calm silky streaks (g) from the cloud-top normal relief.
+                    float m[4];
+                    sample_map(top_normal, n, e.x, e.y, e.z, m);
                     const double billow = std::clamp(std::hypot(double(m[0]), double(m[1])) * 12.0 + 0.25, 0.0, 1.0);
                     detail[k * 4 + 0] = byte(billow);
                     detail[k * 4 + 1] = byte(1.0 - billow);
@@ -317,7 +328,8 @@ std::vector<std::string> write_snis(const World &world, const BakedWorld &b, con
     // The detail tiles: PREFIX-detail-MATERIAL-{albedo,normal}.png, the tile's
     // span in km (sampled again at 1/8 and 1/64 of it), the mask's channels.
     {
-        const DetailTiles tiles = make_detail_tiles(world, radius * 1.5707963267948966 / size);
+        const DetailTiles tiles = make_detail_tiles(world, radius * 1.5707963267948966 / size, 1024,
+                                                   cloud_tops ? DetailSurface::CloudTops : DetailSurface::Ground);
         write_detail_tiles(tiles, stem + "-", "-", files);
         t << "detail_km " << tiles.tile_km
           << "\ndetail_mask premultiplied: rgb rock soil ice, grass a-r-g-b; detail2 rgb: forest water clearcoat\n";
