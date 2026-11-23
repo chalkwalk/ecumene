@@ -13,6 +13,16 @@ namespace {
 
 constexpr double NO_LAKE = -std::numeric_limits<double>::infinity();
 
+// A uniform number in [0, 1) from a seed and a texel (SplitMix64's finaliser).
+double unit_hash(uint32_t seed, uint32_t t)
+{
+    uint64_t z = (uint64_t(seed) << 32 | t) + 0x9E3779B97F4A7C15ull;
+    z = (z ^ (z >> 30)) * 0xBF58476D1CE4E5B9ull;
+    z = (z ^ (z >> 27)) * 0x94D049BB133111EBull;
+    z ^= z >> 31;
+    return double(z >> 11) * 0x1.0p-53;
+}
+
 uint32_t texel_at(const Vec3 &d, int n)
 {
     FacePoint p = cube_face_point(d);
@@ -76,7 +86,7 @@ double chord_km(const Grid &g, uint32_t a, uint32_t b)
     return std::sqrt(x * x + y * y + z * z) * g.radius_km;
 }
 
-Routing route(const Grid &g, const std::vector<float> &h, const std::vector<float> &rain, double sea_km)
+Routing route(const Grid &g, const std::vector<float> &h, const std::vector<float> &rain, double sea_km, uint32_t seed)
 {
     const std::size_t T = g.dir.size();
     Routing r;
@@ -89,12 +99,22 @@ Routing route(const Grid &g, const std::vector<float> &h, const std::vector<floa
         r.receiver[t] = t;
         if (sea(t))
             continue;
-        double best = 0;
+        double best = 0, w[8], total = 0;
         const uint32_t *nb = &g.nb[std::size_t(t) * 8];
         for (int k = 0; k < g.nbn[t]; k++) {
-            const double s = (double(h[t]) - double(h[nb[k]])) / chord_km(g, t, nb[k]);
+            const double L = chord_km(g, t, nb[k]), s = (double(h[t]) - double(h[nb[k]])) / L;
+            w[k] = s > 0 ? s * s * s * s / L : 0;   // per unit length: a diagonal step goes sqrt(2) further
+            total += w[k];
             if (s > best)
                 best = s, r.receiver[t] = nb[k];
+        }
+        if (seed && total > 0) {
+            double pick = unit_hash(seed, t) * total;
+            for (int k = 0; k < g.nbn[t]; k++)
+                if (w[k] > 0 && (pick -= w[k]) <= 0) {
+                    r.receiver[t] = nb[k];
+                    break;
+                }
         }
     }
 
@@ -263,7 +283,12 @@ void step(const Grid &g, std::vector<float> &h, std::vector<float> &sediment, co
         double ao, bo;
         if (r.lake_level[t] > NO_LAKE || rcv == t) {
             // Water: what arrives settles, up to the water's surface; the rest goes on.
-            const double top = std::max(r.lake_level[t], h0[t]);
+            // The sea fills to its wave base, not its surface: a shelf stays
+            // under water when the sea falls a little, so no plain stands at
+            // the sea's own level for the coast to wander over.
+            const bool sea = rcv == t && double(h[t]) < k.sea_km;
+            const double level = sea ? k.sea_km - k.wave_base_km : r.lake_level[t];
+            const double top = std::max(level, h0[t]);
             double v = (h0[t] + ain / a) / (1 - bin / a);
             if (v > top) {
                 v = top;

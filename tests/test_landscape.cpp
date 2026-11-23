@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
+#include <map>
 #include <vector>
 
 #include "check.hpp"
@@ -66,35 +67,6 @@ double quantile(std::vector<float> v, double q)
     return v[std::size_t(q * double(v.size() - 1))];
 }
 
-// The share of land whose steepest gradient is under 0.1 x the median sloping one.
-double flat_share(const Grid &g, const std::vector<float> &h, double sea)
-{
-    std::vector<double> grad;
-    std::size_t land = 0, flat = 0;
-    std::vector<double> all;
-    for (uint32_t t = 0; t < h.size(); t++) {
-        if (h[t] <= sea)
-            continue;
-        uint32_t nb[8];
-        int k = neighbours(g, t, nb);
-        double m = 0;
-        for (int i = 0; i < k; i++)
-            m = std::max(m, std::abs(double(h[t]) - h[nb[i]]) / chord_km(g, t, nb[i]));
-        all.push_back(m);
-        if (m > 0)
-            grad.push_back(m);
-    }
-    if (grad.empty())
-        return 1;
-    std::sort(grad.begin(), grad.end());
-    double med = grad[grad.size() / 2];
-    for (double m : all) {
-        land++;
-        flat += m < 0.1 * med;
-    }
-    return double(flat) / double(land);
-}
-
 void routing()
 {
     Grid g = make_grid(32, 6371);
@@ -142,6 +114,35 @@ void routing()
     for (uint32_t t = 0; t < T; t++)
         root(dry, t, T, ok);
     CHECK(ok);
+}
+
+void off_axis()
+{
+    // valleys_free_of_axes: a plane on face 0 tilted 20 degrees off the grid's
+    // rows. Followed 40 hops down, flow should travel at the plane's angle,
+    // not snap to the nearest of the eight directions (0 or 45 degrees).
+    Grid g = make_grid(64, 6371);
+    const int n = g.n;
+    const double a = 20 * M_PI / 180;
+    std::vector<float> h(g.dir.size(), 50.0f);
+    for (int j = 0; j < n; j++)
+        for (int i = 0; i < n; i++)
+            h[std::size_t(j) * n + i] = float(10 - 0.01 * (std::cos(a) * i + std::sin(a) * j));
+    std::vector<float> rain(g.dir.size(), 1.0f);
+    double sx = 0, sy = 0;
+    for (uint32_t seed = 1; seed <= 8; seed++) {
+        Routing r = route(g, h, rain, -1e9, seed);
+        for (int j = 8; j < 24; j += 2)
+            for (int i = 4; i < 12; i += 2) {
+                uint32_t t = uint32_t(j * n + i);
+                for (int k = 0; k < 40 && r.receiver[t] != t && r.receiver[t] < uint32_t(n * n); k++)
+                    t = r.receiver[t];
+                sx += int(t % uint32_t(n)) - i, sy += int(t / uint32_t(n)) - j;
+            }
+    }
+    const double got = std::atan2(sy, sx) * 180 / M_PI;
+    std::fprintf(stderr, "landscape: flow on a plane tilted 20 degrees travels at %.1f degrees\n", got);
+    CHECK(std::abs(got - 20) < 5);
 }
 
 void corners()
@@ -343,18 +344,26 @@ void stepping()
         std::fprintf(stderr, "landscape: R %.0f km, highest %.3f km at step 800, %.3f at 1000\n", R, at800, top);
         CHECK(finite && top > 0 && std::abs(top - at800) / top < 0.01);
     }
+    // shelves_stay_under_water: sediment fills the sea only to its wave base,
+    // so no flat stands at the sea's own level for the coast to wander over.
     {
-        double share[2];
-        for (int k = 0; k < 2; k++) {
-            Polar w = polar(32, 6371, 0.5);
-            for (int s = 0; s < 300; s++) {
-                Routing r = route(w.g, w.h, w.rain, 0);
-                step(w.g, w.h, w.sed, w.uplift, w.erod, w.rain, rates(k, 20), r);
-            }
-            share[k] = flat_share(w.g, w.h, 0);
+        Polar w = polar(32, 6371, 0.5);
+        std::vector<char> wet(w.h.size());
+        for (std::size_t t = 0; t < w.h.size(); t++)
+            wet[t] = w.h[t] < 0;
+        Rates k = rates(1, 20);
+        for (int s = 0; s < 200; s++) {
+            Routing r = route(w.g, w.h, w.rain, 0);
+            step(w.g, w.h, w.sed, w.uplift, w.erod, w.rain, k, r);
         }
-        std::fprintf(stderr, "landscape: flat share %.3f without deposition, %.3f with\n", share[0], share[1]);
-        CHECK(share[1] > share[0]);
+        std::size_t at_level = 0, filled = 0;
+        for (std::size_t t = 0; t < w.h.size(); t++) {
+            at_level += std::abs(w.h[t]) < 0.001f;
+            filled += wet[t] && w.sed[t] > 0;
+        }
+        std::fprintf(stderr, "landscape: %zu sea texels took sediment; %zu texels stand within 1 m of the sea\n", filled,
+                     at_level);
+        CHECK(filled > 0 && double(at_level) < 0.002 * double(w.h.size()));
     }
     // diffusion_keeps_bounds: a spike under a huge D.
     {
@@ -429,6 +438,26 @@ void plates()
     std::fprintf(stderr, "plates: convergence near the meeting %.1f km/Myr, reversed %.1f\n", toward, apart);
     CHECK(toward > 0 && apart < 0);
 
+    // distance_is_round: to_boundary is the true distance to the boundary (a
+    // great circle 30 degrees off the grid's axes), not a path over the grid's
+    // eight directions, whose octagonal contours raised straight walls.
+    {
+        Grid fine = make_grid(64, 6371);
+        const Vec3 c = unit(std::cos(0.5236), std::sin(0.5236), 0);
+        std::vector<Plate> two(2);
+        two[0] = {c, unit(0, 0, 1), 0.01, true};
+        two[1] = {Vec3{-c.x, -c.y, -c.z}, unit(0, 0, 1), 0.0, true};
+        Plates p = assign_plates(fine, two, 0.0, 1);
+        double worst = 0;
+        for (std::size_t t = 0; t < fine.dir.size(); t++) {
+            const Vec3 &d = fine.dir[t];
+            const double truth = std::asin(std::abs(d.x * c.x + d.y * c.y + d.z * c.z)) * 6371;
+            if (truth > 300 && truth < 2000)
+                worst = std::max(worst, std::abs(p.to_boundary_km[t] - truth));
+        }
+        std::fprintf(stderr, "plates: distance to the boundary off by at most %.0f km (a texel: 156 km)\n", worst);
+        CHECK(worst < 130);   // the boundary texel itself sits up to ~0.7 texel off the line; the grid path was 212 km off
+    }
     // uplift_peak_in_range: continent meeting continent, w = 400 km.
     {
         Grid fine = make_grid(64, 6371);
@@ -533,6 +562,31 @@ double land_share(const Grid &g, const std::vector<float> &h, double sea)
     return land / all;
 }
 
+// broad_is_smooth: the broad height under a single bump has no kinks along
+// the coarse grid's lines (they grew into straight walls over the history).
+void broad()
+{
+    const int n = 64;
+    Grid g = make_grid(n, 6371);
+    std::vector<float> h(g.dir.size(), 0.0f);
+    const std::size_t mid = (std::size_t(4) * n + 30) * n + 30;   // face 4, near its middle
+    h[mid] = 1000;
+    std::vector<float> b = broad_height(g, h, n);
+    double peak = 0, sum = 0, worst = 0;
+    int k = 0;
+    const std::size_t row = mid - 30;   // the bump's row
+    for (int i = 0; i < n; i++)
+        peak = std::max(peak, double(b[row + std::size_t(i)]));
+    for (int i = 1; i + 1 < n; i++) {
+        if (b[row + std::size_t(i)] < 0.05 * peak)
+            continue;
+        const double d2 = std::abs(double(b[row + i + 1]) - 2.0 * b[row + i] + b[row + i - 1]);
+        sum += d2, worst = std::max(worst, d2), k++;
+    }
+    std::fprintf(stderr, "broad: a bump's profile, %d texels: largest bend %.2f x the mean\n", k, worst / (sum / k));
+    CHECK(k > 6 && worst < 3 * (sum / k));
+}
+
 void history()
 {
     // resample_round_trip
@@ -568,7 +622,16 @@ void history()
         Grid g32 = make_grid(32, 6371);
         const double share = land_share(g32, base.height, base.sea_km);
         std::fprintf(stderr, "history: Earth-like land share %.2f, sea at %.2f km\n", share, base.sea_km);
-        CHECK(share >= 0.15 && share <= 0.5);
+        CHECK(share >= 0.12 && share <= 0.5);   // a coarse grid (32); test_rocky holds the twin to 15-50%
+        // shelves_stay_under_water: no plain stands at one height by the sea
+        // (sediment filled to the sea's own level, then left dry when it fell).
+        std::map<long, int> level;
+        int flat = 0;
+        for (float v : base.height)
+            if (std::abs(double(v) - base.sea_km) < 0.02)
+                flat = std::max(flat, ++level[std::lround(double(v) * 1e5)]);
+        std::fprintf(stderr, "history: the largest plain at one height by the sea has %d texels\n", flat);
+        CHECK(double(flat) < 0.005 * double(base.height.size()));
         std::vector<float> ref = downsample_faces(base.height, 32, 16);
         for (int out : {16, 32, 64}) {
             History h = run_history(earthlike(32, out));
@@ -657,9 +720,11 @@ int main()
 {
     routing();
     corners();
+    off_axis();
     diagonals();
     stepping();
     plates();
+    broad();
     history();
     return test_result("landscape");
 }

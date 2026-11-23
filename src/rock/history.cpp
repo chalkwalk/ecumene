@@ -44,18 +44,25 @@ double sea_level(const Grid &g, const std::vector<float> &h, double water_km)
     return water_km > 0 ? detail::level_holding(h, g.area_km2, water_km) : NO_SEA;
 }
 
-// The broad height: means over blocks c to a face edge (the same blocks at
-// every level of the cascade), smoothed back.
-std::vector<float> regional(const std::vector<float> &h, int n, int c)
+// One averaging pass over each texel and its neighbours (across face edges).
+void average(const Grid &g, std::vector<float> &v)
 {
-    return upsample_faces(downsample_faces(h, n, c), c, n);
+    std::vector<float> out(v.size());
+    for (uint32_t t = 0; t < v.size(); t++) {
+        const uint32_t *nb = &g.nb[std::size_t(t) * 8];
+        double sum = v[t];
+        for (int k = 0; k < g.nbn[t]; k++)
+            sum += v[nb[k]];
+        out[t] = float(sum / (1 + g.nbn[t]));
+    }
+    v.swap(out);
 }
 
 // One level's run: `steps` steps of `dt`, with uplift from `uplift_at(t)`.
 template <typename Uplift>
 void run(const Grid &g, std::vector<float> &h, std::vector<float> &sediment, const std::vector<float> &standing,
-         const std::vector<float> &rain, const std::vector<float> &erod, double water_km, double highest_km, int blocks,
-         int steps, double dt, double &sea, Uplift uplift_at)
+         const std::vector<float> &rain, const std::vector<float> &erod, double water_km, double highest_km,
+         uint32_t seed, int steps, double dt, double &sea, Uplift uplift_at)
 {
     const std::size_t T = h.size();
     std::vector<float> up(T);
@@ -63,7 +70,7 @@ void run(const Grid &g, std::vector<float> &h, std::vector<float> &sediment, con
         if (s % SEA_EVERY == 0)
             sea = sea_level(g, h, water_km);
         const std::vector<float> tect = uplift_at(s * dt);
-        const std::vector<float> broad = regional(h, g.n, blocks);
+        const std::vector<float> broad = broad_height(g, h, g.n);
         const double base = sea > NO_SEA ? sea : 0;
         for (std::size_t t = 0; t < T; t++) {
             // Belts lift less as they near what rock can hold up.
@@ -74,11 +81,11 @@ void run(const Grid &g, std::vector<float> &h, std::vector<float> &sediment, con
             const double lift = tect[t] > 0 ? tect[t] * room : tect[t] * sink;
             // Crust worn below its standing height floats back up (Airy
             // isostasy, regionally). Loads don't push it down: sediment on a
-            // shelf would sink the deep ocean beside it with these blocks.
+            // shelf would sink the deep ocean beside it at this breadth.
             const double support = double(h[t]) > sea ? std::max(0.0, double(standing[t]) - broad[t]) / SUPPORT_MYR : 0.0;
             up[t] = float(lift + support);   // the ocean floor is not lifted with the coast beside it
         }
-        Routing r = route(g, h, rain, sea);
+        Routing r = route(g, h, rain, sea, seed * 7919u + uint32_t(s) + 1);   // a new draw each step
         Rates k;
         k.dt_myr = dt;
         k.K = K;
@@ -99,6 +106,24 @@ void run(const Grid &g, std::vector<float> &h, std::vector<float> &sediment, con
 }
 
 }   // namespace
+
+std::vector<float> broad_height(const Grid &g, const std::vector<float> &h, int n)
+{
+    // Down to a quarter, averaged there until it is about 600 km broad, back
+    // up, and averaged a little more so the bilinear step leaves no kinks.
+    constexpr double BROAD_KM = 600;
+    const int c = std::max(2, n / 4);
+    const Grid coarse = make_grid(c, g.radius_km);
+    std::vector<float> v = downsample_faces(h, n, c);
+    const double texel_km = g.radius_km * M_PI / 2 / c;
+    const int passes = std::clamp(int(std::lround(std::pow(BROAD_KM / texel_km, 2) / 1.33)), 1, 60);
+    for (int p = 0; p < passes; p++)
+        average(coarse, v);
+    v = upsample_faces(v, c, n);
+    for (int p = 0; p < 3; p++)
+        average(g, v);
+    return v;
+}
 
 std::vector<float> erodibility(int n, uint32_t seed, double contrast)
 {
@@ -126,9 +151,10 @@ std::vector<float> rain_field(const Grid &g, double strength, double hadley_deg,
     return r;
 }
 
-std::vector<float> rivers(const Grid &g, const std::vector<float> &h, const std::vector<float> &rain, double sea_km)
+std::vector<float> rivers(const Grid &g, const std::vector<float> &h, const std::vector<float> &rain, double sea_km,
+                          uint32_t seed)
 {
-    Routing r = route(g, h, rain, sea_km);
+    Routing r = route(g, h, rain, sea_km, seed);
     std::vector<float> out(h.size(), 0);
     for (std::size_t t = 0; t < h.size(); t++)
         if (double(h[t]) > sea_km && r.wet_km2[t] > 0)
@@ -149,8 +175,7 @@ History run_history(const HistoryInput &in)
     std::vector<float> h = crust_km(plates, g, in.continents), sediment(T, 0);
     for (std::size_t t = 0; t < T; t++)
         h[t] += in.crust_256[t];
-    const int blocks = std::max(2, n / 16);
-    const std::vector<float> standing = regional(h, n, blocks);
+    const std::vector<float> standing = broad_height(g, h, n);
     const std::vector<float> rain = rain_field(g, in.rain_strength, in.hadley_deg, in.locked);
     const std::vector<float> erod = erodibility(n, in.seed, in.erodibility_contrast);
 
@@ -162,7 +187,7 @@ History run_history(const HistoryInput &in)
     };
     double sea = NO_SEA;
     const double dt = SPAN_MYR / STEPS;
-    run(g, h, sediment, standing, rain, erod, in.water_km, highest, blocks, STEPS, dt, sea, uplift);
+    run(g, h, sediment, standing, rain, erod, in.water_km, highest, in.seed, STEPS, dt, sea, uplift);
 
     History out;
     if (in.out_n > n) {
@@ -183,7 +208,7 @@ History run_history(const HistoryInput &in)
             const std::vector<float> lrain = rain_field(lg, in.rain_strength, in.hadley_deg, in.locked);
             const std::vector<float> lerod = erodibility(m, in.seed, in.erodibility_contrast);
             const std::vector<float> &fixed = last;
-            run(lg, h, sediment, keep, lrain, lerod, in.water_km, highest, blocks, CASCADE_STEPS, dt * n / m, sea,
+            run(lg, h, sediment, keep, lrain, lerod, in.water_km, highest, in.seed + uint32_t(m), CASCADE_STEPS, dt * n / m, sea,
                 [&](double) { return fixed; });
             std::vector<float> drift = downsample_faces(h, m, n);
             for (std::size_t t = 0; t < drift.size(); t++)
@@ -198,7 +223,7 @@ History run_history(const HistoryInput &in)
     }
     const Grid og = make_grid(in.out_n, in.radius_km);
     out.sea_km = sea_level(og, h, in.water_km);
-    out.river = rivers(og, h, rain_field(og, in.rain_strength, in.hadley_deg, in.locked), out.sea_km);
+    out.river = rivers(og, h, rain_field(og, in.rain_strength, in.hadley_deg, in.locked), out.sea_km, in.seed + 1);
     out.height = std::move(h);
     out.sediment = std::move(sediment);
     return out;

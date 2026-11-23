@@ -182,8 +182,14 @@ Plates assign_plates(const Grid &g, std::vector<Plate> plates, double warp_rad, 
         if (std::isfinite(dist[t]))
             p.boundary[t] = renumber[p.boundary[t]];
 
-    // Every texel takes its nearest boundary texel's values, over the grid,
-    // within its own plate.
+    // Every texel takes its nearest boundary texel's values, within its own
+    // plate. The distance is straight to that texel (each texel carries its
+    // source), not a path over the grid: a path's contours are octagons, and
+    // belts and rifts grown from them stood in straight lines along the grid.
+    std::vector<uint32_t> source(T);
+    std::vector<double> edge(T, 0);   // half a texel: the boundary lies between texels
+    for (uint32_t t = 0; t < T; t++)
+        source[t] = t, edge[t] = std::isfinite(dist[t]) ? dist[t] : 0;
     while (!front.empty()) {
         auto [d, t] = front.top();
         front.pop();
@@ -195,12 +201,13 @@ Plates assign_plates(const Grid &g, std::vector<Plate> plates, double warp_rad, 
             const uint32_t u = nb[q];
             if (p.id[u] != p.id[t])
                 continue;
-            const double e = d + chord_km(g, t, u);
+            const double e = edge[source[t]] + chord_km(g, u, source[t]);
             if (e < dist[u]) {
                 dist[u] = e;
                 p.boundary[u] = p.boundary[t];
                 p.convergence_km_myr[u] = p.convergence_km_myr[t];
                 p.across[u] = p.across[t];
+                source[u] = source[t];
                 front.emplace(e, u);
             }
         }

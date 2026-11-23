@@ -828,7 +828,8 @@ BakedWorld bake_rocky(Device &device, const RockyDescription &desc, int size, Ro
             std::vector<float> fl = noise.read<float>();
             const Grid g = make_grid(n, R);
             const std::vector<float> river =
-                rivers(g, h, rain_field(g, d("erosion") * climate, hadley, d("tidally_locked") > 0.5), sea);
+                rivers(g, h, rain_field(g, d("erosion") * climate, hadley, d("tidally_locked") > 0.5), sea,
+                       desc.seed + 1);
             for (std::size_t t = 0; t < texels; t++)
                 fl[t * 4 + 1] = river[t];
             noise.upload(fl);

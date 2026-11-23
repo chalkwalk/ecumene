@@ -19,6 +19,10 @@ std::vector<float> erodibility(int n, uint32_t seed, double contrast);
 // strength times (0.3 + 0.7 max(0, cos θ)) from the sub-stellar point (+x).
 std::vector<float> rain_field(const Grid &g, double strength, double hadley_deg, bool locked);
 
+// The broad height the crust floats at: h smoothed over about 600 km (on
+// Earth's radius scale), with no kinks along any grid's lines. `n` is h's size.
+std::vector<float> broad_height(const Grid &g, const std::vector<float> &h, int n);
+
 struct HistoryInput {
     uint32_t seed = 1;
     double radius_km = 6371;
@@ -44,6 +48,8 @@ struct History {
 History run_history(const HistoryInput &in);
 
 // River strength, 0 to 1, where enough rain gathers on land.
-std::vector<float> rivers(const Grid &g, const std::vector<float> &h, const std::vector<float> &rain, double sea_km);
+// `seed` as route()'s: 0 for steepest descent.
+std::vector<float> rivers(const Grid &g, const std::vector<float> &h, const std::vector<float> &rain, double sea_km,
+                          uint32_t seed = 0);
 
 }   // namespace ecumene::rock

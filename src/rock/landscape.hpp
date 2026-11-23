@@ -37,10 +37,14 @@ struct Routing {
     double to_sea_km3 = 0;             // set by step(): sediment that left at the outlets
 };
 
-// Steepest descent, with closed basins joined into one tree by their spill
-// passes (Cordonnier et al. 2019). Texels below `sea_km` are outlets; with no
-// sea, the lowest texel is the one outlet.
-Routing route(const Grid &g, const std::vector<float> &h, const std::vector<float> &rain, double sea_km);
+// Descent, with closed basins joined into one tree by their spill passes
+// (Cordonnier et al. 2019). Texels below `sea_km` are outlets; with no sea, the
+// lowest texel is the one outlet. With `seed` 0 each texel drains to its
+// steepest neighbour; otherwise to a downhill neighbour drawn with weight
+// slope^4 / step length (seeded per texel), so over many steps channels follow the true
+// downhill direction, not the grid's eight.
+Routing route(const Grid &g, const std::vector<float> &h, const std::vector<float> &rain, double sea_km,
+              uint32_t seed = 0);
 
 struct Rates {
     double dt_myr = 1;
@@ -49,6 +53,7 @@ struct Rates {
     double G = 1;            // deposition (Yuan et al. 2019), dimensionless
     double D_km2_myr = 20;   // hillslope diffusion
     double sea_km = 0;
+    double wave_base_km = 0.1;   // sediment in the sea settles up to this far below its surface
 };
 
 // One step: uplift, stream power with deposition solved exactly on the tree
