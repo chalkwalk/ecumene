@@ -160,9 +160,13 @@ int main()
     CHECK(l1.height_max_m > a.height_max_m);   // the shields stand above the Moon's highlands
 
     // Under an atmosphere: the surface fades into a plain veil as the
-    // pressure rises, smoothly, and the height stays the surface's.
+    // pressure rises, smoothly, and the height stays the surface's. The
+    // knobs the air would derive (dust, wear, valleys...) are pinned, so the
+    // surface under the veil is the same at every pressure.
     auto at = [&](double bar, bool down = true) {
         std::string toml = "look = 1\nseed = 3\n[body]\nradius_km = 1737\ngravity = 1.62\n[rock]\ncraters = 1\n"
+                           "degradation = 0.6\nrays = 0.05\nalbedo = 0.12\ndust = 0\nrust = 0\ncaps = 0\nclouds = 0\n"
+                           "dust_storms = 0\nvalleys = 0\nerosion = 0\n"
                            "[composition]\natmosphere_bar = " + std::to_string(bar) + "\n";
         BakeOptions o;
         o.bake_down = down;
