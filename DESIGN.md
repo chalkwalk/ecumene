@@ -315,11 +315,14 @@ Its job is to show the maps as a game would; it never changes them.
 
 `tools/sheet.py` (2026-11-22) is the contact sheet and the greyscale test: it bakes
 a list of world files, or seeds of them, small and cached, draws each as a lit globe
-at two phases (`tools/globe.py`), and writes the sheet, its grey twin (luminance
-matched to one mean and contrast, so only structure is left), and two numbers from
+at two phases (`tools/globe.py`), and writes the sheet, its grey twin (the surface:
+the globe lit from the viewer with the sphere's shading divided out, matched to one
+mean and contrast, so only structure is left), and two numbers from
 `tools/diversity.py`: **spread**, the mean distance between the sheet's worlds in a
 few structure features (contrast, spectrum slope, edges, banding, blobs), and
-**novelty**, each world's distance to the nearest known world in `worlds/`. They
+**novelty**, each world's distance to the nearest known world in `worlds/` (on a
+sheet of known worlds alone, to the nearest other). The baseline is
+`docs/diversity-baseline.md`. They
 measure the random-world work (`docs/superpowers/specs/2026-11-22-random-world-diversity-design.md`);
 they explain what the sheets show and never replace them (`PRINCIPLES §2`).
 

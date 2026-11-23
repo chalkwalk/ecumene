@@ -1,8 +1,9 @@
 """How different a set of worlds is, in structure (PRINCIPLES §7).
 
-Each world is a lit globe (tools/globe.py), turned to grey and matched in mean
-and contrast, so colour and overall brightness don't count: what's left is
-structure. A few features describe it; spread is how far apart a set of worlds
+Each world is its surface as seen on a globe (tools/sheet.py's surface_rgba:
+lit from the viewer, the sphere's shading divided out), turned to grey and
+matched in mean and contrast, so colour, brightness and lighting don't count:
+what's left is structure. A few features describe it; spread is how far apart a set of worlds
 is, and novelty how far each is from the nearest known world. Metrics explain,
 eyes decide (PRINCIPLES §2): the sheets are always shown beside these numbers.
 """

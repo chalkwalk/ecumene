@@ -5,12 +5,14 @@
 
 bakes each world (cached in out/sheet-cache/, keyed by the file's text and the
 binary), renders it as a lit globe at two phases (tools/globe.py), and writes
-out/sheets/NAME/: sheet.png, grey.png (grey, contrast-matched: PRINCIPLES §7),
+out/sheets/NAME/: sheet.png, grey.png (the surface, lit from the viewer with
+the sphere's shading divided out, grey and contrast-matched: PRINCIPLES §7),
 report.json and report.md. --seeds N turns each file into N worlds, seeds 1..N.
 
 Spread is how far apart the sheet's worlds are in structure; novelty is each
 world's distance to the nearest known world (worlds/**, the sheet's own files
-left out). Both come from tools/diversity.py. Metrics explain, eyes decide
+left out; with none left, the nearest other world on the sheet). Features are
+measured on grey.png's surfaces. Both come from tools/diversity.py. Metrics explain, eyes decide
 (PRINCIPLES §2): read them beside the sheets.
 """
 import argparse
