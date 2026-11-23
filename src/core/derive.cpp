@@ -85,6 +85,18 @@ constexpr double STORMS_MAX = 2, STORMS_THICK_BAR = 0.5;
 constexpr double VALLEYS_MAX = 0.6, VALLEYS_WARM_K = 150, VALLEYS_SPAN_K = 50, VALLEYS_HOT_K = 400, VALLEYS_HOT_SPAN = 100;
 constexpr double EROSION_WET_KM = 0.2, EROSION_AIR_BAR = 0.3;
 
+// Conditioned processes (step 4): what was one hand-written world each.
+// Tides: a dry crust erupts sulfur (Io) through calderas.
+constexpr double SULFUR_TIDES = 0.3, SULFUR_SPAN = 0.4, SULFUR_ICE = 0.2;
+constexpr double PATERAE_IO = 150, IO_KM = 1822, PATERAE_SPAN = 0.5, SULFUR_HIDES_LAVA = 0.8;
+// An ice shell flexed by tides over an ocean cracks (Europa 400, Enceladus ~140).
+constexpr double SHELL_ICE = 0.1, SHELL_ICE_SPAN = 0.2, SHELL_TIDES = 0.15, SHELL_MELTS_K = 170, SHELL_MELT_SPAN = 30;
+constexpr double LINEAE_EUROPA = 400, EUROPA_KM = 1561, CHAOS_MAX = 0.5, CHAOS_TIDES = 0.4;
+// The cold: nitrogen ice convecting in the deepest basin; tholins where a
+// methane-bearing air's haze falls out (Pluto).
+constexpr double NITROGEN_MAX = 0.05, NITROGEN_K = 60, NITROGEN_SPAN = 15, NITROGEN_KM = 800;
+constexpr double THOLINS_MAX = 0.8, THOLINS_K = 80, THOLINS_SPAN = 30, THOLINS_BAR = 2e-6;
+
 // How far the main gas oxidises (rusts) iron-bearing dust: 1 oxidising, 0 reducing.
 double oxidising(const World &world)
 {
@@ -155,7 +167,19 @@ std::map<std::string, double> derive_rock_knobs(const World &world)
     k["degradation"] = std::clamp(DEGRADE_MOON * std::pow(age / HEAT_AGE_GYR, 0.3) + 0.2 * ice +
                                       0.2 * smooth01(bar / 0.01), 0.0, 1.0);
     k["rays"] = std::min(0.5, RAYS_MOON * std::sqrt(HEAT_AGE_GYR / age) * (1 + ice) * (1 - smooth01(bar / RAYS_AIR_BAR)));
-    k["volcanism"] = LAVA_MAX * erupted * (1 - plates) * no_lava_ice;
+    const double radius = physical(world, "body.radius_km");
+    const double sulfur = smooth01((tidal - SULFUR_TIDES) / SULFUR_SPAN) * (1 - smooth01(ice / SULFUR_ICE));
+    k["sulfur"] = sulfur;
+    k["paterae"] = std::round(std::min(200.0, PATERAE_IO * radius / IO_KM * smooth01((tidal - SULFUR_TIDES) / PATERAE_SPAN)));
+    k["volcanism"] = LAVA_MAX * erupted * (1 - plates) * no_lava_ice * (1 - SULFUR_HIDES_LAVA * sulfur);
+    const double shell = smooth01((ice - SHELL_ICE) / SHELL_ICE_SPAN) * smooth01(tidal / SHELL_TIDES) *
+                         (1 - smooth01((t0 - SHELL_MELTS_K) / SHELL_MELT_SPAN));
+    k["lineae"] = std::round(std::min(600.0, LINEAE_EUROPA * std::pow(radius / EUROPA_KM, 0.6) * shell));
+    k["chaos"] = CHAOS_MAX * shell * smooth01(tidal / CHAOS_TIDES);
+    k["nitrogen"] = NITROGEN_MAX * smooth01((NITROGEN_K - t0) / NITROGEN_SPAN) * smooth01(ice / 0.4) *
+                    smooth01(radius / NITROGEN_KM);
+    k["tholins"] = THOLINS_MAX * smooth01((THOLINS_K - t0) / THOLINS_SPAN) *
+                   smooth01(physical(world, "composition.atmosphere_bar") / THOLINS_BAR);
     k["flood_time"] = FLOOD_EARLY + FLOOD_SPAN * smooth01((now - 0.1) / 0.9);
     k["shields"] = std::round(SHIELDS_MAX * smooth01((now - SHIELD_FROM) / SHIELD_SPAN) * (1 - plates) * no_lava_ice);
     k["rift"] = smooth01((now - RIFT_FROM) / RIFT_SPAN) * (1 - plates);

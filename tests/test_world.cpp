@@ -143,7 +143,7 @@ void heat_and_age()
     CHECK(venus.at("craters") >= 0.01 && venus.at("craters") <= 0.3);
     CHECK(venus.at("volcanism") > 0.4 && venus.at("continents") < 0.1 && venus.at("shields") >= 3);
     auto io = K(IO);   // io_like
-    CHECK(io.at("craters") < 0.05 && io.at("volcanism") > 0.4 && io.at("ice") == 0);
+    CHECK(io.at("craters") < 0.05 && io.at("volcanism") + io.at("sulfur") > 0.4 && io.at("ice") == 0);   // lava, or sulfur over it (step 4)
     // older_more_craters, tidal_resurfaces
     CHECK(K("[body]\nradius_km = 1737\ngravity = 1.62\nage_gyr = 1\n").at("craters") < moon.at("craters"));
     CHECK(K("[body]\nradius_km = 1737\ngravity = 1.62\ntidal_heating = 1\n").at("craters") < moon.at("craters"));
@@ -277,6 +277,24 @@ void processes()
             CHECK(w == 0);
         last = w;
     }
+
+    // Tides: sulfur and calderas (io_like, europa_no_sulfur)
+    const std::string EUROPA = "[body]\nradius_km = 1561\ngravity = 1.31\ntidal_heating = 0.3\n[star]\ninsolation = 0.0369\n";
+    auto io = K(IO), europa = K(EUROPA), moon = K(MOON);
+    CHECK(io.at("sulfur") > 0.9 && io.at("paterae") >= 100 && io.at("paterae") <= 200 && io.at("volcanism") < 0.2);
+    CHECK(europa.at("sulfur") < 0.05 && moon.at("paterae") == 0);
+    // An ice shell: lineae and chaos (europa_like, enceladus_like, io_not_shelled)
+    CHECK(europa.at("lineae") >= 300 && europa.at("lineae") <= 500 && europa.at("chaos") > 0.3);
+    auto enceladus = K("[body]\nradius_km = 252\ngravity = 0.113\ntidal_heating = 0.3\n[star]\ninsolation = 0.011\n");
+    CHECK(enceladus.at("lineae") >= 80 && enceladus.at("lineae") <= 220);
+    CHECK(io.at("lineae") == 0);
+    auto callisto = K("[body]\nradius_km = 2410\ngravity = 1.24\n[star]\ninsolation = 0.0369\n");
+    CHECK(callisto.at("lineae") == 0);
+    // The cold: nitrogen and tholins (pluto_like)
+    auto pluto = K("[body]\nradius_km = 1188\ngravity = 0.62\n[star]\ninsolation = 0.000642\n"
+                   "[composition]\natmosphere_bar = 1e-5\n");
+    CHECK(pluto.at("nitrogen") >= 0.03 && pluto.at("nitrogen") <= 0.05 && pluto.at("tholins") > 0.6);
+    CHECK(callisto.at("nitrogen") < 0.005 && callisto.at("tholins") == 0);
 }
 
 // Drawn worlds: physical keys only, from a seed, coherent.
