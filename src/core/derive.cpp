@@ -87,11 +87,6 @@ constexpr double EROSION_WET_KM = 0.2, EROSION_AIR_BAR = 0.3;
 
 // Conditioned processes (step 4): what was one hand-written world each.
 // Tides: a dry crust erupts sulfur (Io) through calderas.
-// Impact history: the largest basin over the radius (Caloris 0.64, the
-// South Pole-Aitken basin 1.44), and a dichotomy on a third of worlds big enough
-// and rocky enough to keep one.
-constexpr double BASIN_MIN_R = 0.6, BASIN_SPAN_R = 0.9;
-constexpr double DICHOTOMY_CHANCE = 0.35, DICHOTOMY_FROM_KM = 800, DICHOTOMY_SPAN_KM = 400, DICHOTOMY_ICE = 0.2;
 constexpr double SULFUR_TIDES = 0.3, SULFUR_SPAN = 0.4, SULFUR_ICE = 0.2;
 constexpr double PATERAE_IO = 150, IO_KM = 1822, PATERAE_SPAN = 0.5, SULFUR_HIDES_LAVA = 0.8;
 // An ice shell flexed by tides over an ocean cracks (Europa 400, Enceladus ~140).
@@ -147,17 +142,6 @@ double physical(const World &world, const char *key)
     return number(world, key, d == defaults.end() ? 0.0 : d->second);
 }
 
-// A uniform in [0, 1) from the world's seed, one stream per knob
-// (SplitMix64): the instance's accidents, the same for the same seed.
-static double seed_uniform(uint32_t seed, uint64_t stream)
-{
-    uint64_t z = (uint64_t(seed) ^ (stream * 0x9e3779b97f4a7c15ULL)) + 0x9e3779b97f4a7c15ULL;
-    z = (z ^ (z >> 30)) * 0xbf58476d1ce4e5b9ULL;
-    z = (z ^ (z >> 27)) * 0x94d049bb133111ebULL;
-    z ^= z >> 31;
-    return double(z >> 11) * 0x1.0p-53;
-}
-
 std::map<std::string, double> derive_rock_knobs(const World &world)
 {
     std::map<std::string, double> k;
@@ -184,16 +168,6 @@ std::map<std::string, double> derive_rock_knobs(const World &world)
                                       0.2 * smooth01(bar / 0.01), 0.0, 1.0);
     k["rays"] = std::min(0.5, RAYS_MOON * std::sqrt(HEAT_AGE_GYR / age) * (1 + ice) * (1 - smooth01(bar / RAYS_AIR_BAR)));
     const double radius = physical(world, "body.radius_km");
-    // Impact history (step 5): which basin-forming impact a world took, its
-    // craters' size distribution, and whether one hemisphere was left low
-    // (Mars, the Moon's crust) are accidents the seed picks; the size, ice
-    // and plates set their scale.
-    const uint32_t seed = world.seed;
-    k["largest_basin"] = std::clamp(radius * (BASIN_MIN_R + BASIN_SPAN_R * seed_uniform(seed, 1)), 100.0, 4000.0);
-    k["crater_slope"] = 1.8 + 0.4 * seed_uniform(seed, 2);
-    k["dichotomy"] = (seed_uniform(seed, 3) < DICHOTOMY_CHANCE ? 0.3 + 0.7 * seed_uniform(seed, 4) : 0) *
-                     smooth01((radius - DICHOTOMY_FROM_KM) / DICHOTOMY_SPAN_KM) * (1 - smooth01(ice / DICHOTOMY_ICE)) *
-                     (1 - plates);
     const double sulfur = smooth01((tidal - SULFUR_TIDES) / SULFUR_SPAN) * (1 - smooth01(ice / SULFUR_ICE));
     k["sulfur"] = sulfur;
     k["paterae"] = std::round(std::min(200.0, PATERAE_IO * radius / IO_KM * smooth01((tidal - SULFUR_TIDES) / PATERAE_SPAN)));

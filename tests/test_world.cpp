@@ -358,28 +358,6 @@ void draws()
     CHECK(count.size() == 7);
 }
 
-// Impact history from the seed: the largest basin, the crater slope, a dichotomy.
-void impacts()
-{
-    auto at = [](const std::string &body, int seed) { return K("seed = " + std::to_string(seed) + "\n" + body); };
-    double lo = 1e9, hi = 0;
-    int split = 0;
-    for (int seed = 1; seed <= 300; seed++) {
-        auto k = at(MOON, seed);
-        const double f = k.at("largest_basin") / 1737;
-        CHECK(f >= 0.6 && f <= 1.5);
-        lo = std::min(lo, f), hi = std::max(hi, f);
-        CHECK(k.at("crater_slope") >= 1.8 && k.at("crater_slope") <= 2.2);
-        split += k.at("dichotomy") > 0;
-        CHECK(at("[body]\nradius_km = 400\ngravity = 0.3\n", seed).at("dichotomy") == 0);
-        CHECK(at(MOON + "[composition]\nice = 0.6\n", seed).at("dichotomy") == 0);
-    }
-    std::fprintf(stderr, "impacts: basin %.2f..%.2f R, dichotomy on %d of 300\n", lo, hi, split);
-    CHECK(hi / lo > 2);
-    CHECK(split >= 75 && split <= 135);
-    CHECK(at(MOON, 7) == at(MOON, 7) && at(MOON, 7) != at(MOON, 8));
-}
-
 }   // namespace
 
 int main(int argc, char **argv)
@@ -392,7 +370,6 @@ int main(int argc, char **argv)
     ice_air_water();
     giants();
     processes();
-    impacts();
     draws();
     if (argc > 1)
         shipped_worlds(argv[1]);
