@@ -13,11 +13,13 @@ from PIL import Image
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'tools'))
 import globe  # noqa: E402
+import diversity  # noqa: E402
 
 
 def fake_bake(d, name='w', w=64):
     """A bake dir with a flat grey world: albedo, flat normal, world.json."""
-    json.dump({'maps': {}}, open(f'{d}/{name}_world.json', 'w'))
+    with open(f'{d}/{name}_world.json', 'w') as f:
+        json.dump({'maps': {}}, f)
     Image.new('RGB', (w, w // 2), (128, 128, 128)).save(f'{d}/{name}_albedo_equirect.png')
     Image.new('RGB', (w, w // 2), (128, 128, 255)).save(f'{d}/{name}_normal_equirect.png')
     return name
@@ -31,6 +33,67 @@ class GlobeLight(unittest.TestCase):
             left = np.asarray(globe.globe(d, name, n=64, light=np.array([-1.0, 0, 0])), float)[..., :3].sum(-1)
             self.assertGreater(right[:, 40:].mean(), right[:, :24].mean() + 20)
             self.assertGreater(left[:, :24].mean(), left[:, 40:].mean() + 20)
+
+
+def disc_rgba(n, fill):
+    """An n x n RGBA globe image: fill(x, y) -> grey 0..1 inside the unit disc."""
+    u = (np.arange(n) + 0.5) / n * 2 - 1
+    x, y = np.meshgrid(u, -u)
+    inside = x * x + y * y < 1
+    g = np.clip(fill(x, y), 0, 1)
+    out = np.zeros((n, n, 4))
+    out[..., :3] = g[..., None]
+    out[..., 3] = inside
+    return (out * 255 + 0.5).astype(np.uint8)
+
+
+class Features(unittest.TestCase):
+    def test_banding_separates_bands_from_noise(self):
+        bands = disc_rgba(128, lambda x, y: 0.5 + 0.3 * np.sign(np.sin(12 * y)))
+        rng = np.random.default_rng(1)
+        noise = disc_rgba(128, lambda x, y: 0.5 + 0.2 * rng.standard_normal(x.shape))
+        self.assertGreater(diversity.features(diversity.grey_matched(bands))['banding'], 0.8)
+        self.assertLess(diversity.features(diversity.grey_matched(noise))['banding'], 0.2)
+
+    def test_grey_matched_moments(self):
+        img = disc_rgba(96, lambda x, y: 0.3 + 0.4 * (x + 1) / 2)
+        g = diversity.grey_matched(img)
+        inside = ~np.isnan(g)
+        self.assertAlmostEqual(float(g[inside].mean()), 0.5, delta=0.01)
+        self.assertAlmostEqual(float(g[inside].std()), 0.18, delta=0.01)
+        self.assertTrue(np.isnan(g[0, 0]))
+
+    def test_uniform_world_features_finite(self):
+        img = disc_rgba(64, lambda x, y: 0.5 + 0 * x)
+        f = diversity.features(diversity.grey_matched(img))
+        self.assertEqual(set(f), {'contrast', 'slope', 'edges', 'banding', 'blobs'})
+        for k, v in f.items():
+            self.assertTrue(np.isfinite(v), k)
+
+    def test_features_ignore_outside_disc(self):
+        a = disc_rgba(96, lambda x, y: 0.5 + 0.2 * np.sin(9 * x) * np.cos(7 * y))
+        b = a.copy()
+        u = (np.arange(96) + 0.5) / 96 * 2 - 1
+        x, y = np.meshgrid(u, -u)
+        b[x * x + y * y >= 1] = [255, 0, 0, 0]
+        fa = diversity.features(diversity.grey_matched(a))
+        fb = diversity.features(diversity.grey_matched(b))
+        for k in fa:
+            self.assertAlmostEqual(fa[k], fb[k], places=9, msg=k)
+
+
+class SpreadNovelty(unittest.TestCase):
+    def test_spread_zero_for_identical(self):
+        self.assertEqual(diversity.spread(np.array([[1.0, 2.0], [1.0, 2.0], [1.0, 2.0]])), 0.0)
+
+    def test_novelty_nearest(self):
+        got = diversity.novelty(np.array([[0.0, 0.0], [3.0, 4.0]]), np.array([[0.0, 0.0], [10.0, 0.0]]))
+        np.testing.assert_allclose(got, [0.0, 5.0])
+
+    def test_normalise_constant_column_is_zero(self):
+        x = diversity.normalise([{'a': 1.0, 'b': 5.0}, {'a': 3.0, 'b': 5.0}])
+        np.testing.assert_allclose(x[:, 1], [0.0, 0.0])
+        np.testing.assert_allclose(x[:, 0], [-1.0, 1.0])
 
 
 if __name__ == '__main__':
