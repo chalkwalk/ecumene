@@ -44,13 +44,14 @@ def specular(N, L, rough, f0=0.02):
     F = f0 + (1 - f0) * (1 - float(np.clip(V @ H, 0, 1))) ** 5
     return D * G * F / (4 * nv) * np.ones(3)
 
-def globe(bake_dir, name, n=480, lon0=0.0, relief=1.0, night=False, glow_exposure=2.2, tilt=0.0, regolith=False, minnaert=0.0,
+def globe(bake_dir, name, n=480, lon0=0.0, relief=1.0, night=False, glow_exposure=2.2, tilt=0.0, regolith=False, minnaert=0.0, gain=2.2,
           light=LIGHT):
     # night: the side away from the star, lit only by its own glow (at glow_exposure);
     # tilt: the north pole leans toward the viewer by this many radians
     # regolith: an airless world's dust (SNIS's pbr_lit): Lommel-Seeliger blended
     # with Lambert, so the disc barely darkens toward its limb
     # minnaert: a giant's limb darkening exponent (Minnaert 1941), ~1.1; 0 Lambert
+    # gain: the sun's strength (2.2 is the sheets' exposure; under 1 never saturates)
     # light: the unit direction to the star, in view space (+z toward the viewer)
     p = lambda m: f'{bake_dir}/{name}_{m}_equirect.png'
     meta = json.load(open(f'{bake_dir}/{name}_world.json'))
@@ -91,9 +92,9 @@ def globe(bake_dir, name, n=480, lon0=0.0, relief=1.0, night=False, glow_exposur
     if orm is not None:
         o = sample(orm, lat, lon)
         occ = o[..., 0:1]
-    col = a * lit * occ * 2.2 + a * 0.015
+    col = a * lit * occ * gain + a * 0.015
     if orm is not None:
-        col = col + specular(N, L, o[..., 1:2]) * np.clip(geo * 8, 0, 1) * 2.2
+        col = col + specular(N, L, o[..., 1:2]) * np.clip(geo * 8, 0, 1) * gain
     if night:
         col = a * 0.0
         geo = geo * 0.0

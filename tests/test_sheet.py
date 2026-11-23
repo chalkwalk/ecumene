@@ -17,11 +17,11 @@ import diversity  # noqa: E402
 import sheet  # noqa: E402
 
 
-def fake_bake(d, name='w', w=64):
+def fake_bake(d, name='w', w=64, grey=128):
     """A bake dir with a flat grey world: albedo, flat normal, world.json."""
     with open(f'{d}/{name}_world.json', 'w') as f:
         json.dump({'maps': {}}, f)
-    Image.new('RGB', (w, w // 2), (128, 128, 128)).save(f'{d}/{name}_albedo_equirect.png')
+    Image.new('RGB', (w, w // 2), (grey, grey, grey)).save(f'{d}/{name}_albedo_equirect.png')
     Image.new('RGB', (w, w // 2), (128, 128, 255)).save(f'{d}/{name}_normal_equirect.png')
     return name
 
@@ -139,6 +139,14 @@ class Structure(unittest.TestCase):
             g, f = sheet.structure((d, name), 64)
             self.assertLess(f['contrast'], 0.01)
             self.assertLess(f['banding'], 0.05)
+
+    def test_bright_flat_world_has_no_structure(self):
+        """A bright world (a giant's white clouds) must not saturate the
+        render, or dividing the shading out leaves a dark centre."""
+        with tempfile.TemporaryDirectory() as d:
+            name = fake_bake(d, grey=240)
+            g, f = sheet.structure((d, name), 64)
+            self.assertLess(f['contrast'], 0.01)
 
     def test_nearest_other(self):
         got = diversity.nearest_other(np.array([[0.0, 0.0], [3.0, 4.0], [3.0, 5.0]]))

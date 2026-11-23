@@ -105,6 +105,7 @@ def cell_image(baked, n):
 
 HEAD_ON = np.array([0.0, 0.0, 1.0])
 INNER = 0.9   # of the disc's radius: the limb, where the shading divided out is small, is left out
+SURFACE_GAIN = 0.4   # dim enough that a white world doesn't saturate (albedo 1 gives 0.415)
 
 
 def surface_rgba(baked, n):
@@ -112,13 +113,13 @@ def surface_rgba(baked, n):
     out: what is left is the surface (albedo, relief, clouds), the same for
     every world's lighting. Grey RGBA, alpha the disc inside INNER."""
     d, name = baked
-    a = np.asarray(globe.globe(d, name, n=n, light=HEAD_ON), float) / 255
+    a = np.asarray(globe.globe(d, name, n=n, light=HEAD_ON, gain=SURFACE_GAIN), float) / 255
     lum = globe.lin(0.2126 * a[..., 0] + 0.7152 * a[..., 1] + 0.0722 * a[..., 2])
     u = (np.arange(n) + 0.5) / n * 2 - 1
     x, y = np.meshgrid(u, -u)
     r2 = x * x + y * y
     z = np.sqrt(np.clip(1 - r2, 0, 1))
-    surf = np.clip(lum / (2.2 * z + 0.015), 0, 1)     # globe.globe's Lambert term, flat ground
+    surf = np.clip(lum / (SURFACE_GAIN * z + 0.015), 0, 1)   # globe.globe's Lambert term, flat ground
     out = np.zeros((n, n, 4))
     out[..., :3] = surf[..., None]
     out[..., 3] = r2 < INNER * INNER
