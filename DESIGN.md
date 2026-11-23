@@ -169,6 +169,7 @@ knobs it means to override, and `ecumene derive` shows each one as derived or se
 | tides on a dry crust | `sulfur`, `paterae` (the lava under the sulfur) |
 | tides flexing an ice shell, not too warm | `lineae` (more on a larger world), `chaos` |
 | the cold (airless below ~60 K, on an icy world) | `nitrogen` (convecting in the deepest basin); with any air, `tholins` |
+| water that once ran on a world dry now (the same conditions as `valleys`) | `salt`: the beds of its old seas, the level that would hold `salt` × 0.08 km, crusted pale with a mud fringe at the old shore |
 
 `ecumene draw SEED` (`src/core/draw.cpp`) writes a whole world of physical keys only,
 drawn in formation order: the star, a class (airless, icy, dusty, wet, volcanic, veiled,

@@ -29,6 +29,7 @@ shields = 5
 rift = 1.0
 dust = 0.9
 valleys = 0.6
+salt = 0          # Mars shows no wide salt flats (only small chloride deposits)
 clouds = 0           # no white cloud to speak of; its dust storms are red
 dust_storms = 1
 rust = 1.0

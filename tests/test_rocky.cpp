@@ -180,7 +180,7 @@ int main()
     auto at = [&](double bar, bool down = true) {
         std::string toml = "look = 1\nseed = 3\n[body]\nradius_km = 1737\ngravity = 1.62\n[rock]\ncraters = 1\n"
                            "degradation = 0.6\nrays = 0.05\nalbedo = 0.12\ndust = 0\nrust = 0\ncaps = 0\nclouds = 0\n"
-                           "dust_storms = 0\nvalleys = 0\nerosion = 0\n"
+                           "dust_storms = 0\nvalleys = 0\nsalt = 0\nerosion = 0\n"
                            "[composition]\nhaze = 0.2\natmosphere_bar = " + std::to_string(bar) + "\n";   // hazy: a veil, not a deck
         BakeOptions o;
         o.bake_down = down;

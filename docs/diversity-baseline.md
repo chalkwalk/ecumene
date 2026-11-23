@@ -108,3 +108,18 @@ volcanic moons are Io-like, one icy moon is cracked. Still alike: the cold giant
 dusty worlds (all Mars), and the volcanic moons with each other. Those are step 5's:
 new processes (sand seas, glaciers, methane seas, evaporite flats) by measured gain.
 Scored in `ecumene-blind/2026-11-23-step4`.
+
+## Step 5: evaporite flats (2026-11-23)
+
+The first new process, chosen because every drawn dusty world was the same Mars. A dry
+world whose air once let water run (the conditions that carve `valleys`) keeps the beds
+of its old seas: the level that would hold `rock.salt` × 0.08 km of water over its height
+map, crusted with smooth pale salt and fringed with darker mud at the old shore. Mars pins
+`salt = 0` (no wide flats seen there).
+
+Drawn (`step5-draw --draw 42`): spread 2.39 (step 4 2.44), median novelty 0.745 (0.70).
+The dusty worlds now differ from one another: some have one pale lowland sea bed, some
+scattered playas, some none. Novelty rose on drawn_12, 17, 20, 25, 38 and 42 and fell on
+16 and 21. A first pass with 0.15 km and a mottled crust (`step5a-draw`) drowned four
+dusty worlds in grey that read as cratered moons (median 0.70); the sheet ruled the
+shallower, smoother flats.

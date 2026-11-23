@@ -19,6 +19,8 @@
 
 namespace ecumene::rock {
 
+constexpr double SALT_SEA_KM = 0.08;   // the old sea at rock.salt = 1, km over the world
+
 namespace detail {
 
 double level_holding(const std::vector<float> &h, const std::vector<double> &area, double water_km)
@@ -103,7 +105,7 @@ const std::vector<RockParam> PARAMS = {
     {"caps", 0, 0, 0, 0, 90, false, false, true, "Latitude of the polar caps; 0 none."},
     {"atmosphere", 0, 0, 0, 0, 1, false, false, false, "Brightness of a thin air in the lab; 0 airless."},
     {"valleys", 0, 0, 0, 0, 1, false, false, true, "Old river networks carved downhill through the highlands."},
-    {"salt", 0, 0, 0, 0, 1, false, false, true, "Evaporite flats: the dried beds of old seas in the lowest basins, crusted with salt. How much water the old seas held, 0 to 1 (0.3 km over the world at 1)."},
+    {"salt", 0, 0, 0, 0, 1, false, false, true, "Evaporite flats: the dried beds of old seas in the lowest basins, crusted with salt. How much water the old seas held, 0 to 1 (0.08 km over the world at 1)."},
     {"clouds", 0, 0, 0, 0, 1, false, false, true, "Thin ice cloud: streaks, polar hoods, and plumes behind tall volcanoes."},
     {"dust_storms", 0, 0, 0, 0, 4, false, true, true, "Regional dust storms, a tan cloud deck over part of the world."},
     {"sulfur", 0, 0, 0, 0, 1, false, false, true, "A tidally heated volcanic surface: yellow, white and orange sulfur compounds."},
@@ -738,7 +740,18 @@ BakedWorld bake_rocky(Device &device, const RockyDescription &desc, int size, Ro
     const double tmean = mean_surface_k(d("insolation"), d("atmosphere_bar"));
     const double climate = climate_weight(d("water_km"), tmean);
     const double hadley = hadley_edge_deg(d("rotation_h"), d("insolation"));
-    double sea = -1e9;
+    double sea = -1e9, paleo_sea = -1e9;
+    if (d("salt") > 0 && climate < 1) {
+        // Evaporite flats: the level an old sea of salt * SALT_SEA_KM stood at,
+        // dried now; the shader crusts the ground below it with salt.
+        std::vector<float> h = height.read<float>();
+        std::vector<double> area(texels);
+        for (int f = 0, t = 0; f < 6; f++)
+            for (int j = 0; j < n; j++)
+                for (int i = 0; i < n; i++, t++)
+                    area[std::size_t(t)] = cube_texel_solid_angle(i, j, n);
+        paleo_sea = detail::level_holding(h, area, d("salt") * SALT_SEA_KM);
+    }
     if (climate > 0) {
         std::vector<float> h = height.read<float>();
         std::vector<double> area(texels);
@@ -831,13 +844,13 @@ BakedWorld bake_rocky(Device &device, const RockyDescription &desc, int size, Ro
             float sea, climate, tmean, hadley;
             float heat_on, crust, lapse, surface_km;
             float tilt, season_on, season, belt_shift;
-            float tidal_lock, star_temp_k, pad_t[2];
+            float tidal_lock, star_temp_k, salt, paleo_sea;
         } u = {float(R), float(d("iron")), float(d("mare_dark")), float(d("ice")), float(d("dust")), float(d("rust")),
                float(d("sulfur")), float(d("lineae")), float(d("chaos")), float(d("caps")), float(d("tholins")),
                float(d("erosion") > 0 && climate > 0 ? 1 : 0),
                float(sea), float(climate), float(tmean), float(hadley), 1, 0, float(lapse), float(surface_km),
                float(sky.tilt), float(sky.on), float(sky.season), float(sky.shift),
-               float(d("tidally_locked") > 0.5 ? 1.0 : 0.0), float(d("star_temp_k")), {0, 0}};   // crust: set once the scale is known
+               float(d("tidally_locked") > 0.5 ? 1.0 : 0.0), float(d("star_temp_k")), float(d("salt") * (1 - climate)), float(paleo_sea)};   // crust: set once the scale is known
         Kernel::Layout layout;
         layout.read_buffers = 6;
         layout.written = 7;

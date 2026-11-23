@@ -44,7 +44,8 @@ layout(set = 2, binding = 1) uniform Surface {
     float uBeltShift;  // degrees the rain belt has moved north with the sun
     float uTidalLock;  // 1: sub-stellar point fixed at +x (eyeball day/night climate)
     float uStarTempK;  // host star effective temperature, K (5778 Sun; shifts plant pigments)
-    float uPadT1, uPadT2;
+    float uSalt;       // evaporite flats, 0..1 (fading as a sea returns)
+    float uPaleoSea;   // the dried sea's level, km
 };
 
 // Mean annual temperature: warm equator, cold poles (40 K apart on Earth;
@@ -250,6 +251,20 @@ vec3 albedo(vec3 d, uint i, float steep)
         c = mix(c, basalt * (0.55 + 0.45 * min(under, 1.15)), uDust);
         c = mix(c, ox * (0.7 + 0.3 * min(under, 1.15)), cover);
         c = mix(c, ox * 0.5, 0.1 * uDust * (1.0 - cover));   // dust settles thinly on the dark
+    }
+    if (uSalt > 0.0) {
+        // Evaporite flats: where an old sea stood in the lowest basins and
+        // dried, a pale salt crust cracked into polygons, with a darker mud
+        // fringe just inside the old shore.
+        float depth = uPaleoSea - height[i];
+        float dry = step(uSea, height[i]);   // a last pond may still stand
+        float crusted = smooth01(depth / 0.15) * uSalt * dry;
+        float fringe = smooth01(depth / 0.02) * (1.0 - smooth01((depth - 0.02) / 0.1)) * uSalt * dry;
+        float poly = 1.0 - abs(fbm(d + vec3(2.9), 30.0, 3, 0.5));
+        float patchy = smooth01(0.55 + 0.9 * fbm(d + vec3(8.3), 6.0, 4, 0.55));
+        vec3 crust = mix(vec3(0.95, 0.93, 0.88), vec3(0.97, 0.88, 0.76), uRust) * (0.92 + 0.08 * poly) * (0.94 + 0.06 * patchy);
+        c = mix(c, c * 0.6, 0.5 * fringe);
+        c = mix(c, crust, crusted * (0.85 + 0.15 * patchy));   // a playa: flat and even
     }
     c *= 1.0 - 0.6 * dark;
     if (uSulfur > 0.0) {
