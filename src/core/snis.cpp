@@ -120,6 +120,21 @@ std::vector<std::string> write_snis(const World &world, const BakedWorld &b, con
         b.detail.empty() || deck >= 1 || (!b.air && surface_visibility(world).visible < 0.05);
     // The cloud tops' relief: the deck layer's own normal when it is a layer.
     const std::vector<float> &top_normal = b.air && deck > 0 && !b.air->normal.empty() ? b.air->normal : b.normal;
+    // Turbulent filaments against calm streaks, by how tilted the cloud tops
+    // are. A deck's tilts are small (Jupiter's 90th percentile ~0.002 to
+    // 0.005 by resolution, Neptune's ~0.009, Venus's ~0.0006): full filaments
+    // from a tilt of 0.004, or from the world's own 90th percentile if it is
+    // stormier, so a calm deck stays calm and a stormy one still varies. The
+    // old fixed gain (12) left every giant at a quarter.
+    double billow_gain = 0.75 / 0.004;
+    if (cloud_tops && !top_normal.empty()) {
+        std::vector<float> tilt(top_normal.size() / 4);
+        for (std::size_t t = 0; t < tilt.size(); t++)
+            tilt[t] = std::hypot(top_normal[t * 4], top_normal[t * 4 + 1]);
+        auto p90 = tilt.begin() + std::ptrdiff_t(tilt.size() * 9 / 10);
+        std::nth_element(tilt.begin(), p90, tilt.end());
+        billow_gain = 0.75 / std::max(double(*p90), 0.004);
+    }
 
     std::vector<uint8_t> albedo, normal, orm, clouds, emission, detail, detail2, height;
     const bool has_height = !b.height.empty() && deck < 1 && b.height_max_m > b.height_min_m + 10.0;
@@ -208,7 +223,7 @@ std::vector<std::string> write_snis(const World &world, const BakedWorld &b, con
                     // against calm silky streaks (g) from the cloud-top normal relief.
                     float m[4];
                     sample_map(top_normal, n, e.x, e.y, e.z, m);
-                    const double billow = std::clamp(std::hypot(double(m[0]), double(m[1])) * 12.0 + 0.25, 0.0, 1.0);
+                    const double billow = std::clamp(std::hypot(double(m[0]), double(m[1])) * billow_gain + 0.25, 0.0, 1.0);
                     detail[k * 4 + 0] = byte(billow);
                     detail[k * 4 + 1] = byte(1.0 - billow);
                     detail[k * 4 + 2] = 0;
