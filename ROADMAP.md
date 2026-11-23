@@ -196,6 +196,11 @@ The real simulation, as its own step after wet worlds first work (`DESIGN.md
       every ringed fluid_advect description, `tests/test_rings.cpp`)
 - [~] The ring texture and its radii in every export layout (`NAME_ring.png` and
       `_world.json` radii; not yet ring_atlas.py's game rows)
+- [ ] A backlit ring's glow, checked against photographs of Saturn from behind (the
+      dense B ring dark, the thin rings bright). A first try in pbr_lab (Henyey-Greenstein
+      phases, pbr-lab 90ecc5d6) made the whole ring glow, lost the blind round
+      `ecumene-blind/2026-11-22-review-fixes` and was reverted (pbr-lab 474d0d42). Render
+      single planets with `--control moon-distance=0 --control ring-polar=on`.
 
 ## The triad
 
