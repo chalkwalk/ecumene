@@ -74,3 +74,18 @@ deck; deriving the deck is for step 4.
 Seeds of the twins stay inside their kind (spread within a file 0.0 to 0.94, median
 novelty 0.36). Variety between worlds is still what the files say: a description only
 reaches new worlds once step 3 draws the physical keys themselves.
+
+## Step 3: drawn worlds (2026-11-23)
+
+`tools/sheet.py step3-draw --draw 42`: 42 worlds from `ecumene draw 1..42`, about six a
+class. Spread 2.55, median novelty against the 36 known worlds 0.62 (max 1.25). Every
+world reads as a place, and a seed now gives a different kind of world, not the same one
+rearranged; but in structure the drawn set is still less spread than the hand-written one
+(2.95). What holds it back, in grey:
+- the six veiled worlds are blank: thick clear air gets a plain veil, not a cloud deck
+  (Venus's twin showed the same). A deck from the conditions is step 4's first process.
+- the cold giants (methane tops at 50 to 65 K) are nearly blank, as Uranus is: right,
+  but alike.
+- volcanic moons have lava but no sulfur or calderas, and dusty worlds are all Mars:
+  the one-world switches (step 4) are what would set them apart.
+Scored in `ecumene-blind/2026-11-23-drawn` (does each read as a place that formed?).

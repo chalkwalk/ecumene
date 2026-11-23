@@ -166,6 +166,13 @@ knobs it means to override, and `ecumene derive` shows each one as derived or se
 | air, water, temperature, `composition.atmosphere` | `dust`, `rust` (oxidising gas), `caps`, `clouds`, `dust_storms`, `valleys`, `erosion` |
 | a giant's cloud-top temperature, mass, gravity and age | `turbulence` (what it emits), `activity` (the share from inside), `haze` (cold tops, weak gravity, thinned by convection) |
 
+`ecumene draw SEED` (`src/core/draw.cpp`) writes a whole world of physical keys only,
+drawn in formation order: the star, a class (airless, icy, dusty, wet, volcanic, veiled,
+giant; equal weights, for variety, not exoplanet statistics), size and density, light,
+ices, air kept or lost by escape, water, age, tides, locking, spin and tilt. The class
+is a comment, never a key, so derivation makes the look and drawn worlds take every
+later improvement to it. `tools/sheet.py --draw N` sheets them.
+
 Twins with physical keys only (`worlds/twins/`) are baked beside the hand-written files;
 how near they come is a test, not a target (`PRINCIPLES §6`).
 
