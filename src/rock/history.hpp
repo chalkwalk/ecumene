@@ -23,6 +23,12 @@ std::vector<float> rain_field(const Grid &g, double strength, double hadley_deg,
 // Earth's radius scale), with no kinks along any grid's lines. `n` is h's size.
 std::vector<float> broad_height(const Grid &g, const std::vector<float> &h, int n);
 
+// The belts' uplift at time t (uplift_km_myr), as crust bends: smoothed over
+// about 100 km, so it does not jump where a texel's nearest boundary changes.
+struct Plates;
+struct Belt;
+std::vector<float> tectonic_uplift(const Plates &p, const std::vector<Belt> &b, const Grid &g, double t_myr);
+
 struct HistoryInput {
     uint32_t seed = 1;
     double radius_km = 6371;

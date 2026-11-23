@@ -587,6 +587,29 @@ void broad()
     CHECK(k > 6 && worst < 3 * (sum / k));
 }
 
+// uplift_is_continuous: where a texel's nearest boundary changes from an
+// active belt to an idle one, the uplift does not jump (it cut straight
+// walls and trenches over the history). Over a world's whole span.
+void continuous()
+{
+    Grid g = make_grid(256, 6371);   // the history's grid: a texel is 39 km, under every belt's width
+    Plates p = make_plates(g, 11, 1);
+    std::vector<Belt> b = belts(p, 11, 200);
+    double worst = 0;
+    for (double t = 5; t < 200; t += 30) {
+        std::vector<float> u = tectonic_uplift(p, b, g, t);
+        const double top = std::max(1e-6, double(*std::max_element(u.begin(), u.end())));
+        for (uint32_t i = 0; i < u.size(); i++) {
+            uint32_t nb[8];
+            const int k = neighbours(g, i, nb);
+            for (int q = 0; q < k; q++)
+                worst = std::max(worst, std::abs(double(u[i]) - u[nb[q]]) / top);
+        }
+    }
+    std::fprintf(stderr, "uplift: largest step between neighbours %.2f of the peak\n", worst);
+    CHECK(worst < 0.4);   // a 100 km belt's flank changes by a third of its peak a texel
+}
+
 void history()
 {
     // resample_round_trip
@@ -725,6 +748,7 @@ int main()
     stepping();
     plates();
     broad();
+    continuous();
     history();
     return test_result("landscape");
 }

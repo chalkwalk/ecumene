@@ -125,6 +125,17 @@ std::vector<float> broad_height(const Grid &g, const std::vector<float> &h, int 
     return v;
 }
 
+std::vector<float> tectonic_uplift(const Plates &p, const std::vector<Belt> &b, const Grid &g, double t_myr)
+{
+    constexpr double BEND_KM = 100;   // crust bends over about this much
+    std::vector<float> u = uplift_km_myr(p, b, g, t_myr);
+    const double texel_km = g.radius_km * M_PI / 2 / g.n;
+    const int passes = std::clamp(int(std::lround(std::pow(BEND_KM / texel_km, 2) / 1.33)), 2, 30);
+    for (int k = 0; k < passes; k++)
+        average(g, u);
+    return u;
+}
+
 std::vector<float> erodibility(int n, uint32_t seed, double contrast)
 {
     std::vector<Vec3> dir(std::size_t(6) * std::size_t(n) * std::size_t(n));
@@ -180,7 +191,7 @@ History run_history(const HistoryInput &in)
     const std::vector<float> erod = erodibility(n, in.seed, in.erodibility_contrast);
 
     auto uplift = [&](double t) {
-        std::vector<float> u = uplift_km_myr(plates, windows, g, t);
+        std::vector<float> u = tectonic_uplift(plates, windows, g, t);
         for (float &v : u)
             v = float(v * active);
         return u;
