@@ -123,3 +123,8 @@ scattered playas, some none. Novelty rose on drawn_12, 17, 20, 25, 38 and 42 and
 16 and 21. A first pass with 0.15 km and a mottled crust (`step5a-draw`) drowned four
 dusty worlds in grey that read as cratered moons (median 0.70); the sheet ruled the
 shallower, smoother flats.
+
+Tried and reverted: impact history from the seed (largest basin, crater slope, dichotomy;
+`step5b-draw`): median novelty fell to 0.67 and the airless worlds still read alike. See
+`docs/superpowers/plans/2026-11-23-impact-history.md`. The airless look-alikes differ
+mostly in colour and albedo, which the grey-matched measure can't see.

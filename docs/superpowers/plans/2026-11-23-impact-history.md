@@ -48,3 +48,7 @@
 
 - [ ] **Step 1:** Run `tools/sheet.py step5b-draw --draw 42`. Compare with `step5-draw` (spread 2.39, median novelty 0.745), especially the airless cells.
 - [ ] **Step 2:** Add a DESIGN §5 row and a baseline section. Commit and push.
+
+## Outcome (2026-11-23 04:27): reverted
+
+The sheet (`step5b-draw`) measured a loss: median novelty 0.745 to 0.67, and the airless worlds' mean 0.52 to 0.48. The spread was flat at 2.40. In the renders the airless worlds still read as one grey Moon. The basin and slope barely show at sheet scale, and no dichotomy is visible. What tells real airless worlds apart is mostly colour and albedo: dark carbonaceous, bright basaltic (Vesta), Mercury's grey. The sheet's grey-matched features can't see those, so a gain there needs a colour feature in the measure first.
