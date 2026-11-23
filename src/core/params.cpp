@@ -91,7 +91,13 @@ const std::vector<Param> &world_params()
         {"body.tidally_locked", K::Boolean, "", 0, 0,
          "One face always toward the star: a day side and a night side instead of bands.", true},
         {"body.age_gyr", K::Number, "Gyr", 0.01, 13,
-         "Age. Older surfaces carry more craters and more weathering.", false},
+         "Age (default 4.5). Older: more craters, softer ones, fewer rays, and a cooler interior, so less "
+         "lava, fewer shields and rifts; a younger giant is more active.",
+         true},
+        {"body.tidal_heating", K::Number, "Io = 1", 0, 3,
+         "Heat from tides (default 0). Resurfaces the world with lava, erases craters, and drives the ices "
+         "out of the crust.",
+         true},
 
         {"star.insolation", K::Number, "Earth = 1", 0.0001, 5000,
          "Light received. Sets temperature, and through it clouds, ice and seas.", true},
@@ -110,11 +116,22 @@ const std::vector<Param> &world_params()
          "Haze, as optical depth per bar beyond the clear gas's 0.1: photochemical smog such as Titan's "
          "(about 4). It veils the surface and turns a plain veil from blue to orange.",
          true},
-        {"composition.atmosphere", K::Text, "", 0, 0, "The main gas: \"co2\", \"n2\", \"h2\", ...", false},
+        {"composition.atmosphere", K::Text, "", 0, 0,
+         "The main gas: \"co2\", \"n2\", \"h2\", ... Oxidising air (co2, o2, h2o, so2) rusts the dust; "
+         "reducing (h2, ch4, nh3) doesn't.",
+         true},
+        {"composition.ice", K::Number, "", 0, 1,
+         "Ice in the crust, 0 rock to 1 ice. Default: from how cold the world is without air (the ice line), "
+         "less with tidal heating. Brightens the crust and softens its relief and craters.",
+         true},
 
-        {"history.crater_density", K::Number, "", 0, 1, "0 a young surface, 1 saturated with craters.", false},
-        {"history.volcanism", K::Number, "", 0, 1, "How much of the surface lava has flooded and built.", false},
-        {"history.tectonics", K::Number, "", 0, 1, "How far the crust has been cracked, folded and moved.", false},
+        {"history.crater_density", K::Number, "", 0, 1,
+         "Craters the world has met, 0 none to 1 saturated, before resurfacing. Default: from the age.", true},
+        {"history.volcanism", K::Number, "", 0, 1,
+         "How much the interior has erupted over the world's life. Default: from its size and tidal heating.",
+         true},
+        {"history.tectonics", K::Number, "", 0, 1,
+         "Plate tectonics: continents, and craters recycled. Default: a hot interior with water.", true},
     };
     static const bool giants = (add_giant_params(params), add_rock_params(params), true);
     (void)giants;

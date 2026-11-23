@@ -8,6 +8,7 @@
 #include "core/glow.hpp"
 #include "flow/giant.hpp"
 #include "flow/rings.hpp"
+#include "rock/rocky.hpp"
 
 namespace ecumene {
 
@@ -39,17 +40,6 @@ double number(const World &w, const char *key, double fallback)
     return it == w.numbers.end() ? fallback : it->second;
 }
 
-bool has_prefix(const World &w, const char *prefix)
-{
-    for (const auto &[k, v] : w.numbers)
-        if (k.rfind(prefix, 0) == 0)
-            return true;
-    for (const auto &[k, v] : w.texts)
-        if (k.rfind(prefix, 0) == 0)
-            return true;
-    return false;
-}
-
 // Mean temperature at a latitude (rock_surface.comp's, without the lapse rate).
 double surface_k_at(double mean_k, double hadley, double sin_lat)
 {
@@ -57,7 +47,35 @@ double surface_k_at(double mean_k, double hadley, double sin_lat)
     return mean_k * (1 + contrast / 288 * (1.0 / 3 - sin_lat * sin_lat));
 }
 
+// Ice line: the crust is icy where the airless world is colder than this.
+constexpr double ICE_LINE_K = 190, ICE_LINE_SPAN_K = 50;   // Callisto 0.6, Ceres ~0.5, Mars 0
+constexpr double ICE_MAX = 0.6;
+constexpr double ICE_LOST_TIDAL = 0.6;                      // tidal heating that drives it all out (Io)
+
 }   // namespace
+
+double physical(const World &world, const char *key)
+{
+    static const std::map<std::string, double> defaults = {
+        {"body.age_gyr", 4.5},          {"body.tidal_heating", 0},        {"composition.water", 0},
+        {"composition.atmosphere_bar", 0}, {"star.insolation", 1},        {"body.gravity", 1.62},
+        {"body.radius_km", 1737}};
+    auto d = defaults.find(key);
+    return number(world, key, d == defaults.end() ? 0.0 : d->second);
+}
+
+std::map<std::string, double> derive_rock_knobs(const World &world)
+{
+    std::map<std::string, double> k;
+    const double t0 = mean_surface_k(physical(world, "star.insolation"), 0);
+    const double tidal = physical(world, "body.tidal_heating");
+    k["ice"] = world.numbers.count("composition.ice")
+                   ? physical(world, "composition.ice")
+                   : ICE_MAX * smooth01((ICE_LINE_K - t0) / ICE_LINE_SPAN_K) * (1 - smooth01(tidal / ICE_LOST_TIDAL));
+    return k;
+}
+
+std::map<std::string, double> derive_giant_knobs(const World &) { return {}; }
 
 double mean_surface_k(double insolation, double atmosphere_bar)
 {
@@ -109,7 +127,7 @@ std::string derive_report(const World &world)
         out += line;
         out += '\n';
     };
-    const bool rocky = has_prefix(world, "rock.");
+    const bool rocky = is_rocky(world);
     const bool giant = is_giant(world);
     const double insolation = number(world, "star.insolation", 1);
     const double radius = number(world, "body.radius_km", 0);
@@ -162,6 +180,20 @@ std::string derive_report(const World &world)
             add("%-26s %.3g %.3g %.3g", "glow, rgb", glow[0], glow[1], glow[2]);
         out += "gasgiant options           " + o.options + "\n";
     }
+    // The knobs: each derived from the physical keys, or set by the file.
+    auto knob_lines = [&](const char *prefix, const std::map<std::string, double> &derived,
+                          const std::map<std::string, double> &used) {
+        for (const auto &[key, v] : used) {
+            const std::string full = std::string(prefix) + key;
+            const bool set = world.numbers.count(full) > 0;
+            if (set || derived.count(key))
+                add("%-26s %.4g (%s)", full.c_str(), v, set ? "set" : "derived");
+        }
+    };
+    if (rocky)
+        knob_lines("rock.", derive_rock_knobs(world), rocky_description(world).values);
+    if (giant)
+        knob_lines("giant.", derive_giant_knobs(world), giant_description(world).values);
     if (number(world, "giant.rings", 0) >= 1) {
         flow::Ring r = flow::make_ring(giant_description(world));
         add("%-26s %.2f to %.2f planet radii (Roche limit %.2f), ice %.2f", "ring", r.inner, r.outer, r.roche,

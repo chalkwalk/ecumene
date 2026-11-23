@@ -4,6 +4,7 @@
 // space of worlds has no seams (docs/unified_space.md).
 #pragma once
 
+#include <map>
 #include <string>
 
 #include "core/world.hpp"
@@ -45,6 +46,18 @@ struct Visibility {
     double haze_share = 0;   // of tau
 };
 Visibility surface_visibility(const World &world);
+
+// A physical key's value, or its default when the file leaves it out:
+// body.age_gyr 4.5, body.tidal_heating 0, composition.water 0,
+// composition.atmosphere_bar 0, star.insolation 1, body.gravity 1.62,
+// body.radius_km 1737 (the Moon's); other keys 0.
+double physical(const World &world, const char *key);
+// The knobs a world's physical keys imply (docs/superpowers/plans/
+// 2026-11-22-physics-drives-knobs.md, DESIGN.md §5), keyed as rock_params()
+// and giant_params() are, without the prefix. The descriptions lay these
+// down first and the file's own `rock.*` / `giant.*` keys over them.
+std::map<std::string, double> derive_rock_knobs(const World &world);
+std::map<std::string, double> derive_giant_knobs(const World &world);
 
 // Everything above for one world, as text, one quantity a line.
 std::string derive_report(const World &world);

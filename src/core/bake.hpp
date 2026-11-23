@@ -1,7 +1,8 @@
 // Turning a world file into its maps (DESIGN.md §1, §6). A world with
 // `giant.*` keys is a gas giant, baked by the flow (src/flow/); one with
-// `rock.*` keys a rocky world (src/rock/); any other is the empty bake,
-// smooth grey.
+// `rock.*` keys, or a body and no `giant.*` keys, a rocky world (src/rock/);
+// any other is the empty bake, smooth grey. Knobs a file leaves out are
+// derived from its physical keys (core/derive.hpp); explicit keys win.
 #pragma once
 
 #include <memory>
@@ -12,6 +13,10 @@
 #include "core/world.hpp"
 #include "flow/giant.hpp"
 #include "flow/rings.hpp"
+
+namespace ecumene::rock {
+struct RockyDescription;   // rock/rocky.hpp, which includes this
+}
 
 namespace ecumene {
 
@@ -56,7 +61,11 @@ BakedWorld bake_world(Device &device, const World &world, int size, const BakeOp
 bool is_giant(const World &world);
 bool is_rocky(const World &world);
 // The gas giant a world describes: its `giant.*` keys, the body's size, day
-// and gravity, and the seed.
-flow::GiantDescription giant_description(const World &world);
+// and gravity, and the seed; with derive, the knobs it leaves out from its
+// physical keys first (false: the model's own defaults, as fluid_advect had).
+flow::GiantDescription giant_description(const World &world, bool derive = true);
+// The rocky world a world describes: the knobs derived from its physical
+// keys, then its `rock.*` keys, the body's size and gravity, and the seed.
+rock::RockyDescription rocky_description(const World &world);
 
 }   // namespace ecumene

@@ -243,7 +243,7 @@ int main(int argc, char **argv)
                       {"wave_trains", 0.0},
                       {"outbreaks", 0.0}}},
                     {"neptune", {{"hue", 12.0}, {"saturation", 1.4}}}};
-                GiantDescription d = giant_description(w);
+                GiantDescription d = giant_description(w, false);   // the model, not derived defaults
                 if (auto dep = departures.find(w.name); dep != departures.end())
                     for (const auto &[key, was] : dep->second)
                         d.values[key] = was;

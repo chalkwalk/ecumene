@@ -315,12 +315,15 @@ static double star_temperature_k(const std::string &t, const std::string &world_
     return 5778.0;
 }
 
+}   // namespace
+
 // A rocky world's description: its `rock.*` keys, the body's size and
 // gravity, and the seed.
 rock::RockyDescription rocky_description(const World &world)
 {
     rock::RockyDescription d;
     d.seed = world.seed;
+    d.values = derive_rock_knobs(world);   // explicit keys, below, override
     for (const auto &[k, v] : world.numbers) {
         if (k.rfind("rock.", 0) == 0)
             d.values[k.substr(5)] = v;
@@ -348,6 +351,8 @@ rock::RockyDescription rocky_description(const World &world)
     return d;
 }
 
+namespace {
+
 }   // namespace
 
 // A giant: one with non-ring giant.* keys, or (physical keys first) a world
@@ -366,12 +371,19 @@ bool is_giant(const World &world)
     return has_giant_body(world.numbers) || has_giant_body(world.flags) || has_giant_body(world.texts) ||
            (!rocky && envelope_share(number(world, "body.radius_km", 0)) > 0);
 }
-bool is_rocky(const World &world) { return has_table(world, "rock."); }
+bool is_rocky(const World &world)
+{
+    // A body with no giant keys and no envelope is a rocky world: its knobs
+    // come from its physical keys (derive_rock_knobs).
+    return has_table(world, "rock.") || (!is_giant(world) && world.numbers.count("body.radius_km"));
+}
 
-flow::GiantDescription giant_description(const World &world)
+flow::GiantDescription giant_description(const World &world, bool derive)
 {
     flow::GiantDescription d;
     d.seed = world.seed;
+    if (derive)
+        d.values = derive_giant_knobs(world);   // explicit keys, below, override
     for (const auto &[k, v] : world.numbers) {
         if (k.rfind("giant.", 0) == 0)
             d.values[k.substr(6)] = v;

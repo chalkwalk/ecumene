@@ -6,7 +6,9 @@
 #include <string>
 
 #include "check.hpp"
+#include "core/bake.hpp"
 #include "core/derive.hpp"
+#include "rock/rocky.hpp"
 #include "core/params.hpp"
 #include "core/world.hpp"
 
@@ -88,7 +90,31 @@ void derived()
     World w = parse_world("look = 1\n[body]\nradius_km = 6371\n[composition]\natmosphere_bar = 1\nhaze = 0.1\n", "t");
     Visibility v = surface_visibility(w);
     CHECK(near(v.tau, 0.2) && near(v.haze_share, 0.5) && near(v.visible, std::exp(-0.4)));
-    CHECK(derive_report(w).find("surface seen") == std::string::npos);   // no rock.*: not rocky
+    CHECK(derive_report(w).find("surface seen") != std::string::npos);   // a body alone: rocky
+}
+
+// The physical description sets the knobs a world file leaves out
+// (docs/superpowers/plans/2026-11-22-physics-drives-knobs.md); an explicit key wins.
+World physical_world(const std::string &body)
+{
+    return parse_world("look = 1\n" + body, "t");
+}
+
+void knobs()
+{
+    // grey_stays_empty
+    World grey = physical_world("");
+    CHECK(!is_rocky(grey) && !is_giant(grey));
+    // physical_only_is_rocky
+    World mars = physical_world("[body]\nradius_km = 3390\n");
+    CHECK(is_rocky(mars) && !is_giant(mars));
+    World big = physical_world("[body]\nradius_km = 71492\n");
+    CHECK(is_giant(big) && !is_rocky(big));
+    // explicit_rock_key_wins
+    const std::string callisto = "[body]\nradius_km = 2410\ngravity = 1.24\n[star]\ninsolation = 0.0369\n";
+    CHECK(std::abs(rocky_description(physical_world(callisto)).values.at("ice") - 0.6) < 0.05);
+    CHECK(rocky_description(physical_world(callisto + "[rock]\nice = 0.1\n")).values.at("ice") == 0.1);
+    CHECK(derive_report(physical_world(callisto)).find("rock.ice") != std::string::npos);
 }
 
 }   // namespace
@@ -98,6 +124,7 @@ int main(int argc, char **argv)
     basics();
     table();
     derived();
+    knobs();
     if (argc > 1)
         shipped_worlds(argv[1]);
     return test_result("world");
