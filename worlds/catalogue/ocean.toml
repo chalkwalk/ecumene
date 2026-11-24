@@ -8,6 +8,8 @@ name = "ocean"
 radius_km = 7100.0
 gravity = 10.8
 obliquity_deg = 12.0
+rotation_hours = 24.0   # pinned: the value before the seed drew it
+tidally_locked = false   # pinned: the value before the seed drew it
 
 [star]
 insolation = 1.15

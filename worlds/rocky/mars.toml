@@ -11,6 +11,8 @@ insolation = 0.431      # Earth = 1 (1.524 AU)
 radius_km = 3390.0
 gravity = 3.71
 obliquity_deg = 25.19
+rotation_hours = 24.0   # pinned: the value before the seed drew it
+tidally_locked = false   # pinned: the value before the seed drew it
 
 [composition]
 atmosphere_bar = 0.006   # CO2, 6 mbar

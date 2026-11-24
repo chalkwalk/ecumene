@@ -200,8 +200,7 @@ Drawn draw_world(uint32_t seed)
         sub, b.s);
     put("\n[body]\nradius_km = %.6g\ngravity = %.6g\nage_gyr = %.4g\nrotation_hours = %.5g\nobliquity_deg = %.4g\n",
         b.r, b.g, b.age, rot, obliquity);
-    if (locked)
-        t += "tidally_locked = true\n";
+    t += locked ? "tidally_locked = true\n" : "tidally_locked = false\n";
     if (b.tidal > 0)
         put("tidal_heating = %.4g\n", b.tidal);
     if (cls != DrawClass::Giant) {

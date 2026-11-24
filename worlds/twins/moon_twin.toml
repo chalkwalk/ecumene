@@ -11,3 +11,5 @@ insolation = 1      # Earth = 1 (1 AU)
 radius_km = 1737.0
 gravity = 1.62
 obliquity_deg = 1.54   # to the ecliptic
+rotation_hours = 24.0   # pinned: the value before the seed drew it
+tidally_locked = false   # pinned: the value before the seed drew it

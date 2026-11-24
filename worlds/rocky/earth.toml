@@ -7,6 +7,9 @@ name = "earth"
 [body]
 radius_km = 6371.0
 gravity = 9.81
+rotation_hours = 24.0   # pinned: the value before the seed drew it
+obliquity_deg = 23.44   # pinned: the value before the seed drew it
+tidally_locked = false   # pinned: the value before the seed drew it
 
 [star]
 insolation = 1.0

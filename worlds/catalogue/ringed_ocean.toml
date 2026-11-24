@@ -13,6 +13,8 @@ spectral_type = "G2"
 radius_km = 7200.0
 gravity = 11.2
 obliquity_deg = 24.0
+rotation_hours = 24.0   # pinned: the value before the seed drew it
+tidally_locked = false   # pinned: the value before the seed drew it
 
 [composition]
 water = 3.2

@@ -63,10 +63,20 @@ void table()
 void shipped_worlds(const char *dir)
 {
     int n = 0;
-    for (const auto &e : std::filesystem::directory_iterator(dir))
+    for (const auto &e : std::filesystem::recursive_directory_iterator(dir))
         if (e.path().extension() == ".toml") {
             World w = load_world(e.path().string());
+            if (!w.warnings.empty())
+                std::fprintf(stderr, "%s: %s\n", e.path().c_str(), w.warnings[0].c_str());
             CHECK(w.warnings.empty());
+            // spin_pinned: no shipped world leaves its spin to the seed (stage 1
+            // pinned today's values, so no world changed look when the seed began
+            // to draw them).
+            const bool pinned = w.numbers.count("body.rotation_hours") && w.numbers.count("body.obliquity_deg") &&
+                                w.flags.count("body.tidally_locked");
+            if (!pinned)
+                std::fprintf(stderr, "%s: spin not pinned\n", e.path().c_str());
+            CHECK(pinned);
             ++n;
         }
     CHECK(n > 0);
@@ -337,6 +347,7 @@ void draws()
             CHECK(false);
         }
         CHECK(d.text.find("rock.") == std::string::npos && d.text.find("[rock]") == std::string::npos);
+        CHECK(d.text.find("tidally_locked = ") != std::string::npos);   // draw_sets_lock
         CHECK(d.text.find("[giant]") == std::string::npos && d.text.find("[history]") == std::string::npos);
         if (seed >= 1)
             count[d.cls]++;

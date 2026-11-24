@@ -8,6 +8,8 @@ name = "arid_eyeball"
 radius_km = 6200.0
 gravity = 9.5
 tidally_locked = true
+rotation_hours = 24.0   # pinned: the value before the seed drew it
+obliquity_deg = 23.44   # pinned: the value before the seed drew it
 
 [star]
 insolation = 1.45

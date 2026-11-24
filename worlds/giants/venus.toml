@@ -12,6 +12,8 @@ insolation = 1.91      # Earth = 1 (0.723 AU)
 radius_km = 6052.0
 rotation_hours = 96.0
 gravity = 8.87
+obliquity_deg = 23.44   # pinned: the value before the seed drew it
+tidally_locked = false   # pinned: the value before the seed drew it
 
 [giant]
 temperature = 230.0

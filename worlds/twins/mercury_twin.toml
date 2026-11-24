@@ -10,3 +10,6 @@ insolation = 6.67      # Earth = 1 (0.387 AU)
 [body]
 radius_km = 2440.0
 gravity = 3.7
+rotation_hours = 24.0   # pinned: the value before the seed drew it
+obliquity_deg = 23.44   # pinned: the value before the seed drew it
+tidally_locked = false   # pinned: the value before the seed drew it

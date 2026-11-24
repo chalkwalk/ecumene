@@ -8,6 +8,8 @@ name = "lava_eyeball"
 radius_km = 7400.0
 gravity = 12.5
 tidally_locked = true
+rotation_hours = 24.0   # pinned: the value before the seed drew it
+obliquity_deg = 23.44   # pinned: the value before the seed drew it
 
 [star]
 insolation = 520.0

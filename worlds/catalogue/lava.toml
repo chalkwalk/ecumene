@@ -8,6 +8,8 @@ name = "lava"
 radius_km = 7200.0
 gravity = 12.2
 obliquity_deg = 2.0
+rotation_hours = 24.0   # pinned: the value before the seed drew it
+tidally_locked = false   # pinned: the value before the seed drew it
 
 [star]
 insolation = 1800.0

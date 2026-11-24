@@ -9,6 +9,8 @@ name = "eyeball"
 radius_km = 6800.0
 gravity = 10.8
 tidally_locked = true
+rotation_hours = 24.0   # pinned: the value before the seed drew it
+obliquity_deg = 23.44   # pinned: the value before the seed drew it
 
 [star]
 insolation = 0.74

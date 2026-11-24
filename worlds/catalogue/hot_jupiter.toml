@@ -9,6 +9,7 @@ radius_km = 88000.0
 rotation_hours = 36.0
 gravity = 16.0
 obliquity_deg = 1.5
+tidally_locked = false   # pinned: the value before the seed drew it
 
 [giant]
 temperature = 1650.0

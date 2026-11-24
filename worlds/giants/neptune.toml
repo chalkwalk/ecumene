@@ -11,6 +11,7 @@ radius_km = 24764.0
 rotation_hours = 16.11
 obliquity_deg = 28.32   # the pole's tilt to the orbit; read by exports, not the bake
 gravity = 11.15
+tidally_locked = false   # pinned: the value before the seed drew it
 
 [giant]
 temperature = 72.0

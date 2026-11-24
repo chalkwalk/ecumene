@@ -14,6 +14,7 @@ radius_km = 6052.0
 rotation_hours = 96.0
 gravity = 8.87
 obliquity_deg = 177.36   # retrograde: the pole's tilt to the orbit
+tidally_locked = false   # pinned: the value before the seed drew it
 
 [composition]
 atmosphere_bar = 92.0
