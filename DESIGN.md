@@ -417,6 +417,15 @@ sheet of known worlds alone, to the nearest other). The baseline is
 measure the random-world work (`docs/superpowers/specs/2026-11-22-random-world-diversity-design.md`);
 they explain what the sheets show and never replace them (`PRINCIPLES §2`).
 
+`tools/oblique.py` (2026-11-24) shows a window of a bake's land as landforms: a 3D view
+looking north at 35 degrees down, heights exaggerated (40x by default, the same for all
+compared), grey clay and a flat sea, under a low sun with cast shadows that turns once
+round (a video) or stands in the four quarters (a still sheet, for marking in a round).
+Close-ups for judging land are lit this way, not by one fixed light: a single light makes
+the ridges running across it stand out and hides those along it, which reads as a
+direction the land doesn't have (the round `2026-11-24-grid` saw south-west to
+north-east lines from a north-west light).
+
 ## 11. Worlds
 
 A preset is a starting description. The first set, by the layers they use:
