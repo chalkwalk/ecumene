@@ -7,9 +7,9 @@ name = "earth_twin"
 [body]
 radius_km = 6371.0
 gravity = 9.81
-rotation_hours = 24.0   # pinned: the value before the seed drew it
-obliquity_deg = 23.44   # pinned: the value before the seed drew it
-tidally_locked = false   # pinned: the value before the seed drew it
+rotation_hours = 23.93   # the sidereal day
+obliquity_deg = 23.44   # to its orbit
+tidally_locked = false   # to the Sun, no
 
 [star]
 insolation = 1.0

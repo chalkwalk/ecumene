@@ -79,6 +79,12 @@ void shipped_worlds(const char *dir)
             if (!pinned)
                 std::fprintf(stderr, "%s: spin not pinned\n", e.path().c_str());
             CHECK(pinned);
+            // real_spin: the real bodies turn as they do.
+            const std::string stem = e.path().stem().string();
+            if (stem.rfind("mercury", 0) == 0)
+                CHECK(spin(w).rotation_h > 1000);   // once in 58.6 days
+            if (stem.rfind("moon", 0) == 0)
+                CHECK(spin(w).rotation_h > 600 && !spin(w).locked);   // locked to Earth, not to the Sun
             ++n;
         }
     CHECK(n > 0);

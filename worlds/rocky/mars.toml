@@ -10,9 +10,9 @@ insolation = 0.431      # Earth = 1 (1.524 AU)
 [body]
 radius_km = 3390.0
 gravity = 3.71
-obliquity_deg = 25.19
-rotation_hours = 24.0   # pinned: the value before the seed drew it
-tidally_locked = false   # pinned: the value before the seed drew it
+obliquity_deg = 25.19   # to its orbit
+rotation_hours = 24.62   # the sidereal day
+tidally_locked = false   # to the Sun, no
 
 [composition]
 atmosphere_bar = 0.006   # CO2, 6 mbar

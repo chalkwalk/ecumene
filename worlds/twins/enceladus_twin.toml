@@ -11,6 +11,6 @@ insolation = 0.011      # Earth = 1 (9.54 AU, with Saturn)
 radius_km = 252.0
 gravity = 0.113
 tidal_heating = 0.3    # Io = 1
-rotation_hours = 24.0   # pinned: the value before the seed drew it
-obliquity_deg = 23.44   # pinned: the value before the seed drew it
-tidally_locked = false   # pinned: the value before the seed drew it
+rotation_hours = 32.89   # under the Sun: its orbit about the planet
+obliquity_deg = 26.7   # to the Sun's light, as its planet's
+tidally_locked = false   # to the Sun, no
