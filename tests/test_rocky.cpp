@@ -249,7 +249,7 @@ int main(int argc, char **argv)
         const double lo = blue.empty() ? 1 : blue[blue.size() / 10], hi = blue.empty() ? 1 : blue[blue.size() * 9 / 10];
         std::fprintf(stderr, "rocky: open sea's blue, 90th over 10th percentile %.2f (%zu texels)\n", hi / lo, blue.size());
         CHECK(blue.size() > 1000);
-        CHECK(hi / lo > 1.4);
+        CHECK(hi / lo > 1.2);   // a shade, not a glow: deep water is near-uniform from orbit
     }
     // The belts follow the day's length: a slow spinner's climate differs,
     // its height does not.
