@@ -149,6 +149,15 @@ void heat_and_age()
     CHECK(K("[body]\nradius_km = 1737\ngravity = 1.62\ntidal_heating = 1\n").at("craters") < moon.at("craters"));
     // explicit_history_key_wins
     CHECK(K(EARTH + "[history]\ntectonics = 0\n").at("continents") == 0);
+    // plates_bar_a_tharsis: a lid that moves carries a plume's volcanoes
+    // away as a chain, so no one bulge grows; set or derived, plates of any
+    // strength leave no giant shields (the catalogue desert grew one).
+    const std::string DESERT = "[body]\nradius_km = 5900\ngravity = 8.6\n[star]\ninsolation = 1.35\n"
+                               "[composition]\natmosphere_bar = 0.75\nwater = 0.08\n";
+    CHECK(rocky_description(physical_world(DESERT + "[rock]\ncontinents = 0.35\n")).values.at("shields") == 0);
+    CHECK(K(DESERT + "[history]\ntectonics = 0.35\n").at("shields") == 0);
+    // ...nor one canyon system cracked off a bulge: its rifts are where its plates part.
+    CHECK(K(DESERT + "[history]\ntectonics = 0.35\n").at("rift") == 0);
 }
 
 const std::string MARS = "[body]\nradius_km = 3390\ngravity = 3.71\n[star]\ninsolation = 0.431\n"

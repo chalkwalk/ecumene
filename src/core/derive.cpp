@@ -72,6 +72,7 @@ constexpr double DEGRADE_MOON = 0.6;                 // at 4.5 Gyr, airless rock
 constexpr double RAYS_MOON = 0.05, RAYS_AIR_BAR = 0.001;
 constexpr double FLOOD_EARLY = 0.6, FLOOD_SPAN = 0.3; // late floods on a world still hot (Venus 0.9)
 constexpr int SHIELDS_MAX = 6;
+constexpr double SHIELDS_LID = 0.15;   // plates past this and no lid stands still enough (shields, their rift)
 constexpr double SHIELD_FROM = 0.3, SHIELD_SPAN = 0.5, RIFT_FROM = 0.4, RIFT_SPAN = 0.2;   // Mars cracks (0.53), Mercury (0.38) doesn't
 constexpr double MOON_GRAVITY = 1.62, ROUGH_GRAVITY_EXP = 0.2, ICE_SMOOTHS = 0.6;
 // Air and water. Dust: thin air (from ~3 mbar) lifts it on a dry world;
@@ -153,7 +154,9 @@ std::map<std::string, double> derive_rock_knobs(const World &world)
 
     const double age = std::max(physical(world, "body.age_gyr"), 0.01);
     const double bar = physical(world, "composition.atmosphere_bar"), water = physical(world, "composition.water");
-    const double ice = k["ice"], now = heat_now(world), plates = tectonics(world);
+    // A world file's own continents are its plates: the rest follows from them.
+    const double ice = k["ice"], now = heat_now(world),
+                 plates = world.numbers.count("rock.continents") ? physical(world, "rock.continents") : tectonics(world);
     const double erupted = world.numbers.count("history.volcanism")
                                ? physical(world, "history.volcanism")
                                : smooth01((heat_past(world) - ERUPT_FROM) / ERUPT_SPAN);
@@ -181,8 +184,12 @@ std::map<std::string, double> derive_rock_knobs(const World &world)
     k["tholins"] = THOLINS_MAX * smooth01((THOLINS_K - t0) / THOLINS_SPAN) *
                    smooth01(physical(world, "composition.atmosphere_bar") / THOLINS_BAR);
     k["flood_time"] = FLOOD_EARLY + FLOOD_SPAN * smooth01((now - 0.1) / 0.9);
-    k["shields"] = std::round(SHIELDS_MAX * smooth01((now - SHIELD_FROM) / SHIELD_SPAN) * (1 - plates) * no_lava_ice);
-    k["rift"] = smooth01((now - RIFT_FROM) / RIFT_SPAN) * (1 - plates);
+    // Giant shields need a lid that stays put over its plume (Tharsis); a
+    // moving one carries the volcanoes off as a chain (Hawaii), so plates of
+    // any strength leave none.
+    k["shields"] = std::round(SHIELDS_MAX * smooth01((now - SHIELD_FROM) / SHIELD_SPAN) *
+                              (1 - smooth01(plates / SHIELDS_LID)) * no_lava_ice);
+    k["rift"] = smooth01((now - RIFT_FROM) / RIFT_SPAN) * (1 - smooth01(plates / SHIELDS_LID));   // cracked off the bulge
     k["continents"] = plates;
     k["roughness"] = std::pow(MOON_GRAVITY / physical(world, "body.gravity"), ROUGH_GRAVITY_EXP) * (1 - ICE_SMOOTHS * ice);
 
