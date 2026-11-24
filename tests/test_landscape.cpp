@@ -1093,6 +1093,66 @@ void hardness()
         CHECK(std::isfinite(e) && e > 0);
 }
 
+Vec3 unit3(Vec3 v)
+{
+    const double l = std::sqrt(v.x * v.x + v.y * v.y + v.z * v.z);
+    return {v.x / l, v.y / l, v.z / l};
+}
+double dot3(const Vec3 &a, const Vec3 &b) { return a.x * b.x + a.y * b.y + a.z * b.z; }
+
+void boundary_normals()
+{
+    // normals_match_bisector: unwarped plates are a Voronoi split, so each
+    // boundary's normal is the tangent part of (cB - cA); the closing speed
+    // follows from it within 2% of the fastest.
+    const Grid g = make_grid(48, 6371);
+    std::vector<Plate> two(2);
+    two[0] = {unit3({1, 0.3, 0.2}), unit3({0, 0, 1}), 0.01, false};
+    two[1] = {unit3({-0.2, 1, 0.1}), unit3({1, 0, 0}), 0.008, false};
+    const Plates p = assign_plates(g, two, 0, 1);
+    double worst = 0, fastest = 0;
+    for (uint32_t t = 0; t < g.dir.size(); t++) {
+        if (p.to_boundary_km[t] > 0.6 * chord_km(g, t, g.nb[std::size_t(t) * 8]))
+            continue;   // a boundary texel: within half a texel of it
+        const Plate &A = two[p.id[t]], &B = two[1 - p.id[t]];
+        const Vec3 a = g.dir[t];
+        Vec3 n = {B.centre.x - A.centre.x, B.centre.y - A.centre.y, B.centre.z - A.centre.z};
+        const double along = dot3(n, a);
+        n = unit3({n.x - along * a.x, n.y - along * a.y, n.z - along * a.z});
+        const Vec3 va = velocity(A, a, g.radius_km), vb = velocity(B, a, g.radius_km);
+        const double want = dot3({va.x - vb.x, va.y - vb.y, va.z - vb.z}, n);
+        worst = std::max(worst, std::abs(double(p.convergence_km_myr[t]) - want));
+        fastest = std::max(fastest, std::abs(want));
+    }
+    std::fprintf(stderr, "plates: boundary closing speed off the bisector's by %.3f of the fastest\n", worst / fastest);
+    CHECK(worst < 0.02 * fastest);
+    // normals_smooth: on a world's warped plates the closing speed changes along
+    // a boundary only as fast as the boundary bends, so the steps between
+    // neighbouring boundary texels halve when the grid's texels do. A normal
+    // taken from the grid's staircase flips by as much at any size.
+    auto step90 = [](int n) {
+        const Grid g = make_grid(n, 6371);
+        const Plates w = make_plates(g, 5, 1.0);
+        double range = 0;
+        std::vector<double> steps;
+        for (uint32_t t = 0; t < g.dir.size(); t++) {
+            range = std::max(range, double(std::abs(w.convergence_km_myr[t])));
+            const double half = 0.6 * chord_km(g, t, g.nb[std::size_t(t) * 8]);
+            if (w.to_boundary_km[t] > half)
+                continue;
+            uint32_t nb[8];
+            for (int k = 0, m = neighbours(g, t, nb); k < m; k++)
+                if (w.id[nb[k]] == w.id[t] && w.boundary[nb[k]] == w.boundary[t] && w.to_boundary_km[nb[k]] <= half)
+                    steps.push_back(std::abs(w.convergence_km_myr[nb[k]] - w.convergence_km_myr[t]));
+        }
+        std::sort(steps.begin(), steps.end());
+        return steps[steps.size() * 9 / 10] / range;
+    };
+    const double coarse = step90(48), fine = step90(96);
+    std::fprintf(stderr, "plates: steps along a boundary (90th centile) %.3f of the range at 48, %.3f at 96\n", coarse, fine);
+    CHECK(coarse < 0.15 && fine < 0.65 * coarse);
+}
+
 }   // namespace
 
 int main()
@@ -1114,5 +1174,6 @@ int main()
     rock_start();
     state_history();
     hardness();
+    boundary_normals();
     return test_result("landscape");
 }

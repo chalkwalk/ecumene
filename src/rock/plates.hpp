@@ -34,6 +34,9 @@ struct Plates {
     std::vector<float> volcanic;                      // where an arc's volcanoes stand, 0 to 1: spots about 120 km apart
 };
 
+// A plate's surface velocity at unit direction p, km/Myr: its rotation about its pole.
+Vec3 velocity(const Plate &q, const Vec3 &p, double radius_km);
+
 // Seeded value-noise fBm at unit directions, about -1 to 1: `octaves` octaves
 // from `base_freq` (lattice cells per unit length) up, each twice as fine.
 std::vector<float> value_fbm(const std::vector<Vec3> &dir, uint32_t seed, double base_freq, int octaves);

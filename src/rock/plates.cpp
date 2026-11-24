@@ -54,6 +54,8 @@ Vec3 random_unit(Rng &r)
     return {s * std::cos(a), s * std::sin(a), z};
 }
 
+}   // namespace
+
 // A plate's surface velocity at p, km/Myr.
 Vec3 velocity(const Plate &q, const Vec3 &p, double R)
 {
@@ -61,8 +63,6 @@ Vec3 velocity(const Plate &q, const Vec3 &p, double R)
     const double k = q.rate_rad_myr * R;
     return {w.x * k, w.y * k, w.z * k};
 }
-
-}   // namespace
 
 std::vector<float> value_fbm(const std::vector<Vec3> &dir, uint32_t seed, double base_freq, int octaves)
 {
@@ -123,10 +123,12 @@ Plates assign_plates(const Grid &g, std::vector<Plate> plates, double warp_rad, 
         wy = warp_noise(g, seed * 3 + 1, 0.5);
         wz = warp_noise(g, seed * 3 + 2, 0.5);
     }
+    std::vector<Vec3> warped(T);   // the directions the plates are chosen by
     for (std::size_t t = 0; t < T; t++) {
         Vec3 d = g.dir[t];
         if (warp_rad > 0)
             d = normalise({d.x + warp_rad * wx[t], d.y + warp_rad * wy[t], d.z + warp_rad * wz[t]});
+        warped[t] = d;
         double best = -2;
         for (std::size_t q = 0; q < p.plate.size(); q++) {
             const double c = dot(d, p.plate[q].centre);
@@ -162,9 +164,36 @@ Plates assign_plates(const Grid &g, std::vector<Plate> plates, double warp_rad, 
         }
         if (across < 0)
             continue;
+        const Plate &A = p.plate[p.id[t]], &B = p.plate[std::size_t(across)];
+        // The normal is the gradient of the field that chose between the two
+        // plates, f(u) = dot(w(u), cB - cA) (negative on A's side), fitted by
+        // least squares over the texel's neighbours in its tangent plane. The
+        // neighbours across a staircase boundary would point along the grid,
+        // and flip from texel to texel.
+        {
+            const Vec3 c = {B.centre.x - A.centre.x, B.centre.y - A.centre.y, B.centre.z - A.centre.z};
+            const Vec3 e1 = normalise(cross(std::abs(a.x) < 0.9 ? Vec3{1, 0, 0} : Vec3{0, 1, 0}, a)), e2 = cross(a, e1);
+            const double f0 = dot(warped[t], c);
+            double sxx = 0, sxy = 0, syy = 0, sxf = 0, syf = 0;
+            for (int q = 0; q < k; q++) {
+                bool seen = false;   // a cube corner repeats a neighbour
+                for (int r = 0; r < q; r++)
+                    seen = seen || nb[r] == nb[q];
+                if (seen)
+                    continue;
+                const Vec3 d = {g.dir[nb[q]].x - a.x, g.dir[nb[q]].y - a.y, g.dir[nb[q]].z - a.z};
+                const double x = dot(d, e1), y = dot(d, e2), f = dot(warped[nb[q]], c) - f0;
+                sxx += x * x, sxy += x * y, syy += y * y, sxf += x * f, syf += y * f;
+            }
+            const double det = sxx * syy - sxy * sxy;
+            if (det > 0) {
+                const double g1 = (syy * sxf - sxy * syf) / det, g2 = (sxx * syf - sxy * sxf) / det;
+                if (g1 != 0 || g2 != 0)
+                    n = {g1 * e1.x + g2 * e2.x, g1 * e1.y + g2 * e2.y, g1 * e1.z + g2 * e2.z};
+            }
+        }
         const double along = dot(n, a);
         n = normalise({n.x - along * a.x, n.y - along * a.y, n.z - along * a.z});
-        const Plate &A = p.plate[p.id[t]], &B = p.plate[std::size_t(across)];
         const Vec3 va = velocity(A, a, g.radius_km), vb = velocity(B, a, g.radius_km);
         p.convergence_km_myr[t] = float(dot({va.x - vb.x, va.y - vb.y, va.z - vb.z}, n));
         const std::array<uint16_t, 2> key = {std::min(p.id[t], uint16_t(across)), std::max(p.id[t], uint16_t(across))};
