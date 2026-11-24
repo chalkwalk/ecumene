@@ -9,6 +9,7 @@
 
 #include "core/cube.hpp"
 #include "core/derive.hpp"
+#include "core/conditions.hpp"
 #include "core/star.hpp"
 #include "core/glow.hpp"
 #include "flow/giant.hpp"
@@ -303,17 +304,15 @@ rock::RockyDescription rocky_description(const World &world)
             d.values["water_km"] = v;
         else if (k == "star.insolation")
             d.values["insolation"] = v;
-        else if (k == "body.rotation_hours")
-            d.values["rotation_h"] = v;
         else if (k == "composition.atmosphere_bar")
             d.values["atmosphere_bar"] = v;
-        else if (k == "body.obliquity_deg")
-            d.values["obliquity_deg"] = v;
         else if (k == "body.season")
             d.values["season"] = v;
     }
-    if (auto it = world.flags.find("body.tidally_locked"); it != world.flags.end() && it->second)
-        d.values["tidally_locked"] = 1.0;
+    const Spin sp = spin(world);   // the file's, else the seed's
+    d.values["rotation_h"] = sp.rotation_h;
+    d.values["obliquity_deg"] = sp.obliquity_deg;
+    d.values["tidally_locked"] = sp.locked ? 1.0 : 0.0;
     if (auto it = world.texts.find("star.spectral_type"); it != world.texts.end() && !it->second.empty())
         d.values["star_temp_k"] = star_temperature_k(it->second, world.name);
     return d;
@@ -357,11 +356,10 @@ flow::GiantDescription giant_description(const World &world, bool derive)
             d.values[k.substr(6)] = v;
         else if (k == "body.radius_km")
             d.values["radius_km"] = v;
-        else if (k == "body.rotation_hours")
-            d.values["rotation_h"] = v;
         else if (k == "body.gravity")
             d.values["gravity"] = v;
     }
+    d.values["rotation_h"] = spin(world).rotation_h;   // the file's, else the seed's
     // Physical keys first: without giant.temperature, the cloud tops' from
     // the light received (375 K x insolation^(1/4): Jupiter 164 K, Neptune
     // 68 K, a hot Jupiter at 1000x Earth's 2100 K; internal heat is in the

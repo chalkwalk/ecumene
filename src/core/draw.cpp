@@ -4,6 +4,7 @@
 #include <cmath>
 #include <cstdio>
 
+#include "core/conditions.hpp"
 #include "core/derive.hpp"
 
 namespace ecumene {
@@ -174,14 +175,7 @@ Drawn draw_world(uint32_t seed)
     if (b.age < 0)
         b.age = rng.uniform(0.5, 10);
     // Tidal locking: close orbits of small stars; hot Jupiters always.
-    double lock = 0.03;
-    if (type == 'M' && b.s > 0.2)
-        lock = 0.8;
-    else if (type == 'K' && b.s > 0.5)
-        lock = 0.3;
-    bool locked = rng.chance(lock);
-    if (cls == DrawClass::Giant && b.s > 100)
-        locked = true;
+    bool locked = rng.chance(lock_chance(type, b.s, cls == DrawClass::Giant));
     if (cls == DrawClass::Volcanic && b.tidal > 0)
         locked = false;   // locked to its giant, not to the star
     const double rot = locked ? rng.log_uniform(100, 2000)

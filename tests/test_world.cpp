@@ -10,6 +10,7 @@
 
 #include "check.hpp"
 #include "core/bake.hpp"
+#include "core/conditions.hpp"
 #include "core/derive.hpp"
 #include "core/draw.hpp"
 #include "rock/rocky.hpp"
@@ -403,6 +404,31 @@ void stars()
         }
 }
 
+void spins()
+{
+    const std::string BARE = "look = 1\nseed = %u\n[body]\nradius_km = 6000\ngravity = 9\n[star]\nspectral_type = \"G2\"\ninsolation = 1\n";
+    auto at = [&](uint32_t seed) {
+        char b[256];
+        std::snprintf(b, sizeof b, BARE.c_str(), seed);
+        return spin(parse_world(b, "s"));
+    };
+    CHECK(at(5).rotation_h == at(5).rotation_h && at(5).obliquity_deg == at(5).obliquity_deg);   // seeded
+    int differ = 0, steep = 0, small = 0;
+    for (uint32_t s = 1; s <= 200; s++) {
+        Spin p = at(s);
+        differ += p.rotation_h != at(s + 1000).rotation_h;
+        steep += p.obliquity_deg > 90;
+        small += p.obliquity_deg < 20;
+        CHECK(!p.rotation_set && !p.obliquity_set && !p.locked_set);
+        CHECK(p.rotation_h >= 8 && (p.locked || p.rotation_h <= 200));
+    }
+    CHECK(differ > 190 && steep > 0 && small > 120);   // mostly small tilts, some on their side
+    Spin set = spin(parse_world("look = 1\n[body]\nrotation_hours = 30\nobliquity_deg = 10\ntidally_locked = false\n", "s"));
+    CHECK(set.rotation_h == 30 && set.obliquity_deg == 10 && !set.locked && set.rotation_set);   // file wins
+    Spin lk = spin(parse_world("look = 1\n[body]\ntidally_locked = true\n[star]\nspectral_type = \"M5\"\ninsolation = 1\n", "s"));
+    CHECK(lk.locked && std::abs(lk.rotation_h - lk.year_days * 24) < 1e-6 && lk.obliquity_deg == 0);   // locked: day is year
+}
+
 }   // namespace
 
 int main(int argc, char **argv)
@@ -417,6 +443,7 @@ int main(int argc, char **argv)
     processes();
     draws();
     stars();
+    spins();
     if (argc > 1)
         shipped_worlds(argv[1]);
     return test_result("world");

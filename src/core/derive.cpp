@@ -5,6 +5,7 @@
 #include <cstdio>
 
 #include "core/bake.hpp"
+#include "core/conditions.hpp"
 #include "core/glow.hpp"
 #include "flow/giant.hpp"
 #include "flow/rings.hpp"
@@ -203,7 +204,7 @@ std::map<std::string, double> derive_rock_knobs(const World &world)
     k["rust"] = dust * oxidising(world);
     k["albedo"] = ROCK_ALBEDO + ICE_ALBEDO * ice + DUST_ALBEDO * dust;
     const double pole_k =
-        surface_k_at(t_air, hadley_edge_deg(physical(world, "body.rotation_hours") > 0 ? physical(world, "body.rotation_hours") : 24, ins), 1);
+        surface_k_at(t_air, hadley_edge_deg(spin(world).rotation_h, ins), 1);
     k["caps"] = bar > CAPS_AIR_BAR && water < CAPS_DRY_KM && pole_k < FROST_K
                     ? 90 - 30 * smooth01((FROST_K - pole_k) / FROST_SPAN_K)
                     : 0;
@@ -348,13 +349,19 @@ std::string derive_report(const World &world)
     add("%-26s %.4g (Earth = 1)", "insolation", insolation);
     add("%-26s %.0f km", "radius", radius);
     add("%-26s %.3f", "hydrogen envelope", vis.envelope);
+    const Spin sp = spin(world);
+    auto from = [](bool set) { return set ? "set" : "derived"; };
+    add("%-26s %.4g h (%s)", "day", sp.rotation_h, from(sp.rotation_set));
+    add("%-26s %.4g deg (%s)", "tilt", sp.obliquity_deg, from(sp.obliquity_set));
+    add("%-26s %.4g d (%s)", "year", sp.year_days, from(world.numbers.count("body.year_days") > 0));
+    add("%-26s %s (%s)", "tidally locked", sp.locked ? "yes" : "no", from(sp.locked_set));
     if (rocky) {
         add("%-26s %.3g (haze %.0f%%)", "optical depth of the air", vis.tau, 100 * vis.haze_share);
         add("%-26s %.1f%%", "surface seen", 100 * vis.visible);
         if (vis.visible < 0.999)
             add("%-26s %s", "seen through", (giant || vis.envelope > 0) && vis.visible < 0.99 ? "the flow's cloud deck" : "a plain veil");
         const double mean_k = mean_surface_k(insolation, number(world, "composition.atmosphere_bar", 0));
-        const double hadley = hadley_edge_deg(number(world, "body.rotation_hours", 24), insolation);
+        const double hadley = hadley_edge_deg(sp.rotation_h, insolation);
         const double eq = surface_k_at(mean_k, hadley, 0), pole = surface_k_at(mean_k, hadley, 1);
         add("%-26s %.0f K (equator %.0f, poles %.0f)", "mean surface temperature", mean_k, eq, pole);
         if (1.57 * hadley < 85)
