@@ -77,8 +77,8 @@ void rework_by_plates(const Tectonics &tec, RockState &state, const std::vector<
     const std::vector<Belt> &w = *tec.windows;
     const double ridge_km = std::max(RIDGE_KM, tec.texel_km);   // at least the boundary's own texels
     for (std::size_t t = 0; t < tect.size(); t++) {
-        if (state.rock[t] == uint8_t(Rock::Ice))
-            continue;
+        if (state.rock[t] == uint8_t(Rock::Ice) || state.below[t] == uint8_t(Rock::Ice))
+            continue;   // an icy crust, under its cover too: no silicate belts, arcs or ridges
         state.strain_km[t] += float(std::max(0.0, double(tect[t] - arc[t]) * dt));
         if (state.strain_km[t] > META_KM) {
             rework(state, t, Rock::Metamorphic, now);
@@ -305,7 +305,7 @@ History run_history(const HistoryInput &in)
                         arc->assign(fixed.size(), 0.0f);
                     return fixed;
                 },
-                state, SPAN_MYR, nullptr);   // the last moment's uplift, held: the plates rework nothing more
+                state, SPAN_MYR - CASCADE_STEPS * dt * n / m, nullptr);   // the recent past, ending at the present   // the last moment's uplift, held: the plates rework nothing more
             std::vector<float> drift = downsample_faces(h, m, n);
             for (std::size_t t = 0; t < drift.size(); t++)
                 drift[t] -= settled[t];

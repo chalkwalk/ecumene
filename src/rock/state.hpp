@@ -62,7 +62,7 @@ double erodibility_norm(const RockState &s, const std::vector<float> &sediment, 
 // 0.6 + 0.4 exp(-age / 1000 Myr); alpha s(regolith / 0.002 km). `age_myr`
 // per texel (History::state's formed_myr).
 std::vector<float> state_colours(const RockState &s);
-// To another face size: kinds by the nearest texel (never blended), the rest bilinear.
+// To another face size: kinds and their ages by the nearest texel (never blended), the rest bilinear.
 RockState resample_state(const RockState &s, int from_n, int to_n);
 
 }   // namespace ecumene::rock

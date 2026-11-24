@@ -96,9 +96,10 @@ void weather(RockState &s, const std::vector<float> &rain_rel, const std::vector
         if (double(h[t]) <= sea_km || rain_rel[t] <= 0)
             continue;
         // dr/dt = a exp(-r / H), solved exactly over the step (a step is far
-        // longer than the cover takes to reach its depth): r = H ln(exp(r / H) + a dt / H).
+        // longer than the cover takes to reach its depth): r = H ln(exp(r / H) + a dt / H),
+        // written so no exponent overflows.
         const double r = s.regolith_km[t], a = SOIL_P0_KM_MYR * rain_rel[t];
-        s.regolith_km[t] = float(SOIL_H0_KM * std::log(std::exp(std::min(r / SOIL_H0_KM, 600.0)) + a * dt_myr / SOIL_H0_KM));
+        s.regolith_km[t] = float(r + SOIL_H0_KM * std::log1p(std::exp(-r / SOIL_H0_KM) * a * dt_myr / SOIL_H0_KM));
     }
 }
 
@@ -182,6 +183,7 @@ RockState resample_state(const RockState &s, int from_n, int to_n)
     const std::size_t T = std::size_t(6) * std::size_t(to_n) * std::size_t(to_n);
     o.rock.resize(T);
     o.below.resize(T);
+    o.formed_myr.resize(T);
     std::vector<uint8_t> whole(T);
     std::vector<float> finite(s.top_km.size());
     for (std::size_t t = 0; t < finite.size(); t++)
@@ -195,6 +197,7 @@ RockState resample_state(const RockState &s, int from_n, int to_n)
                 const std::size_t src = (std::size_t(p.face) * std::size_t(from_n) + std::size_t(sj)) * std::size_t(from_n) +
                                         std::size_t(si);
                 o.rock[std::size_t(t)] = s.rock[src];
+                o.formed_myr[std::size_t(t)] = s.formed_myr[src];   // an age belongs to its kind: never blended
                 o.below[std::size_t(t)] = s.below[src];
                 whole[std::size_t(t)] = s.top_km[src] >= ALL_THE_WAY;
             }
@@ -204,7 +207,6 @@ RockState resample_state(const RockState &s, int from_n, int to_n)
             o.top_km[t] = ALL_THE_WAY;
         else
             o.top_km[t] = std::max(o.top_km[t], 1e-6f);
-    o.formed_myr = floats(s.formed_myr);
     o.regolith_km = floats(s.regolith_km);
     o.strain_km = floats(s.strain_km);
     o.arc_km = floats(s.arc_km);

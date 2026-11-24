@@ -939,6 +939,25 @@ void rock_start()
     CHECK(up.rock.size() == std::size_t(6) * 48 * 48 && up.regolith_km.size() == up.rock.size());
     CHECK(std::all_of(up.rock.begin(), up.rock.end(),
                       [](uint8_t r) { return r == uint8_t(Rock::Basement) || r == uint8_t(Rock::Basalt); }));
+    // ages_by_kind: young sedimentary rock beside old basement keeps its age when resampled
+    RockState mix = initial_rock(Plates{}, g.dir.size(), 0);
+    for (std::size_t t = 0; t < g.dir.size(); t++) {
+        if (g.dir[t].x > 0)
+            rework(mix, t, Rock::Basement, -2000);
+        else
+            lay_down(mix, t, Rock::Sedimentary, 1, 190);
+    }
+    for (int to : {48, 16}) {
+        const RockState r = resample_state(mix, 32, to);
+        for (std::size_t t = 0; t < r.rock.size(); t++)
+            CHECK(r.rock[t] != uint8_t(Rock::Sedimentary) || r.formed_myr[t] == 190);
+    }
+    // thick_regolith_stays: rain never thins a cover past the exponent's range
+    RockState thick = initial_rock(Plates{}, 1, 0);
+    thick.regolith_km[0] = 0.5f;
+    std::vector<float> h1 = {1.0f}, r1 = {1.0f};
+    weather(thick, r1, h1, 0, 1);
+    CHECK(thick.regolith_km[0] >= 0.5f);
 }
 
 void state_history()
@@ -973,14 +992,60 @@ void state_history()
     // determinism: the same input, the same state
     const History again = earthlike(1, 1, 2);
     CHECK(again.state.rock == wet.state.rock && again.state.formed_myr == wet.state.formed_myr);
+    // cascade_ages: a cascade (32 to 48, and to 96: two levels) leaves no age below 0
+    for (int out : {48, 96}) {
+        HistoryInput c;
+        c.seed = 5;
+        c.radius_km = 3000;
+        c.continents = 1;
+        c.water_km = 2;
+        c.rain_strength = 1;
+        c.history_n = 32;
+        c.out_n = out;
+        c.crust_256.assign(std::size_t(6) * 32 * 32, 0.0f);
+        const History hc = run_history(c);
+        CHECK(*std::min_element(hc.state.formed_myr.begin(), hc.state.formed_myr.end()) >= 0);
+    }
+    // icy_stays_ice: an icy crust under rain and plates makes no silicate rock
+    {
+        HistoryInput c;
+        c.seed = 5;
+        c.radius_km = 3000;
+        c.continents = 1;
+        c.water_km = 2;
+        c.rain_strength = 1;
+        c.ice = 0.6;
+        c.history_n = 32;
+        c.out_n = 32;
+        c.crust_256.assign(std::size_t(6) * 32 * 32, 0.0f);
+        const History hi = run_history(c);
+        for (uint8_t r : hi.state.rock)
+            CHECK(r == uint8_t(Rock::Ice) || r == uint8_t(Rock::Sedimentary));
+    }
     // state_dry_plates: no rain, no regolith, no burial; belts still squeeze
     const History dry = earthlike(1, 0, 0);
     CHECK(std::all_of(dry.state.regolith_km.begin(), dry.state.regolith_km.end(), [](float v) { return v == 0; }));
     CHECK(std::count(dry.state.rock.begin(), dry.state.rock.end(), uint8_t(Rock::Metamorphic)) > 0);
     // state_no_plates: rain and no plates: basalt, worn and weathered, nothing NaN
-    const History lid = earthlike(0, 1, 0.5);
-    for (std::size_t t = 0; t < lid.state.rock.size(); t++)
+    HistoryInput li;   // land rising to the north, a sea in the south
+    li.seed = 5;
+    li.radius_km = 3000;
+    li.water_km = 0.5;
+    li.rain_strength = 1;
+    li.history_n = 32;
+    li.out_n = 32;
+    {
+        const Grid g32 = make_grid(32, 3000);
+        for (const Vec3 &d : g32.dir)
+            li.crust_256.push_back(float(2 * d.z));
+    }
+    const History lid = run_history(li);
+    bool weathered = false;
+    for (std::size_t t = 0; t < lid.state.rock.size(); t++) {
         CHECK(std::isfinite(lid.height[t]) && lid.state.rock[t] != uint8_t(Rock::Metamorphic));
+        weathered |= lid.state.regolith_km[t] > 0;
+    }
+    CHECK(weathered && lid.sea_km > -1e8);   // land above a sea, and rain on it
 }
 
 void hardness()
