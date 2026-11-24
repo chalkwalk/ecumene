@@ -8,6 +8,7 @@
 #include <vector>
 
 #include "rock/landscape.hpp"
+#include "rock/state.hpp"
 
 namespace ecumene::rock {
 
@@ -28,7 +29,10 @@ std::vector<float> broad_height(const Grid &g, const std::vector<float> &h, int 
 // An ocean arc's envelope is bent too, then broken into its volcanoes.
 struct Plates;
 struct Belt;
-std::vector<float> tectonic_uplift(const Plates &p, const std::vector<Belt> &b, const Grid &g, double t_myr);
+// `arc_out`, when given, receives the arc's part of the result (its envelope
+// times `volcanic`).
+std::vector<float> tectonic_uplift(const Plates &p, const std::vector<Belt> &b, const Grid &g, double t_myr,
+                                   std::vector<float> *arc_out = nullptr);
 
 struct HistoryInput {
     uint32_t seed = 1;
@@ -39,6 +43,7 @@ struct HistoryInput {
     double rain_strength = 0;            // rock.erosion times the climate's weight
     double hadley_deg = 30;
     double erodibility_contrast = 0.5;
+    double ice = 0;                      // the crust's ice (rock.ice): 0.5 and over, an icy crust
     bool locked = false;
     std::vector<float> crust_256;        // the crust at history_n, km
     int out_n = 256;
@@ -50,6 +55,7 @@ struct History {
     std::vector<float> sediment;   // km of loose cover
     std::vector<float> river;      // 0 to 1
     double sea_km = -1e9;          // the level holding the water; -1e9 with none
+    RockState state;               // at out_n; its formed_myr is each kind's age before the present, Myr
 };
 
 History run_history(const HistoryInput &in);

@@ -95,8 +95,10 @@ void weather(RockState &s, const std::vector<float> &rain_rel, const std::vector
     for (std::size_t t = 0; t < h.size(); t++) {
         if (double(h[t]) <= sea_km || rain_rel[t] <= 0)
             continue;
-        const double r = s.regolith_km[t];
-        s.regolith_km[t] = float(r + dt_myr * SOIL_P0_KM_MYR * rain_rel[t] * std::exp(-r / SOIL_H0_KM));
+        // dr/dt = a exp(-r / H), solved exactly over the step (a step is far
+        // longer than the cover takes to reach its depth): r = H ln(exp(r / H) + a dt / H).
+        const double r = s.regolith_km[t], a = SOIL_P0_KM_MYR * rain_rel[t];
+        s.regolith_km[t] = float(SOIL_H0_KM * std::log(std::exp(std::min(r / SOIL_H0_KM, 600.0)) + a * dt_myr / SOIL_H0_KM));
     }
 }
 

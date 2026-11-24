@@ -58,18 +58,67 @@ void average(const Grid &g, std::vector<float> &v)
     v.swap(out);
 }
 
-// One level's run: `steps` steps of `dt`, with uplift from `uplift_at(t)`.
+constexpr double META_KM = 3;      // belt uplift that turns the rock it squeezes metamorphic
+constexpr double ARC_LAY_KM = 0.5;  // arc uplift that lays a volcanic layer
+constexpr double RIDGE_KM = 60;     // new ocean crust this near an opening boundary
+
+// The plates and their belts' windows, for the rock they make: belts
+// metamorphose, arcs lay volcanics, ridges make new ocean crust.
+struct Tectonics {
+    const Plates *plates = nullptr;
+    const std::vector<Belt> *windows = nullptr;
+    double texel_km = 0;
+};
+
+void rework_by_plates(const Tectonics &tec, RockState &state, const std::vector<float> &tect,
+                      const std::vector<float> &arc, double dt, double now)
+{
+    const Plates &p = *tec.plates;
+    const std::vector<Belt> &w = *tec.windows;
+    const double ridge_km = std::max(RIDGE_KM, tec.texel_km);   // at least the boundary's own texels
+    for (std::size_t t = 0; t < tect.size(); t++) {
+        if (state.rock[t] == uint8_t(Rock::Ice))
+            continue;
+        state.strain_km[t] += float(std::max(0.0, double(tect[t] - arc[t]) * dt));
+        if (state.strain_km[t] > META_KM) {
+            rework(state, t, Rock::Metamorphic, now);
+            state.strain_km[t] = 0;
+        }
+        state.arc_km[t] += float(std::max(0.0, double(arc[t]) * dt));
+        if (state.arc_km[t] > ARC_LAY_KM) {
+            lay_down(state, t, Rock::Arc, state.arc_km[t], now);
+            state.arc_km[t] = 0;
+        }
+        const uint16_t k = p.boundary.empty() ? uint16_t(0) : p.boundary[t];
+        if (!p.convergence_km_myr.empty() && p.convergence_km_myr[t] < 0 && p.to_boundary_km[t] < ridge_km &&
+            p.land[t] < 0.5f && k < w.size() && now >= w[k].start_myr && now < w[k].end_myr)
+            rework(state, t, Rock::Basalt, now);
+    }
+}
+
+// One level's run: `steps` steps of `dt`, from the clock's `t0_myr`, with
+// uplift from `uplift_at(t, arc)` (the arc's part into `arc`). The rock state
+// changes with it: worn, buried, weathered; with `tec`, reworked by the plates.
 template <typename Uplift>
 void run(const Grid &g, std::vector<float> &h, std::vector<float> &sediment, const std::vector<float> &standing,
          const std::vector<float> &rain, const std::vector<float> &erod, double water_km, double highest_km,
-         uint32_t seed, int steps, double dt, double &sea, Uplift uplift_at)
+         uint32_t seed, int steps, double dt, double &sea, Uplift uplift_at, RockState &state, double t0_myr,
+         const Tectonics *tec)
 {
     const std::size_t T = h.size();
-    std::vector<float> up(T);
+    std::vector<float> up(T), arc(T, 0), rain_rel(T, 0);
+    double mean_rain = 0;
+    for (float r : rain)
+        mean_rain += r;
+    mean_rain /= double(std::max<std::size_t>(T, 1));
+    if (mean_rain > 0)
+        for (std::size_t t = 0; t < T; t++)
+            rain_rel[t] = float(rain[t] / mean_rain);
     for (int s = 0; s < steps; s++) {
+        const double now = t0_myr + s * dt;
         if (s % SEA_EVERY == 0)
             sea = sea_level(g, h, water_km);
-        const std::vector<float> tect = uplift_at(s * dt);
+        const std::vector<float> tect = uplift_at(s * dt, &arc);
         const std::vector<float> broad = broad_height(g, h, g.n);
         const double base = sea > NO_SEA ? sea : 0;
         for (std::size_t t = 0; t < T; t++) {
@@ -91,8 +140,13 @@ void run(const Grid &g, std::vector<float> &h, std::vector<float> &sediment, con
         k.G = G;
         k.D_km2_myr = D_KM2_MYR;
         k.sea_km = sea;
-        const std::vector<float> before = h;
+        const std::vector<float> before = h, sed_before = sediment;
         advance(g, h, sediment, up, erod, rain, k, seed * 7919u + uint32_t(s) + 1);   // a new draw each step
+        // The bedrock (the surface less its loose cover) lowered by erosion,
+        // before the load sink, which lowers the crust, not the rock on it.
+        for (std::size_t t = 0; t < T; t++)
+            wear(state, t,
+                 double(before[t]) - sed_before[t] + double(up[t]) * dt - (double(h[t]) - sediment[t]));
         // What is laid down sinks under its own weight (Airy, locally): the
         // crust gives way by LOAD_SINK of each deposit, so basins and shelves
         // keep room for more and the sea is not filled.
@@ -101,6 +155,10 @@ void run(const Grid &g, std::vector<float> &h, std::vector<float> &sediment, con
             if (laid > 0)
                 h[t] = float(double(h[t]) - LOAD_SINK * laid);
         }
+        bury(state, sediment, now);
+        if (tec)
+            rework_by_plates(*tec, state, tect, arc, dt, now);
+        weather(state, rain_rel, h, sea, dt);
     }
 }
 
@@ -124,7 +182,8 @@ std::vector<float> broad_height(const Grid &g, const std::vector<float> &h, int 
     return v;
 }
 
-std::vector<float> tectonic_uplift(const Plates &p, const std::vector<Belt> &b, const Grid &g, double t_myr)
+std::vector<float> tectonic_uplift(const Plates &p, const std::vector<Belt> &b, const Grid &g, double t_myr,
+                                   std::vector<float> *arc_out)
 {
     constexpr double BEND_KM = 100;   // crust bends over about this much
     std::vector<float> arc;
@@ -136,8 +195,12 @@ std::vector<float> tectonic_uplift(const Plates &p, const std::vector<Belt> &b, 
         average(g, arc);
     }
     // The arc's envelope bends with the crust; its volcanoes stand where they erupt.
-    for (std::size_t t = 0; t < u.size(); t++)
-        u[t] += arc[t] * (p.volcanic.empty() ? 1.0f : p.volcanic[t]);
+    for (std::size_t t = 0; t < u.size(); t++) {
+        arc[t] *= p.volcanic.empty() ? 1.0f : p.volcanic[t];
+        u[t] += arc[t];
+    }
+    if (arc_out)
+        *arc_out = std::move(arc);
     return u;
 }
 
@@ -195,15 +258,21 @@ History run_history(const HistoryInput &in)
     const std::vector<float> rain = rain_field(g, in.rain_strength, in.hadley_deg, in.locked);
     const std::vector<float> erod = erodibility(n, in.seed, in.erodibility_contrast);
 
-    auto uplift = [&](double t) {
-        std::vector<float> u = tectonic_uplift(plates, windows, g, t);
+    auto uplift = [&](double t, std::vector<float> *arc) {
+        std::vector<float> u = tectonic_uplift(plates, windows, g, t, arc);
         for (float &v : u)
             v = float(v * active);
+        if (arc)
+            for (float &v : *arc)
+                v = float(v * active);
         return u;
     };
+    RockState state = initial_rock(plates, T, in.ice);
+    const Tectonics tec{&plates, &windows, in.radius_km * M_PI / 2 / n};
     double sea = NO_SEA;
     const double dt = SPAN_MYR / STEPS;
-    run(g, h, sediment, standing, rain, erod, in.water_km, highest, in.seed, STEPS, dt, sea, uplift);
+    run(g, h, sediment, standing, rain, erod, in.water_km, highest, in.seed, STEPS, dt, sea, uplift, state, 0.0,
+        in.continents > 0 ? &tec : nullptr);
 
     History out;
     if (in.out_n > n) {
@@ -211,7 +280,7 @@ History run_history(const HistoryInput &in)
         // what lies above it: after its steps, its means over the history
         // grid's texels are put back.
         const std::vector<float> settled = h;
-        std::vector<float> last = uplift(SPAN_MYR), keep = standing;
+        std::vector<float> last = uplift(SPAN_MYR, nullptr), keep = standing;
         int m = n;
         while (m < in.out_n) {
             const int next = std::min(m * 2, in.out_n);   // the last step lands on the output's size
@@ -219,13 +288,19 @@ History run_history(const HistoryInput &in)
             sediment = upsample_faces(sediment, m, next);
             last = upsample_faces(last, m, next);
             keep = upsample_faces(keep, m, next);
+            state = resample_state(state, m, next);
             m = next;
             const Grid lg = make_grid(m, in.radius_km);
             const std::vector<float> lrain = rain_field(lg, in.rain_strength, in.hadley_deg, in.locked);
             const std::vector<float> lerod = erodibility(m, in.seed, in.erodibility_contrast);
             const std::vector<float> &fixed = last;
             run(lg, h, sediment, keep, lrain, lerod, in.water_km, highest, in.seed + uint32_t(m), CASCADE_STEPS, dt * n / m, sea,
-                [&](double) { return fixed; });
+                [&](double, std::vector<float> *arc) {
+                    if (arc)
+                        arc->assign(fixed.size(), 0.0f);
+                    return fixed;
+                },
+                state, SPAN_MYR, nullptr);   // the last moment's uplift, held: the plates rework nothing more
             std::vector<float> drift = downsample_faces(h, m, n);
             for (std::size_t t = 0; t < drift.size(); t++)
                 drift[t] -= settled[t];
@@ -236,12 +311,16 @@ History run_history(const HistoryInput &in)
     } else if (in.out_n < n) {
         h = downsample_faces(h, n, in.out_n);
         sediment = downsample_faces(sediment, n, in.out_n);
+        state = resample_state(state, n, in.out_n);
     }
     const Grid og = make_grid(in.out_n, in.radius_km);
     out.sea_km = sea_level(og, h, in.water_km);
     out.river = rivers(og, h, rain_field(og, in.rain_strength, in.hadley_deg, in.locked), out.sea_km, in.seed + 1);
     out.height = std::move(h);
     out.sediment = std::move(sediment);
+    for (float &f : state.formed_myr)
+        f = float(SPAN_MYR - f);   // the clock's time to an age before the present
+    out.state = std::move(state);
     return out;
 }
 

@@ -1,6 +1,7 @@
 // The landscape's grid, routing and time step (src/rock/landscape.cpp), on the
 // CPU: no GPU needed.
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstdio>
 #include <map>
@@ -753,6 +754,7 @@ void history()
         History hs = run_history(in);
         CHECK(hs.height.size() == std::size_t(6) * std::size_t(out) * std::size_t(out));
         CHECK(hs.river.size() == hs.height.size());
+        CHECK(hs.state.rock.size() == hs.height.size() && hs.state.formed_myr.size() == hs.height.size());   // state_any_size
     }
     // resample_round_trip
     {
@@ -939,6 +941,48 @@ void rock_start()
                       [](uint8_t r) { return r == uint8_t(Rock::Basement) || r == uint8_t(Rock::Basalt); }));
 }
 
+void state_history()
+{
+    auto earthlike = [](double continents, double rain, double water) {
+        HistoryInput in;
+        in.seed = 5;
+        in.radius_km = 3000;
+        in.continents = continents;
+        in.water_km = water;
+        in.rain_strength = rain;
+        in.history_n = 32;
+        in.out_n = 32;
+        in.crust_256.assign(std::size_t(6) * 32 * 32, 0.0f);
+        return run_history(in);
+    };
+    const History wet = earthlike(1, 1, 2);
+    std::array<int, int(Rock::Count)> n{};
+    for (uint8_t r : wet.state.rock)
+        n[r]++;
+    std::fprintf(stderr, "state: basement %d highland %d basalt %d arc %d metamorphic %d sedimentary %d ice %d\n", n[0], n[1],
+                 n[2], n[3], n[4], n[5], n[6]);
+    CHECK(n[int(Rock::Sedimentary)] > 0 && n[int(Rock::Metamorphic)] > 0 && n[int(Rock::Arc)] > 0);   // belts_rework
+    bool young_basalt = false, regolith = false;
+    for (std::size_t t = 0; t < wet.state.rock.size(); t++) {
+        young_basalt |= wet.state.rock[t] == uint8_t(Rock::Basalt) && wet.state.formed_myr[t] < 20;   // a ridge's
+        regolith |= wet.state.regolith_km[t] > 0;
+        CHECK(wet.sediment[t] <= 0.3f + 1e-4f);   // buried past 0.3
+        CHECK(std::isfinite(wet.state.top_km[t]) && wet.state.top_km[t] > 0);
+    }
+    CHECK(young_basalt && regolith);
+    // determinism: the same input, the same state
+    const History again = earthlike(1, 1, 2);
+    CHECK(again.state.rock == wet.state.rock && again.state.formed_myr == wet.state.formed_myr);
+    // state_dry_plates: no rain, no regolith, no burial; belts still squeeze
+    const History dry = earthlike(1, 0, 0);
+    CHECK(std::all_of(dry.state.regolith_km.begin(), dry.state.regolith_km.end(), [](float v) { return v == 0; }));
+    CHECK(std::count(dry.state.rock.begin(), dry.state.rock.end(), uint8_t(Rock::Metamorphic)) > 0);
+    // state_no_plates: rain and no plates: basalt, worn and weathered, nothing NaN
+    const History lid = earthlike(0, 1, 0.5);
+    for (std::size_t t = 0; t < lid.state.rock.size(); t++)
+        CHECK(std::isfinite(lid.height[t]) && lid.state.rock[t] != uint8_t(Rock::Metamorphic));
+}
+
 }   // namespace
 
 int main()
@@ -958,5 +1002,6 @@ int main()
     history();
     rock_layers();
     rock_start();
+    state_history();
     return test_result("landscape");
 }
