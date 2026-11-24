@@ -43,6 +43,19 @@ void bury(RockState &s, std::vector<float> &sediment, double now_myr);
 // Rain weathers bedrock on land to regolith: P0 rain_rel exp(-regolith / H0) per Myr,
 // P0 = 0.1 km/Myr, H0 = 0.0005 km. rain_rel: rain over the world's mean rain (0 with none).
 void weather(RockState &s, const std::vector<float> &rain_rel, const std::vector<float> &h, double sea_km, double dt_myr);
+// The kind's erodibility, relative: Basement 0.5, Highland 0.8, Basalt 0.7,
+// Arc 1.2, Metamorphic 0.6, Ice 1.5, Sedimentary 1.5 + 1.5 exp(-age / 30 Myr)
+// (young beds are less compacted).
+double rock_erodibility(Rock r, double age_myr);
+// Each texel's erodibility: the noise (variation within a kind) times its
+// kind's, times 1 + 0.5 s(regolith / 0.001 km) (weathered), times
+// 1 + 3 s(sediment / 0.05 km) (loose cover), over `norm`.
+std::vector<float> erodibility_from_state(const RockState &s, const std::vector<float> &sediment,
+                                          const std::vector<float> &noise, double now_myr, double norm);
+// The norm that makes the land's mean (above `sea_km`; the whole world if none
+// is) equal the noise's mean there: the history takes it each step.
+double erodibility_norm(const RockState &s, const std::vector<float> &sediment, const std::vector<float> &noise,
+                        const std::vector<float> &h, double sea_km, double now_myr);
 // To another face size: kinds by the nearest texel (never blended), the rest bilinear.
 RockState resample_state(const RockState &s, int from_n, int to_n);
 

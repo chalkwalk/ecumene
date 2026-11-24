@@ -102,6 +102,59 @@ void weather(RockState &s, const std::vector<float> &rain_rel, const std::vector
     }
 }
 
+namespace {
+
+double smooth01(double x)
+{
+    x = std::clamp(x, 0.0, 1.0);
+    return x * x * (3 - 2 * x);
+}
+
+double cover_factor(const RockState &s, const std::vector<float> &sediment, std::size_t t, double now_myr)
+{
+    return rock_erodibility(Rock(s.rock[t]), now_myr - double(s.formed_myr[t])) *
+           (1 + 0.5 * smooth01(double(s.regolith_km[t]) / 0.001)) * (1 + 3 * smooth01(double(sediment[t]) / 0.05));
+}
+
+}   // namespace
+
+double rock_erodibility(Rock r, double age_myr)
+{
+    switch (r) {
+    case Rock::Basement: return 0.5;
+    case Rock::Highland: return 0.8;
+    case Rock::Basalt: return 0.7;
+    case Rock::Arc: return 1.2;
+    case Rock::Metamorphic: return 0.6;
+    case Rock::Sedimentary: return 1.5 + 1.5 * std::exp(-std::max(age_myr, 0.0) / 30);
+    case Rock::Ice: return 1.5;
+    case Rock::Count: break;
+    }
+    return 1.0;
+}
+
+std::vector<float> erodibility_from_state(const RockState &s, const std::vector<float> &sediment,
+                                          const std::vector<float> &noise, double now_myr, double norm)
+{
+    std::vector<float> e(noise.size());
+    for (std::size_t t = 0; t < e.size(); t++)
+        e[t] = float(double(noise[t]) * cover_factor(s, sediment, t, now_myr) / norm);
+    return e;
+}
+
+double erodibility_norm(const RockState &s, const std::vector<float> &sediment, const std::vector<float> &noise,
+                        const std::vector<float> &h, double sea_km, double now_myr)
+{
+    double with = 0, without = 0;
+    for (int pass = 0; pass < 2 && without <= 0; pass++)   // the land, else the whole world
+        for (std::size_t t = 0; t < noise.size(); t++)
+            if (pass == 1 || double(h[t]) > sea_km) {
+                with += double(noise[t]) * cover_factor(s, sediment, t, now_myr);
+                without += noise[t];
+            }
+    return without > 0 && with > 0 ? with / without : 1.0;
+}
+
 RockState resample_state(const RockState &s, int from_n, int to_n)
 {
     auto floats = [&](const std::vector<float> &v) {

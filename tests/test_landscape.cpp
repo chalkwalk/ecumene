@@ -983,6 +983,51 @@ void state_history()
         CHECK(std::isfinite(lid.height[t]) && lid.state.rock[t] != uint8_t(Rock::Metamorphic));
 }
 
+void hardness()
+{
+    CHECK(rock_erodibility(Rock::Sedimentary, 0) > rock_erodibility(Rock::Sedimentary, 200));   // compaction
+    CHECK(rock_erodibility(Rock::Sedimentary, 200) > rock_erodibility(Rock::Arc, 0));
+    CHECK(rock_erodibility(Rock::Arc, 0) > rock_erodibility(Rock::Basalt, 0) &&
+          rock_erodibility(Rock::Basalt, 0) > rock_erodibility(Rock::Metamorphic, 0) &&
+          rock_erodibility(Rock::Metamorphic, 0) > rock_erodibility(Rock::Basement, 0));
+    // hard_stands: half basement, half young sedimentary rock, the same uplift
+    // and rain: after the run the basement half stands higher.
+    const Grid g = make_grid(24, 1000);
+    const std::size_t T = g.dir.size();
+    RockState s = initial_rock(Plates{}, T, 0);
+    for (std::size_t t = 0; t < T; t++)
+        if (g.dir[t].x > 0)
+            s.rock[t] = s.below[t] = uint8_t(Rock::Basement);
+        else
+            lay_down(s, t, Rock::Sedimentary, 50, 0);
+    // Sloping to a sea in the south on both halves alike, so water drains and wears.
+    std::vector<float> h(T), sed(T, 0), up(T, 0.2f), rain(T, 1.0f), noise(T, 1.0f);
+    for (std::size_t t = 0; t < T; t++)
+        h[t] = float(1.0 + g.dir[t].z);
+    Rates k;
+    k.dt_myr = 1;
+    k.sea_km = 0.5;
+    for (int i = 0; i < 40; i++) {
+        const double norm = erodibility_norm(s, sed, noise, h, k.sea_km, i);
+        advance(g, h, sed, up, erodibility_from_state(s, sed, noise, i, norm), rain, k, uint32_t(i + 1));
+    }
+    double hard = 0, soft = 0;
+    for (std::size_t t = 0; t < T; t++)
+        (g.dir[t].x > 0 ? hard : soft) += h[t];
+    std::fprintf(stderr, "hardness: basement half %.1f, sedimentary half %.1f (sum of km)\n", hard, soft);
+    CHECK(hard > soft);
+    // hardness_all_sea: no land at the start: the whole world's mean, finite
+    std::vector<float> deep(T, -5.0f);
+    const double n2 = erodibility_norm(s, sed, noise, deep, 0.0, 0);
+    CHECK(std::isfinite(n2) && n2 > 0);
+    // hardness_finite: an icy crust, loose cover, thick regolith
+    RockState icy = initial_rock(Plates{}, T, 0.6);
+    std::fill(icy.regolith_km.begin(), icy.regolith_km.end(), 0.01f);
+    std::vector<float> loose(T, 0.2f);
+    for (float e : erodibility_from_state(icy, loose, noise, 0, 1.0))
+        CHECK(std::isfinite(e) && e > 0);
+}
+
 }   // namespace
 
 int main()
@@ -1003,5 +1048,6 @@ int main()
     rock_layers();
     rock_start();
     state_history();
+    hardness();
     return test_result("landscape");
 }

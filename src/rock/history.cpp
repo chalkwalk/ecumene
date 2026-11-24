@@ -141,7 +141,12 @@ void run(const Grid &g, std::vector<float> &h, std::vector<float> &sediment, con
         k.D_km2_myr = D_KM2_MYR;
         k.sea_km = sea;
         const std::vector<float> before = h, sed_before = sediment;
-        advance(g, h, sediment, up, erod, rain, k, seed * 7919u + uint32_t(s) + 1);   // a new draw each step
+        // How hard the ground is: its rock, its age, its cover; the noise varies it within a kind.
+        // Normalised each step, so the land's mean stays the noise's: the rock
+        // moves where the world wears, not how fast it does on the whole.
+        const double norm = erodibility_norm(state, sediment, erod, h, sea, now);
+        const std::vector<float> hard = erodibility_from_state(state, sediment, erod, now, norm);
+        advance(g, h, sediment, up, hard, rain, k, seed * 7919u + uint32_t(s) + 1);   // a new draw each step
         // The bedrock (the surface less its loose cover) lowered by erosion,
         // before the load sink, which lowers the crust, not the rock on it.
         for (std::size_t t = 0; t < T; t++)
