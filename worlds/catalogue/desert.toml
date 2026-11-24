@@ -1,5 +1,6 @@
 # desert: an arid world with scarce surface water (small saline basins),
-# vast sand ergs, rocky massifs, canyons, and occasional dust storms.
+# vast sand ergs, rocky massifs, canyons where its plates pull apart, and
+# occasional dust storms.
 look = 1
 seed = 64
 name = "desert"
@@ -25,7 +26,6 @@ rays = 0.0
 roughness = 0.85
 iron = 0.55
 continents = 0.35
-rift = 0.8
 dust = 0.4
 rust = 0.65
 erosion = 1
