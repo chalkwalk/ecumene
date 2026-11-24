@@ -75,11 +75,33 @@ std::vector<float> value_fbm(const std::vector<Vec3> &dir, uint32_t seed, double
         h = mix(h ^ uint64_t(z) * 0x165667B19E3779F9ull);
         return double(h >> 11) * 0x1.0p-52 - 1;
     };
+    // Each octave's lattice is turned by its own seeded rotation, so the grain
+    // a lattice leaves (slopes a little more often along its axes) lies along
+    // no axis of the grid the noise is read on, and differs octave to octave.
+    std::vector<std::array<double, 9>> turn(std::size_t(std::max(octaves, 0)));
+    for (int oct = 0; oct < octaves; oct++) {
+        double q[4], l = 0;
+        uint64_t h = mix(uint64_t(seed) * 0x9E3779B97F4A7C15ull ^ (uint64_t(oct) + 0x51ED27ull));
+        for (double &c : q) {
+            h = mix(h + 0x9E3779B97F4A7C15ull);
+            c = double(h >> 11) * 0x1.0p-52 - 1;
+            l += c * c;
+        }
+        l = std::sqrt(std::max(l, 1e-12));
+        const double w = q[0] / l, x = q[1] / l, y = q[2] / l, z = q[3] / l;
+        turn[std::size_t(oct)] = {1 - 2 * (y * y + z * z), 2 * (x * y - w * z),     2 * (x * z + w * y),
+                                  2 * (x * y + w * z),     1 - 2 * (x * x + z * z), 2 * (y * z - w * x),
+                                  2 * (x * z - w * y),     2 * (y * z + w * x),     1 - 2 * (x * x + y * y)};
+    }
     std::vector<float> out(dir.size());
     for (std::size_t t = 0; t < out.size(); t++) {
         double sum = 0, amp = 1, norm = 0, f = base_freq;
         for (int oct = 0; oct < octaves; oct++, amp *= 0.5, f *= 2) {
-            const double x = dir[t].x * f + 0.31 * oct, y = dir[t].y * f + 0.17 * oct, z = dir[t].z * f + 0.53 * oct;
+            const std::array<double, 9> &r = turn[std::size_t(oct)];
+            const Vec3 &d = dir[t];
+            const double rx = r[0] * d.x + r[1] * d.y + r[2] * d.z, ry = r[3] * d.x + r[4] * d.y + r[5] * d.z,
+                         rz = r[6] * d.x + r[7] * d.y + r[8] * d.z;
+            const double x = rx * f + 0.31 * oct, y = ry * f + 0.17 * oct, z = rz * f + 0.53 * oct;
             const double fx = std::floor(x), fy = std::floor(y), fz = std::floor(z);
             const double u = smooth01(x - fx), v = smooth01(y - fy), w = smooth01(z - fz);
             const int64_t ix = int64_t(fx), iy = int64_t(fy), iz = int64_t(fz);

@@ -1153,6 +1153,59 @@ void boundary_normals()
     CHECK(coarse < 0.15 && fine < 0.65 * coarse);
 }
 
+void fbm_isotropy()
+{
+    // fbm_isotropy: the noise's slopes face every way alike, not along its
+    // lattice's axes. On each face of the cube, near its centre, the share of
+    // gradients within 11.25 degrees of the face's two axes (a quarter, with no
+    // grain), for one octave and for three.
+    auto axis_share = [](int octaves) {
+        int near = 0, n = 0;
+        for (int face = 0; face < 6; face++) {
+            const int ax = face / 2;
+            const double sgn = face % 2 ? -1 : 1;
+            auto at = [&](double x, double y) {
+                double c[3];
+                c[ax] = sgn, c[(ax + 1) % 3] = x, c[(ax + 2) % 3] = y;
+                return unit3({c[0], c[1], c[2]});
+            };
+            std::vector<Vec3> a, bx, by;
+            for (int k = 0; k < 20000; k++) {
+                const double u = (k * 0.6180339887) - std::floor(k * 0.6180339887), v = (k * 0.7548776662) - std::floor(k * 0.7548776662);
+                const double x = 0.6 * (2 * u - 1), y = 0.6 * (2 * v - 1);
+                a.push_back(at(x, y)), bx.push_back(at(x + 1e-4, y)), by.push_back(at(x, y + 1e-4));
+            }
+            const auto fa = value_fbm(a, 3, 8.0, octaves), fx = value_fbm(bx, 3, 8.0, octaves), fy = value_fbm(by, 3, 8.0, octaves);
+            for (std::size_t k = 0; k < fa.size(); k++) {
+                const double gx = fx[k] - fa[k], gy = fy[k] - fa[k];
+                if (gx == 0 && gy == 0)
+                    continue;
+                const double m = std::fmod(std::atan2(gy, gx) * 180 / 3.14159265358979 + 360, 90.0);
+                near += m < 11.25 || m > 78.75;
+                n++;
+            }
+        }
+        return double(near) / n;
+    };
+    const double one = axis_share(1), three = axis_share(3);
+    std::fprintf(stderr, "noise: slopes within 11.25 degrees of the lattice's axes %.3f (one octave), %.3f (three); a quarter is no grain\n", one, three);
+    CHECK(std::abs(one - 0.25) < 0.015 && std::abs(three - 0.25) < 0.015);
+    // fbm_range: its mean and spread over many seeds are what they were
+    // (callers threshold it: continents' share, volcanic spots).
+    const Grid g = make_grid(32, 1);
+    double mean = 0, spread = 0;
+    for (uint32_t seed = 0; seed < 20; seed++) {
+        const std::vector<float> f = value_fbm(g.dir, seed, 1.0, 9);
+        double m = 0, m2 = 0;
+        for (float x : f)
+            m += x, m2 += double(x) * x;
+        m /= double(f.size());
+        mean += m / 20, spread += std::sqrt(m2 / double(f.size()) - m * m) / 20;
+    }
+    std::fprintf(stderr, "noise: mean %.3f, spread %.3f (20 seeds)\n", mean, spread);
+    CHECK(std::abs(mean) < 0.1 && spread > 0.35 && spread < 0.42);
+}
+
 }   // namespace
 
 int main()
@@ -1175,5 +1228,6 @@ int main()
     state_history();
     hardness();
     boundary_normals();
+    fbm_isotropy();
     return test_result("landscape");
 }
