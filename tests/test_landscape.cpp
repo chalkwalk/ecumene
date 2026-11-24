@@ -712,6 +712,29 @@ void finite()
     CHECK(ok);
 }
 
+// barely_wet_stays_finite: with almost no rain, deposition per unit of water
+// grows without bound; no place may lay down more than reaches it, or the
+// sediment passed on turns negative, flips and grows down every channel
+// (drawn 20 and 38 baked as NaN).
+void barely_wet()
+{
+    Grid g = make_grid(64, 5521);
+    std::vector<float> h(g.dir.size()), sed(h.size(), 0), up(h.size(), 0), erod(h.size(), 1);
+    for (std::size_t t = 0; t < h.size(); t++)
+        h[t] = float(2 * std::sin(9 * g.dir[t].x) * std::cos(7 * g.dir[t].y + g.dir[t].z));
+    const std::vector<float> rain = rain_field(g, 3e-5, 30, false);
+    Rates k;
+    k.dt_myr = 0.67;
+    k.sea_km = -1e9;
+    bool ok = true;
+    for (int s = 0; s < 20 && ok; s++) {
+        advance(g, h, sed, up, erod, rain, k, uint32_t(s + 1));
+        for (float v : h)
+            ok = ok && std::isfinite(v) && std::abs(v) < 10;
+    }
+    CHECK(ok);
+}
+
 void history()
 {
     // any_output_size: a bake at a size the history's grid doesn't divide,
@@ -870,6 +893,7 @@ int main()
     arcs();
     lifted();
     finite();
+    barely_wet();
     history();
     return test_result("landscape");
 }

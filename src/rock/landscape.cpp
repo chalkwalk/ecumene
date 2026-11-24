@@ -301,7 +301,11 @@ void step(const Grid &g, std::vector<float> &h, std::vector<float> &sediment, co
         } else {
             const double Q = r.wet_km2[t];
             const double F = Q > 0 ? k.dt_myr * k.K * double(erodibility[t]) * std::pow(Q, k.m) / chord_km(g, t, rcv) : 0;
-            const double G = Q > 0 ? k.G / Q : 0;
+            // Deposition per unit of water (Yuan's G / pA), at most all that
+            // arrives: past 1/a a texel would lay down more than reaches it,
+            // and the sediment it passed on would turn negative and grow
+            // down the channel (a nearly rainless world).
+            const double G = Q > 0 ? std::min(k.G / Q, 1 / a) : 0;
             const double D = 1 + F - G * bin;
             c[t] = (h0[t] + G * ain) / D;
             d[t] = F / D;
