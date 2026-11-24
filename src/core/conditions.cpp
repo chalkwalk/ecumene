@@ -6,6 +6,7 @@
 #include <cstdint>
 
 #include "core/bake.hpp"
+#include "core/derive.hpp"
 #include "core/star.hpp"
 
 namespace ecumene {
@@ -60,7 +61,11 @@ Spin spin(const World &world)
     const auto type = world.texts.find("star.spectral_type");
     const char cls = type == world.texts.end() || type->second.empty() ? 'G' : type->second[0];
     const auto ins = world.numbers.find("star.insolation");
-    const bool giant = is_giant(world) && !is_rocky(world);
+    // A giant's day: a giant's file, or a body mostly envelope whatever its
+    // tables say (it is shaped as the giant with the same keys).
+    const auto radius = world.numbers.find("body.radius_km");
+    const bool giant = (is_giant(world) && !is_rocky(world)) ||
+                       (radius != world.numbers.end() && envelope_share(radius->second) > 0.5);
 
     Stream rng(uint64_t(world.seed) ^ 0x7370696EULL);   // "spin"
     const double lock_draw = rng.uniform();
