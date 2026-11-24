@@ -187,8 +187,8 @@ The real simulation, as its own step after wet worlds first work (`DESIGN.md
 - [x] Rivers that cut and fill over a history (on the CPU, `src/rock/history.cpp`):
       flow accumulation, sediment carried and laid down, lakes, plates raising belts
 - [x] Its rain from the climate's belts (or the star, on a locked world)
-- [ ] Valleys free of the grid's axes (steepest descent on a square grid shows
-      close up; seen in the `2026-11-23-terrain` round's crops)
+- [x] Valleys free of the grid's axes: each step drains to a downhill neighbour drawn
+      by slope (seeded); the `2026-11-23-terrain2` round preferred the new crops
 - [ ] Aeolian smoothing and dune fields for dry worlds
 - [ ] Glacial carving under ice
 - [ ] Mars's ancient valley networks from the same model, run on an earlier,

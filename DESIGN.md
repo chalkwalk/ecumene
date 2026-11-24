@@ -204,13 +204,18 @@ erosion, dust and ice.
   `docs/superpowers/specs/2026-11-23-worlds-with-history-design.md`):
   - seeded plates carry a fractal field of continental crust;
   - each boundary raises a belt in its own window of 200 Myr, so old worn ranges sit
-    beside young ones;
+    beside young ones; the uplift bends over about 100 km, so it never jumps where a
+    place's nearest boundary changes;
+  - where ocean meets ocean, one plate goes under and the other carries a volcanic
+    arc behind the trench, which surfaces as a chain of islands, not a ridge;
   - rivers cut by the stream-power law with deposition, solved exactly on the drainage
     tree, and lakes fill to their passes;
   - slopes diffuse; worn crust floats back up, and deposits sink under their load.
 
-  It runs on a fixed grid of 256 a face, then each doubling to the output adds what lies
-  below that grid's texel. Rivers are found again on the final height.
+  It runs on a fixed grid of 256 a face, then each doubling to the output (the last
+  landing on the output's size) adds what lies below that grid's texel. Rivers are found
+  again on the final height. Giant shields (Tharsis) and the canyons cracked off their
+  bulge need a lid that stays put, so a world with plates derives none.
 - **Still to come**: aeolian smoothing and dune fields, glacial carving, impacts
   interleaved with the epochs, and once-wet worlds (phases 2 to 5 of the design above).
 
@@ -220,7 +225,8 @@ lava, sand, ice, salt) that the materials layer reads (§6.7).
 ### 6.2 Water and climate
 
 - **Sea level** from the water budget over the terrain's hypsometry: a world can
-  be dry, have lakes, seas, or a global ocean.
+  be dry, have lakes, seas, or a global ocean. Past the shelves the sea is a shade
+  lighter over rises and arcs than over the abyss, never brighter than the shelf.
 - **Climate**: a simple energy-balance model by latitude, with obliquity, albedo
   feedback (ice spreads where it is cold enough, and cools further), and for
   tidally locked worlds, a day side and a night side -- an eyeball world's open sea
