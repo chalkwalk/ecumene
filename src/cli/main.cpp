@@ -23,10 +23,12 @@ namespace {
 const char *USAGE =
     "usage:\n"
     "  ecumene bake WORLD.toml [-o DIR] [--size N] [--particles N|auto] [--no-exr] [--no-equirect] [--warped]\n"
-    "               [--solver-res N] [--bake-down] [--snis] [--driver NAME]\n"
+    "               [--solver-res N] [--bake-down] [--snis] [--state] [--driver NAME]\n"
     "      Bake a world's maps into DIR (default: out/NAME). N texels a face (default 256).\n"
     "      The air over a rocky surface is its own layer (NAME_air_*); --bake-down composes it into\n"
     "      the surface maps instead, for a renderer without layers.\n"
+    "      --state writes NAME_state: a rocky world's rock kinds (colour), their age (darker, older) and\n"
+    "      regolith (alpha), from its history; for review.\n"
     "      --snis also writes DIR/snis/NAME-*N.png and NAME-planet.txt for SNIS's pbr_lab (--planet-maps).\n"
     "      --particles: a gas giant's particle count; auto keeps one density at every size.\n"
     "      --solver-res: the giant flow's storm solver, cells a face edge (default 256); 128 bakes a\n"
@@ -87,6 +89,8 @@ int cmd_bake(int argc, char **argv)
             bake.solver_res = std::stoi(next());
         else if (a == "--bake-down")
             bake.bake_down = true;
+        else if (a == "--state")
+            bake.state = true;
         else if (a == "--snis")
             snis = true;
         else if (a == "--no-exr")

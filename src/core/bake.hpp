@@ -28,6 +28,8 @@ struct BakedWorld {
     std::vector<float> clouds;      // optional: white high cloud, cover in alpha (empty: none)
     std::vector<float> detail;      // optional: detail tiles' mask 1: rock, soil, ice, grass (empty: none)
     std::vector<float> detail2;     // optional: detail tiles' mask 2: forest, water (empty: none)
+    std::vector<float> state;       // optional (BakeOptions::state): the rock's kind as a colour, darker the older (RGB
+                                    // written; A, the regolith, kept in memory). Empty: not asked for, or no history
     std::vector<float> emission;    // optional: glow, linear RGB (A unused), in units of a white
                                     // surface under the Sun at Earth (src/core/glow.hpp); empty: none
     flow::Ring ring;                // optional: a giant's ring (giant.rings = 1); size 0: none
@@ -54,6 +56,9 @@ struct BakeOptions {
     // true: the air composed into the surface maps, one layer (as a renderer
     // without layers wants); false: the surface clean, the air its own layer.
     bool bake_down = false;
+    // true: a rocky world whose history runs writes its rock state as a map
+    // (NAME_state), for review.
+    bool state = false;
 };
 
 BakedWorld bake_world(Device &device, const World &world, int size, const BakeOptions &options = {});

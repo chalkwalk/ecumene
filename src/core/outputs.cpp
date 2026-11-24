@@ -35,6 +35,7 @@ const MapSpec MAPS[] = {
     {"emission", &BakedWorld::emission, 3, Encoding::Srgb8}, // only if baked; PNG over its scale
     {"detail_mask", &BakedWorld::detail, 4, Encoding::Linear8},    // rocky worlds: rock, soil, ice, grass
     {"detail_mask2", &BakedWorld::detail2, 3, Encoding::Linear8},  // rocky worlds: forest, water, clearcoat
+    {"state", &BakedWorld::state, 3, Encoding::Srgb8},   // only with --state: the rock's kind and its age
 };
 
 double clamp01(double v) { return std::min(1.0, std::max(0.0, v)); }
@@ -267,6 +268,7 @@ std::vector<std::string> write_world(const World &world, const BakedWorld &b, co
       << ", \"max_m\": " << b.height_max_m << "},\n"
       << "    \"orm\": {\"encoding\": \"linear\", \"channels\": \"occlusion,roughness,metallic\"}"
       << (b.clouds.empty() ? "" : ",\n    \"clouds\": {\"encoding\": \"linear\", \"channels\": \"rgb,cover\"}")
+      << (b.state.empty() ? "" : ",\n    \"state\": {\"encoding\": \"srgb\", \"channels\": \"rock kind as colour, darker the older\", \"for\": \"review\"}")
       << (b.emission.empty()
               ? std::string()
               : ",\n    \"emission\": {\"encoding\": \"srgb\", \"channels\": \"rgb\", \"scale\": " +

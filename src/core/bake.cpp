@@ -391,7 +391,7 @@ BakedWorld bake_world(Device &device, const World &world, int size, const BakeOp
         throw std::invalid_argument("face size must be 8 to 8192 texels");
     if (is_rocky(world)) {
         rock::RockyStats stats;
-        BakedWorld out = rock::bake_rocky(device, rocky_description(world), size, &stats);
+        BakedWorld out = rock::bake_rocky(device, rocky_description(world), size, &stats, options.state);
         std::fprintf(stderr, "%s: rocky world, %d craters (down to %.1f km) in %d passes, %d bright\n",
                      world.name.c_str(), stats.craters, stats.smallest_km, stats.levels, stats.bright);
         if (stats.ocean_share > 0)

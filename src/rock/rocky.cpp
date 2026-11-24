@@ -15,6 +15,7 @@
 #include "flow/giant.hpp"
 #include "flow/look.hpp"
 #include "rock/history.hpp"
+#include "rock/state.hpp"
 #include "rock/stamps.hpp"
 
 namespace ecumene::rock {
@@ -448,7 +449,7 @@ Seasons seasons(double obliquity_deg, double season, double hadley_deg)
     return s;
 }
 
-BakedWorld bake_rocky(Device &device, const RockyDescription &desc, int size, RockyStats *stats)
+BakedWorld bake_rocky(Device &device, const RockyDescription &desc, int size, RockyStats *stats, bool keep_state)
 {
     auto d = [&](const char *k) {
         auto it = desc.values.find(k);
@@ -504,6 +505,7 @@ BakedWorld bake_rocky(Device &device, const RockyDescription &desc, int size, Ro
 
     // 1b. The history: plates raise belts, rivers cut and fill over 200 Myr
     // on a grid of 256 a face (whatever the output), then carried to n.
+    std::vector<float> state_map;   // the rock state, as a picture (keep_state)
     if (history_on) {
         constexpr int HISTORY_N = 256;
         HistoryInput in;
@@ -516,6 +518,7 @@ BakedWorld bake_rocky(Device &device, const RockyDescription &desc, int size, Ro
         in.hadley_deg = hadley;
         in.erodibility_contrast = d("erodibility_contrast");
         in.locked = d("tidally_locked") > 0.5;
+        in.ice = d("ice");
         in.history_n = HISTORY_N;
         in.out_n = n;
         if (n == HISTORY_N)
@@ -529,6 +532,8 @@ BakedWorld bake_rocky(Device &device, const RockyDescription &desc, int size, Ro
         }
         History past = run_history(in);
         height.upload(past.height);
+        if (keep_state)
+            state_map = state_colours(past.state);
     }
     std::vector<float> more_cpu = more.read<float>();
 
@@ -911,6 +916,7 @@ BakedWorld bake_rocky(Device &device, const RockyDescription &desc, int size, Ro
     BakedWorld out;
     out.size = n;
     out.albedo = albedo.read();
+    out.state = std::move(state_map);
     out.normal = normal.read();
     out.height = hcube.read();
     out.orm = orm.read();

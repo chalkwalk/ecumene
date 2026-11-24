@@ -76,6 +76,7 @@ and for engines that want it; the cube faces are the primary output.
 
 | `detail_mask` | 8-bit linear RGBA | linear RGBA | Rocky worlds: how much of each texel each detail tile continues, R rock, G soil (regolith, desert sand), B ice and snow, A grass (steppe, savanna, tundra) |
 | `detail_mask2` | 8-bit linear RGB | linear RGB | Rocky worlds: continuation of `detail_mask`, R forest, G open water, B clearcoat (smooth bare ice, liquid water, lava glass; snowy ice stays 0). The six material channels sum to 1 everywhere except open lava |
+| `state` | 8-bit sRGB RGB | sRGB RGB | Optional, only with `--state`, a rocky world whose history ran; for review, not for renderers: RGB the rock's kind (basement 0.55 0.45 0.45, highland 0.85 0.85 0.8, basalt 0.2 0.2 0.25, arc 0.8 0.35 0.15, metamorphic 0.55 0.3 0.6, sedimentary 0.85 0.7 0.4, ice 0.7 0.85 1), times 0.6 + 0.4 exp(-age / 1 Gyr) |
 
 **Detail tiles** carry a world below its base map's texel, for close range
 (`DESIGN.md §8`). Each surface material (`rock`, `soil`, `ice`, `grass`, `forest`, `water`)

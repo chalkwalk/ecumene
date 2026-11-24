@@ -155,6 +155,22 @@ double erodibility_norm(const RockState &s, const std::vector<float> &sediment, 
     return without > 0 && with > 0 ? with / without : 1.0;
 }
 
+std::vector<float> state_colours(const RockState &s)
+{
+    static const float colour[int(Rock::Count)][3] = {
+        {0.55f, 0.45f, 0.45f}, {0.85f, 0.85f, 0.8f}, {0.2f, 0.2f, 0.25f}, {0.8f, 0.35f, 0.15f},
+        {0.55f, 0.3f, 0.6f},   {0.85f, 0.7f, 0.4f},  {0.7f, 0.85f, 1.0f}};
+    std::vector<float> out(s.rock.size() * 4);
+    for (std::size_t t = 0; t < s.rock.size(); t++) {
+        const int k = std::min<int>(s.rock[t], int(Rock::Count) - 1);
+        const double dim = 0.6 + 0.4 * std::exp(-std::max(0.0, double(s.formed_myr[t])) / 1000);
+        for (int c = 0; c < 3; c++)
+            out[t * 4 + std::size_t(c)] = float(colour[k][c] * dim);
+        out[t * 4 + 3] = float(smooth01(double(s.regolith_km[t]) / 0.002));
+    }
+    return out;
+}
+
 RockState resample_state(const RockState &s, int from_n, int to_n)
 {
     auto floats = [&](const std::vector<float> &v) {

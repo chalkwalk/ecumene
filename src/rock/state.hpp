@@ -56,6 +56,12 @@ std::vector<float> erodibility_from_state(const RockState &s, const std::vector<
 // is) equal the noise's mean there: the history takes it each step.
 double erodibility_norm(const RockState &s, const std::vector<float> &sediment, const std::vector<float> &noise,
                         const std::vector<float> &h, double sea_km, double now_myr);
+// The state as an RGBA picture, for review: each kind its colour (Basement
+// 0.55 0.45 0.45, Highland 0.85 0.85 0.8, Basalt 0.2 0.2 0.25, Arc 0.8 0.35 0.15,
+// Metamorphic 0.55 0.3 0.6, Sedimentary 0.85 0.7 0.4, Ice 0.7 0.85 1), times
+// 0.6 + 0.4 exp(-age / 1000 Myr); alpha s(regolith / 0.002 km). `age_myr`
+// per texel (History::state's formed_myr).
+std::vector<float> state_colours(const RockState &s);
 // To another face size: kinds by the nearest texel (never blended), the rest bilinear.
 RockState resample_state(const RockState &s, int from_n, int to_n);
 

@@ -69,7 +69,9 @@ struct RockyStats {
     double river_max = 0;     // the strongest river (flood.y), 0 to 1; 0 with none
 };
 
-BakedWorld bake_rocky(Device &device, const RockyDescription &d, int size, RockyStats *stats = nullptr);
+// keep_state: fill BakedWorld::state from the history (when it runs).
+BakedWorld bake_rocky(Device &device, const RockyDescription &d, int size, RockyStats *stats = nullptr,
+                      bool keep_state = false);
 
 namespace detail {
 // scipy's spline_filter along one periodic line, in place (for tests).

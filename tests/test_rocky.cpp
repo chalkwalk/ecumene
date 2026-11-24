@@ -5,6 +5,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <map>
 #include <string>
 #include <vector>
 
@@ -429,6 +430,25 @@ int main(int argc, char **argv)
                  mean_albedo(baked), mean_albedo(lava));
     CHECK(mean_albedo(baked) < 0.7 * mean_albedo(cold) && mean_albedo(lava) < mean_albedo(baked) &&
           mean_albedo(lava) > 0.02);
+
+    // state_map: --state writes the rock state as a map, several kinds on an
+    // Earth-like world; without it, nothing.
+    {
+        const std::string earthlike = "look = 1\nseed = 3\n[body]\nradius_km = 6371\ngravity = 9.81\n"
+                                      "[composition]\nwater = 2.5\natmosphere_bar = 1\n[star]\ninsolation = 1\n";
+        BakeOptions o;
+        o.state = true;
+        const BakedWorld with = bake_world(*device, parse_world(earthlike, "state"), 64, o);
+        const BakedWorld without = bake_world(*device, parse_world(earthlike, "state"), 64);
+        std::map<long, int> colours;
+        for (std::size_t t = 0; t + 3 < with.state.size(); t += 4) {
+            const float sum = std::max(with.state[t] + with.state[t + 1] + with.state[t + 2], 1e-6f);   // hue, not the age's darkening
+            const long key = std::lround(with.state[t] / sum * 50) * 100 + std::lround(with.state[t + 1] / sum * 50);
+            colours[key]++;
+        }
+        std::fprintf(stderr, "rocky: state map %zu values, %zu kinds of colour\n", with.state.size(), colours.size());
+        CHECK(with.state.size() == with.albedo.size() && colours.size() >= 3 && without.state.empty());
+    }
 
     // The size path: a rocky world past ~2.3 Earth radii is all envelope,
     // and looks and is shaped as the giant with the same keys; one under
