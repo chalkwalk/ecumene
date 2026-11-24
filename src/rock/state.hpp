@@ -1,0 +1,49 @@
+#pragma once
+
+// What the ground is made of, through a world's history: the kind of rock at
+// the bedrock's surface over the kind beneath it, when it formed, and the
+// weathered cover on it (docs/superpowers/specs/2026-11-23-three-passes-design.md,
+// State fields).
+
+#include <cstddef>
+#include <cstdint>
+#include <vector>
+
+namespace ecumene::rock {
+
+struct Plates;
+
+enum class Rock : uint8_t { Basement, Highland, Basalt, Arc, Metamorphic, Sedimentary, Ice, Count };
+constexpr float ALL_THE_WAY = 1e9f;   // a surface kind with nothing else beneath it
+
+struct RockState {
+    std::vector<uint8_t> rock, below;   // the kind at the bedrock's surface, and the kind beneath it
+    std::vector<float> top_km;          // the surface kind's thickness over `below`
+    std::vector<float> formed_myr;      // when the surface kind formed or was last reworked, on the history's
+                                        // clock (History::state: its age before the present instead)
+    std::vector<float> regolith_km;     // weathered bedrock in place (part of the bedrock's column, not sediment)
+    std::vector<float> strain_km;       // belt uplift gathered since the kind last changed
+    std::vector<float> arc_km;          // arc uplift gathered likewise
+};
+
+// Continental crust (land > 0.5) basement formed at -2000 Myr; the rest basalt
+// at -100 Myr; ice >= 0.5: all ice at -4000 Myr. An empty Plates: all basalt.
+RockState initial_rock(const Plates &p, std::size_t texels, double ice);
+// A new kind `km` thick on top: the surface kind goes beneath (a sedimentary
+// cover over sedimentary rock thickens it instead).
+void lay_down(RockState &s, std::size_t t, Rock r, double km, double now_myr);
+// The surface kind remade where it stands (metamorphism, new ocean crust): no layer beneath.
+void rework(RockState &s, std::size_t t, Rock r, double now_myr);
+// The bedrock lowered by `km`: regolith goes first, then the surface kind; worn
+// through, the kind beneath shows, all the way down.
+void wear(RockState &s, std::size_t t, double km);
+// Sediment past BURY_KM (0.3) becomes sedimentary rock (the height is unchanged).
+constexpr double BURY_KM = 0.3;
+void bury(RockState &s, std::vector<float> &sediment, double now_myr);
+// Rain weathers bedrock on land to regolith: P0 rain_rel exp(-regolith / H0) per Myr,
+// P0 = 0.1 km/Myr, H0 = 0.0005 km. rain_rel: rain over the world's mean rain (0 with none).
+void weather(RockState &s, const std::vector<float> &rain_rel, const std::vector<float> &h, double sea_km, double dt_myr);
+// To another face size: kinds by the nearest texel (never blended), the rest bilinear.
+RockState resample_state(const RockState &s, int from_n, int to_n);
+
+}   // namespace ecumene::rock

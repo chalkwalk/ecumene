@@ -1,0 +1,143 @@
+#include "rock/state.hpp"
+
+#include <algorithm>
+#include <cmath>
+
+#include "core/cube.hpp"
+#include "rock/plates.hpp"
+
+namespace ecumene::rock {
+
+namespace {
+
+constexpr double SOIL_P0_KM_MYR = 0.1;   // bare rock weathers about 0.1 mm a year where it rains
+constexpr double SOIL_H0_KM = 0.0005;    // and slower under its own cover, e-folding over half a metre
+
+uint8_t kind(Rock r) { return uint8_t(r); }
+
+}   // namespace
+
+RockState initial_rock(const Plates &p, std::size_t texels, double ice)
+{
+    RockState s;
+    s.rock.assign(texels, kind(Rock::Basalt));
+    s.formed_myr.assign(texels, -100.0f);
+    if (ice >= 0.5) {
+        std::fill(s.rock.begin(), s.rock.end(), kind(Rock::Ice));
+        std::fill(s.formed_myr.begin(), s.formed_myr.end(), -4000.0f);
+    } else if (p.land.size() == texels) {
+        for (std::size_t t = 0; t < texels; t++)
+            if (p.land[t] > 0.5f) {
+                s.rock[t] = kind(Rock::Basement);
+                s.formed_myr[t] = -2000.0f;
+            }
+    }
+    s.below = s.rock;
+    s.top_km.assign(texels, ALL_THE_WAY);
+    s.regolith_km.assign(texels, 0.0f);
+    s.strain_km.assign(texels, 0.0f);
+    s.arc_km.assign(texels, 0.0f);
+    return s;
+}
+
+void lay_down(RockState &s, std::size_t t, Rock r, double km, double now_myr)
+{
+    if (km <= 0)
+        return;
+    if (s.rock[t] == kind(r) && s.top_km[t] < ALL_THE_WAY) {
+        s.top_km[t] = float(double(s.top_km[t]) + km);   // more of the same: thicker, and as young as its top
+    } else {
+        s.below[t] = s.rock[t];   // a kind all the way down, or the top of a layered one, goes beneath
+        s.rock[t] = kind(r);
+        s.top_km[t] = float(km);
+    }
+    s.formed_myr[t] = float(now_myr);
+    s.regolith_km[t] = 0;   // fresh rock, not yet weathered
+}
+
+void rework(RockState &s, std::size_t t, Rock r, double now_myr)
+{
+    s.rock[t] = s.below[t] = kind(r);
+    s.top_km[t] = ALL_THE_WAY;
+    s.formed_myr[t] = float(now_myr);
+    s.regolith_km[t] = 0;
+}
+
+void wear(RockState &s, std::size_t t, double km)
+{
+    if (km <= 0)
+        return;
+    s.regolith_km[t] = float(std::max(0.0, double(s.regolith_km[t]) - km));
+    if (s.top_km[t] >= ALL_THE_WAY)
+        return;
+    const double left = double(s.top_km[t]) - km;
+    if (left > 0) {
+        s.top_km[t] = float(left);
+    } else {
+        s.rock[t] = s.below[t];   // worn through: what lies beneath, all the way down
+        s.top_km[t] = ALL_THE_WAY;
+    }
+}
+
+void bury(RockState &s, std::vector<float> &sediment, double now_myr)
+{
+    for (std::size_t t = 0; t < sediment.size(); t++) {
+        const double excess = double(sediment[t]) - BURY_KM;
+        if (excess > 0) {
+            sediment[t] = float(BURY_KM);
+            lay_down(s, t, Rock::Sedimentary, excess, now_myr);
+        }
+    }
+}
+
+void weather(RockState &s, const std::vector<float> &rain_rel, const std::vector<float> &h, double sea_km, double dt_myr)
+{
+    for (std::size_t t = 0; t < h.size(); t++) {
+        if (double(h[t]) <= sea_km || rain_rel[t] <= 0)
+            continue;
+        const double r = s.regolith_km[t];
+        s.regolith_km[t] = float(r + dt_myr * SOIL_P0_KM_MYR * rain_rel[t] * std::exp(-r / SOIL_H0_KM));
+    }
+}
+
+RockState resample_state(const RockState &s, int from_n, int to_n)
+{
+    auto floats = [&](const std::vector<float> &v) {
+        return to_n > from_n ? upsample_faces(v, from_n, to_n) : to_n < from_n ? downsample_faces(v, from_n, to_n) : v;
+    };
+    RockState o;
+    // Thickness over ALL_THE_WAY must not be blended with a finite one: carry
+    // the finite part only, and take "all the way" from the nearest texel.
+    const std::size_t T = std::size_t(6) * std::size_t(to_n) * std::size_t(to_n);
+    o.rock.resize(T);
+    o.below.resize(T);
+    std::vector<uint8_t> whole(T);
+    std::vector<float> finite(s.top_km.size());
+    for (std::size_t t = 0; t < finite.size(); t++)
+        finite[t] = s.top_km[t] >= ALL_THE_WAY ? 0.0f : s.top_km[t];
+    for (int f = 0, t = 0; f < 6; f++)
+        for (int j = 0; j < to_n; j++)
+            for (int i = 0; i < to_n; i++, t++) {
+                const FacePoint p = cube_face_point(cube_texel_direction(f, i, j, to_n));
+                const int si = std::clamp(int((p.a * 0.5 + 0.5) * from_n), 0, from_n - 1);
+                const int sj = std::clamp(int((p.b * 0.5 + 0.5) * from_n), 0, from_n - 1);
+                const std::size_t src = (std::size_t(p.face) * std::size_t(from_n) + std::size_t(sj)) * std::size_t(from_n) +
+                                        std::size_t(si);
+                o.rock[std::size_t(t)] = s.rock[src];
+                o.below[std::size_t(t)] = s.below[src];
+                whole[std::size_t(t)] = s.top_km[src] >= ALL_THE_WAY;
+            }
+    o.top_km = floats(finite);
+    for (std::size_t t = 0; t < T; t++)
+        if (whole[t])
+            o.top_km[t] = ALL_THE_WAY;
+        else
+            o.top_km[t] = std::max(o.top_km[t], 1e-6f);
+    o.formed_myr = floats(s.formed_myr);
+    o.regolith_km = floats(s.regolith_km);
+    o.strain_km = floats(s.strain_km);
+    o.arc_km = floats(s.arc_km);
+    return o;
+}
+
+}   // namespace ecumene::rock

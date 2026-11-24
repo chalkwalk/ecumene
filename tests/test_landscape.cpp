@@ -11,6 +11,7 @@
 #include "rock/landscape.hpp"
 #include "rock/plates.hpp"
 #include "rock/history.hpp"
+#include "rock/state.hpp"
 
 using namespace ecumene;
 using namespace ecumene::rock;
@@ -878,6 +879,66 @@ void history()
     }
 }
 
+void rock_layers()
+{
+    RockState s;   // one texel: basement all the way down
+    s.rock = {uint8_t(Rock::Basement)};
+    s.below = s.rock;
+    s.top_km = {ALL_THE_WAY};
+    s.formed_myr = {-2000};
+    s.regolith_km = {0};
+    s.strain_km = {0};
+    s.arc_km = {0};
+    lay_down(s, 0, Rock::Sedimentary, 0.1, 50);
+    CHECK(s.rock[0] == uint8_t(Rock::Sedimentary) && s.below[0] == uint8_t(Rock::Basement) && s.top_km[0] == 0.1f);
+    lay_down(s, 0, Rock::Sedimentary, 0.1, 60);   // more of the same thickens it
+    CHECK(std::abs(s.top_km[0] - 0.2f) < 1e-6 && s.below[0] == uint8_t(Rock::Basement));
+    s.regolith_km[0] = 0.01f;
+    wear(s, 0, 0.05);   // regolith first, then rock
+    CHECK(s.regolith_km[0] == 0 && std::abs(s.top_km[0] - 0.15f) < 1e-6);
+    wear(s, 0, 0.3);   // worn through: the basement shows
+    CHECK(s.rock[0] == uint8_t(Rock::Basement) && s.top_km[0] == ALL_THE_WAY);
+    rework(s, 0, Rock::Metamorphic, 80);
+    CHECK(s.rock[0] == uint8_t(Rock::Metamorphic) && s.below[0] == uint8_t(Rock::Metamorphic) && s.formed_myr[0] == 80);
+    // bury: only the excess over 0.3 km turns to rock
+    std::vector<float> sed = {0.5f};
+    bury(s, sed, 90);
+    CHECK(std::abs(sed[0] - 0.3f) < 1e-6 && s.rock[0] == uint8_t(Rock::Sedimentary) && std::abs(s.top_km[0] - 0.2f) < 1e-6);
+    // weather: none without rain or under the sea; less the thicker it is
+    std::vector<float> h = {1.0f}, none = {0.0f}, rain = {1.0f};
+    weather(s, none, h, 0, 1);
+    CHECK(s.regolith_km[0] == 0);
+    weather(s, rain, h, 2.0, 1);   // under the sea
+    CHECK(s.regolith_km[0] == 0);
+    weather(s, rain, h, 0, 0.001);
+    const float first = s.regolith_km[0];
+    weather(s, rain, h, 0, 0.001);
+    CHECK(first > 0 && s.regolith_km[0] - first < first);
+}
+
+void rock_start()
+{
+    const Grid g = make_grid(32, 6371);
+    const Plates p = make_plates(g, 7, 1.0);
+    const RockState s = initial_rock(p, g.dir.size(), 0);
+    int basement = 0, basalt = 0;
+    for (std::size_t t = 0; t < g.dir.size(); t++) {
+        const Rock want = p.land[t] > 0.5f ? Rock::Basement : Rock::Basalt;
+        CHECK(s.rock[t] == uint8_t(want) && s.top_km[t] == ALL_THE_WAY);
+        basement += want == Rock::Basement, basalt += want == Rock::Basalt;
+    }
+    CHECK(basement > 0 && basalt > 0);
+    const RockState icy = initial_rock(p, g.dir.size(), 0.6);
+    CHECK(std::all_of(icy.rock.begin(), icy.rock.end(), [](uint8_t r) { return r == uint8_t(Rock::Ice); }));
+    const RockState lid = initial_rock(Plates{}, g.dir.size(), 0);   // no plates
+    CHECK(std::all_of(lid.rock.begin(), lid.rock.end(), [](uint8_t r) { return r == uint8_t(Rock::Basalt); }));
+    // resample: kinds by the nearest texel, only kinds that were there
+    const RockState up = resample_state(s, 32, 48);
+    CHECK(up.rock.size() == std::size_t(6) * 48 * 48 && up.regolith_km.size() == up.rock.size());
+    CHECK(std::all_of(up.rock.begin(), up.rock.end(),
+                      [](uint8_t r) { return r == uint8_t(Rock::Basement) || r == uint8_t(Rock::Basalt); }));
+}
+
 }   // namespace
 
 int main()
@@ -895,5 +956,7 @@ int main()
     finite();
     barely_wet();
     history();
+    rock_layers();
+    rock_start();
     return test_result("landscape");
 }
