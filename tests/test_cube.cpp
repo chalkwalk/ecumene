@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdio>
 #include <random>
 
 #include "check.hpp"
@@ -79,11 +80,39 @@ void geography()
 
 }   // namespace
 
+// resample_any_size: between grids whose sizes don't divide (a bake at 96
+// or 384 from the history's 256), the whole face is read: a smooth field
+// comes back at the new grid's centres.
+void resample()
+{
+    auto field = [](int n) {
+        std::vector<float> v(std::size_t(6) * std::size_t(n) * std::size_t(n));
+        for (int f = 0, t = 0; f < 6; f++)
+            for (int j = 0; j < n; j++)
+                for (int i = 0; i < n; i++, t++) {
+                    const Vec3 d = cube_texel_direction(f, i, j, n);
+                    v[std::size_t(t)] = float(d.x + 0.5 * d.y * d.z);
+                }
+        return v;
+    };
+    for (auto [from, to] : {std::pair{256, 96}, std::pair{256, 384}, std::pair{64, 48}}) {
+        std::vector<float> got = to < from ? downsample_faces(field(from), from, to) : upsample_faces(field(from), from, to);
+        std::vector<float> want = field(to);
+        double worst = 0;
+        for (std::size_t t = 0; t < want.size(); t++)
+            worst = std::max(worst, double(std::abs(got[t] - want[t])));
+        std::fprintf(stderr, "cube: %d to %d, worst %.4f\n", from, to, worst);
+        CHECK(got.size() == want.size());
+        CHECK(worst < 0.03);
+    }
+}
+
 int main()
 {
     round_trip();
     orientation();
     solid_angles();
     geography();
+    resample();
     return test_result("cube");
 }

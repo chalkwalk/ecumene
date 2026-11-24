@@ -40,6 +40,8 @@ double smooth01(double x)
 Vec3 normalise(Vec3 v)
 {
     const double l = std::sqrt(v.x * v.x + v.y * v.y + v.z * v.z);
+    if (!(l > 1e-12))
+        return {0, 0, 0};   // no direction (neighbours across that cancel): no convergence, not NaN
     return {v.x / l, v.y / l, v.z / l};
 }
 

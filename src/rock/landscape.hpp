@@ -62,4 +62,9 @@ struct Rates {
 void step(const Grid &g, std::vector<float> &h, std::vector<float> &sediment, const std::vector<float> &uplift_km_myr,
           const std::vector<float> &erodibility, const std::vector<float> &rain, const Rates &k, Routing &r);
 
+// One step of a history: lift by `uplift_km_myr`, route the lifted surface
+// (seeded as route() is), then step(). Returns the routing it used.
+Routing advance(const Grid &g, std::vector<float> &h, std::vector<float> &sediment, const std::vector<float> &uplift_km_myr,
+                const std::vector<float> &erodibility, const std::vector<float> &rain, const Rates &k, uint32_t seed);
+
 }   // namespace ecumene::rock

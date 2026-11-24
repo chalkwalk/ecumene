@@ -131,24 +131,33 @@ std::vector<float> box_faces(const std::vector<float> &v, int n, int width)
 
 std::vector<float> downsample_faces(const std::vector<float> &v, int from_n, int to_n)
 {
-    const int k = from_n / to_n;
+    // Each output texel is the area-weighted mean over the input texels it
+    // covers, a partly covered one counting for its covered share, so sizes
+    // that don't divide read the whole face too.
     std::vector<double> w(std::size_t(from_n) * std::size_t(from_n));
     for (int j = 0; j < from_n; j++)
         for (int i = 0; i < from_n; i++)
             w[std::size_t(j) * std::size_t(from_n) + std::size_t(i)] = cube_texel_solid_angle(i, j, from_n);
+    const double r = double(from_n) / double(to_n);
     std::vector<float> out(std::size_t(6) * std::size_t(to_n) * std::size_t(to_n));
     for (int f = 0; f < 6; f++)
-        for (int J = 0; J < to_n; J++)
+        for (int J = 0; J < to_n; J++) {
+            const double y0 = J * r, y1 = (J + 1) * r;
             for (int I = 0; I < to_n; I++) {
+                const double x0 = I * r, x1 = (I + 1) * r;
                 double s = 0, a = 0;
-                for (int j = J * k; j < J * k + k; j++)
-                    for (int i = I * k; i < I * k + k; i++) {
-                        const double ww = w[std::size_t(j) * std::size_t(from_n) + std::size_t(i)];
+                for (int j = int(std::floor(y0)); j < std::min(from_n, int(std::ceil(y1))); j++) {
+                    const double wy = std::min(y1, j + 1.0) - std::max(y0, double(j));
+                    for (int i = int(std::floor(x0)); i < std::min(from_n, int(std::ceil(x1))); i++) {
+                        const double wx = std::min(x1, i + 1.0) - std::max(x0, double(i));
+                        const double ww = wx * wy * w[std::size_t(j) * std::size_t(from_n) + std::size_t(i)];
                         s += ww * v[(std::size_t(f) * std::size_t(from_n) + std::size_t(j)) * std::size_t(from_n) + std::size_t(i)];
                         a += ww;
                     }
+                }
                 out[(std::size_t(f) * std::size_t(to_n) + std::size_t(J)) * std::size_t(to_n) + std::size_t(I)] = float(s / a);
             }
+        }
     return out;
 }
 

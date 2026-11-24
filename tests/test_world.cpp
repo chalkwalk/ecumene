@@ -158,6 +158,11 @@ void heat_and_age()
     CHECK(K(DESERT + "[history]\ntectonics = 0.35\n").at("shields") == 0);
     // ...nor one canyon system cracked off a bulge: its rifts are where its plates part.
     CHECK(K(DESERT + "[history]\ntectonics = 0.35\n").at("rift") == 0);
+    // continents_past_one: the key runs to 1.5; what follows from it stays in range.
+    {
+        auto big = K(DESERT + "[rock]\ncontinents = 1.4\n");
+        CHECK(big.at("craters") >= 0 && big.at("volcanism") >= 0 && big.at("rift") >= 0);
+    }
 }
 
 const std::string MARS = "[body]\nradius_km = 3390\ngravity = 3.71\n[star]\ninsolation = 0.431\n"

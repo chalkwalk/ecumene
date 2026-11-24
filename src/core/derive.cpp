@@ -156,7 +156,9 @@ std::map<std::string, double> derive_rock_knobs(const World &world)
     const double bar = physical(world, "composition.atmosphere_bar"), water = physical(world, "composition.water");
     // A world file's own continents are its plates: the rest follows from them.
     const double ice = k["ice"], now = heat_now(world),
-                 plates = world.numbers.count("rock.continents") ? physical(world, "rock.continents") : tectonics(world);
+                 plates = world.numbers.count("rock.continents")
+                              ? std::clamp(physical(world, "rock.continents"), 0.0, 1.0)   // past 1: more land, not more plates
+                              : tectonics(world);
     const double erupted = world.numbers.count("history.volcanism")
                                ? physical(world, "history.volcanism")
                                : smooth01((heat_past(world) - ERUPT_FROM) / ERUPT_SPAN);

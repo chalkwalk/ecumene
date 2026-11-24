@@ -242,7 +242,7 @@ int main(int argc, char **argv)
         std::vector<float> blue;
         for (std::size_t t = 0; t < e1.albedo.size() / 4; t++) {
             const float *c = &e1.albedo[t * 4];
-            if (e1.height[t] <= float(es.sea_level_km * 1000) + 1.0f && c[2] > 2.5f * c[1] && c[0] < 0.5f * c[2])
+            if (e1.height[t * 4] <= float(es.sea_level_km * 1000) + 1.0f && c[2] > 2.5f * c[1] && c[0] < 0.5f * c[2])
                 blue.push_back(c[2]);
         }
         std::sort(blue.begin(), blue.end());

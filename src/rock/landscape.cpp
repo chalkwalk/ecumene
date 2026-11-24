@@ -344,4 +344,15 @@ void step(const Grid &g, std::vector<float> &h, std::vector<float> &sediment, co
     }
 }
 
+Routing advance(const Grid &g, std::vector<float> &h, std::vector<float> &sediment, const std::vector<float> &uplift_km_myr,
+                const std::vector<float> &erodibility, const std::vector<float> &rain, const Rates &k, uint32_t seed)
+{
+    std::vector<float> lifted(h.size());
+    for (std::size_t t = 0; t < h.size(); t++)
+        lifted[t] = float(double(h[t]) + k.dt_myr * double(uplift_km_myr[t]));
+    Routing r = route(g, lifted, rain, k.sea_km, seed);
+    step(g, h, sediment, uplift_km_myr, erodibility, rain, k, r);
+    return r;
+}
+
 }   // namespace ecumene::rock

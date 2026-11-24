@@ -669,8 +669,67 @@ void arcs()
     CHECK(pieces >= 3 * seen);
 }
 
+// routes_the_lifted_surface: a step routes the ground as uplift leaves it.
+// With no deposition and no creep, land that is not under a lake can only be
+// cut down; routed on the ground before uplift, a texel whose receiver rose
+// past it was pulled up toward it, sediment from nothing.
+void lifted()
+{
+    Grid g = make_grid(32, 1000);
+    std::vector<float> h(g.dir.size()), up(g.dir.size()), sed(g.dir.size(), 0), erod(g.dir.size(), 1), rain(g.dir.size(), 1);
+    for (std::size_t t = 0; t < h.size(); t++) {
+        const double x = g.dir[t].x;
+        h[t] = float(0.5 + 2 * x);   // a slope down toward -x, the sea below -0.25
+        up[t] = float(4 * std::exp(-std::pow((x + 0.1) / 0.08, 2)));   // a ridge rising across it, downslope
+    }
+    Rates k;
+    k.dt_myr = 1;
+    k.G = 0;
+    k.D_km2_myr = 0;
+    k.sea_km = 0;
+    std::vector<float> before = h;
+    Routing r = advance(g, h, sed, up, erod, rain, k, 5);
+    double worst = 0;
+    for (std::size_t t = 0; t < h.size(); t++)
+        if (r.lake_level[t] < -1e30 && before[t] > 0)
+            worst = std::max(worst, double(h[t]) - (double(before[t]) + up[t]));
+    std::fprintf(stderr, "lifted: land outside lakes rose at most %.3f km past its uplift\n", worst);
+    CHECK(worst < 1e-4);
+}
+
+// plates_are_finite: over many seeds and odd and even grids, every plate
+// field is a number (a zero normal once divided by zero).
+void finite()
+{
+    bool ok = true;
+    for (int n : {33, 64})
+        for (uint32_t seed = 1; seed <= 12; seed++) {
+            Grid g = make_grid(n, 3000);
+            Plates p = make_plates(g, seed, 1);
+            for (std::size_t t = 0; t < g.dir.size(); t++)
+                ok = ok && std::isfinite(p.convergence_km_myr[t]) && std::isfinite(p.to_boundary_km[t]);
+        }
+    CHECK(ok);
+}
+
 void history()
 {
+    // any_output_size: a bake at a size the history's grid doesn't divide,
+    // or isn't divided by, comes back at that size.
+    for (int out : {24, 48}) {
+        HistoryInput in;
+        in.seed = 3;
+        in.radius_km = 1000;
+        in.continents = 1;
+        in.water_km = 1;
+        in.rain_strength = 1;
+        in.history_n = 32;
+        in.out_n = out;
+        in.crust_256.assign(std::size_t(6) * 32 * 32, 0.0f);
+        History hs = run_history(in);
+        CHECK(hs.height.size() == std::size_t(6) * std::size_t(out) * std::size_t(out));
+        CHECK(hs.river.size() == hs.height.size());
+    }
     // resample_round_trip
     {
         Grid a = make_grid(32, 1), b = make_grid(64, 1);
@@ -809,6 +868,8 @@ int main()
     broad();
     continuous();
     arcs();
+    lifted();
+    finite();
     history();
     return test_result("landscape");
 }

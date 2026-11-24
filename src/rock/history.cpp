@@ -85,7 +85,6 @@ void run(const Grid &g, std::vector<float> &h, std::vector<float> &sediment, con
             const double support = double(h[t]) > sea ? std::max(0.0, double(standing[t]) - broad[t]) / SUPPORT_MYR : 0.0;
             up[t] = float(lift + support);   // the ocean floor is not lifted with the coast beside it
         }
-        Routing r = route(g, h, rain, sea, seed * 7919u + uint32_t(s) + 1);   // a new draw each step
         Rates k;
         k.dt_myr = dt;
         k.K = K;
@@ -93,7 +92,7 @@ void run(const Grid &g, std::vector<float> &h, std::vector<float> &sediment, con
         k.D_km2_myr = D_KM2_MYR;
         k.sea_km = sea;
         const std::vector<float> before = h;
-        step(g, h, sediment, up, erod, rain, k, r);
+        advance(g, h, sediment, up, erod, rain, k, seed * 7919u + uint32_t(s) + 1);   // a new draw each step
         // What is laid down sinks under its own weight (Airy, locally): the
         // crust gives way by LOAD_SINK of each deposit, so basins and shelves
         // keep room for more and the sea is not filled.
@@ -215,7 +214,7 @@ History run_history(const HistoryInput &in)
         std::vector<float> last = uplift(SPAN_MYR), keep = standing;
         int m = n;
         while (m < in.out_n) {
-            const int next = m * 2;
+            const int next = std::min(m * 2, in.out_n);   // the last step lands on the output's size
             h = upsample_faces(h, m, next);
             sediment = upsample_faces(sediment, m, next);
             last = upsample_faces(last, m, next);
