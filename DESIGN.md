@@ -240,6 +240,22 @@ erosion, dust and ice.
   landing on the output's size) adds what lies below that grid's texel. Rivers are found
   again on the final height. Giant shields (Tharsis) and the canyons cracked off their
   bulge need a lid that stays put, so a world with plates derives none.
+- **The rock it is made of** (2026-11-23, `src/rock/state.cpp`; stage 2 of
+  `docs/superpowers/specs/2026-11-23-three-passes-design.md`). Each place keeps the kind
+  of rock at its bedrock's surface over the kind beneath it (basement, highland, basalt,
+  arc volcanic, metamorphic, sedimentary, ice), when it formed, and the regolith
+  weathered from it. The history changes it as it runs:
+  - sediment buried past 0.3 km becomes sedimentary rock;
+  - belts turn what they have squeezed 3 km metamorphic; arcs lay volcanic rock;
+    opening boundaries under the sea make new basalt;
+  - erosion wears through the layers, so a worn cover shows the rock beneath;
+  - rain weathers bedrock to regolith (soil production, slower under its own cover).
+
+  How hard the ground is comes from it: each kind its own erodibility (basement 0.5 to
+  young sedimentary 3), more where weathered, four times under loose sediment, the old
+  noise now the variation within a kind. It is normalised each step so the land's mean
+  stays the same: hardness moves where the world wears, not how fast. `ecumene bake
+  --state` writes the state as a map for review.
 - **Still to come**: aeolian smoothing and dune fields, glacial carving, impacts
   interleaved with the epochs, and once-wet worlds (phases 2 to 5 of the design above).
 

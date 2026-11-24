@@ -206,7 +206,8 @@ plan, ending with the twins' and the drawn sheet's renders and a blind round.
       `history.air_lost`, seed-drawn spin and orbit, the shared surface conditions;
       the shipped files' spin pinned, the real bodies' set
 - [ ] 2. Rock state: `rock`, `regolith`, `hardness` through the history; hardness
-      replaces random erodibility
+      replaces random erodibility. Built (2026-11-23, `--state` shows it); the blind
+      round `2026-11-23-stage2` decides
 - [ ] 3. Pass 1 and the regime: a basement for plates, stagnant and episodic lids
 - [ ] 4. Pass 3's framework and Earth's agents: water and soil, ice
 - [ ] 5. Mars: lid tectonics by process, wind, frost, an early wet epoch
