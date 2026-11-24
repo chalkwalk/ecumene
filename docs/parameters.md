@@ -15,16 +15,20 @@
 | `body.rotation_hours` | number | h | 2 to 6000 | Length of a day. Faster rotation gives more, narrower bands and smaller storms. |
 | `body.obliquity_deg` | number | deg | 0 to 180 | Axial tilt (Earth 23.4). Sets how the year's sunlight falls by latitude: little tilt, cold poles; past about 55 degrees, poles warmer than the equator. And how strong the seasons are. |
 | `body.season` | number | year | 0 to 1 | The time of year shown: 0 (and 1) the height of the northern summer, 0.5 of the southern. Snow, sea ice, plants, the rain belts and the monsoons follow the season. Unset: the year's mean. |
+| `body.year_days` | number | d | 0.1 to 1e+06 | The year, in Earth days. Unset: from the star (its spectral type) and the light received, by Kepler's law. Sets how deep the seasons go and, with the day, the solar day. *Not yet used.* |
 | `body.tidally_locked` | true/false |  |  | One face always toward the star: a day side and a night side instead of bands. |
 | `body.age_gyr` | number | Gyr | 0.01 to 13 | Age (default 4.5). Older: more craters, softer ones, fewer rays, and a cooler interior, so less lava, fewer shields and rifts; a younger giant is more active. |
 | `body.tidal_heating` | number | Io = 1 | 0 to 3 | Heat from tides (default 0). Resurfaces the world with lava, erases craters, and drives the ices out of the crust. |
 | `star.insolation` | number | Earth = 1 | 0.0001 to 5000 | Light received. Sets temperature, and through it clouds, ice and seas. |
 | `star.spectral_type` | text |  |  | The star's type ("M3", "K5", "G2", "F2"; L, T, Y; D for a white dwarf). On a rocky world, the plants' pigments: dark red under M dwarfs, russet under K, green under G, pale gold to cyan under F. Nothing else yet. |
+| `composition.crust_iron` | number | FeO wt% | 0 to 25 | The crust's iron: Mercury ~2, Earth ~8, Mars ~18. Unset: from where the world formed (the light it gets). Sets basalt against pale highland rock, and with oxidising air, rust. *Not yet used.* |
 | `composition.water` | number | km | 0 to 500 | Water as a global layer. From dry, through lakes and seas, to an ocean world. |
 | `composition.atmosphere_bar` | number | bar | 0 to 1000 | Surface pressure. The air veils a rocky surface by its optical depth: Earth's a little, above about 10 bar entirely, so the cloud tops (the `giant.*` deck, or a plain veil) are what is seen. It also warms the surface by a greenhouse: airless 255 K at Earth's sunlight, Earth 288 K at 1 bar, Venus ~745 K. |
 | `composition.haze` | number | per bar | 0 to 20 | Haze, as optical depth per bar beyond the clear gas's 0.1: photochemical smog such as Titan's (about 4). It veils the surface and turns a plain veil from blue to orange. |
 | `composition.atmosphere` | text |  |  | The main gas: "co2", "n2", "h2", ... Oxidising air (co2, o2, h2o, so2) rusts the dust; reducing (h2, ch4, nh3) doesn't. |
 | `composition.ice` | number |  | 0 to 1 | Ice in the crust, 0 rock to 1 ice. Default: from how cold the world is without air (the ice line), less with tidal heating. Brightens the crust and softens its relief and craters. |
+| `history.water_lost` | number | km | 0 to 500 | Water lost since the world's early epochs, as a global layer. Unset: from size, gravity, light and age. The early passes run with it: an early wet Mars. *Not yet used.* |
+| `history.air_lost` | number | bar | 0 to 100 | Air lost since the world's early epochs. Unset: from size, gravity, light and age. The early passes run with it: a thicker early air on a small world. *Not yet used.* |
 | `history.crater_density` | number |  | 0 to 1 | Craters the world has met, 0 none to 1 saturated, before resurfacing. Default: from the age. |
 | `history.volcanism` | number |  | 0 to 1 | How much the interior has erupted over the world's life. Default: from its size and tidal heating. |
 | `history.tectonics` | number |  | 0 to 1 | Plate tectonics: continents, and craters recycled. Default: a hot interior with water. |

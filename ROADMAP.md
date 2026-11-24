@@ -194,6 +194,26 @@ The real simulation, as its own step after wet worlds first work (`DESIGN.md
 - [ ] Mars's ancient valley networks from the same model, run on an earlier,
       wetter Mars
 
+### Worlds made in three passes
+
+A basement, then tectonics with slow erosion, then the fast agents (water, ice, wind,
+frost), with rock that plates and water change and that changes how they shape it;
+one model for Mercury, Venus, Earth and Mars
+(`docs/superpowers/specs/2026-11-23-three-passes-design.md`). Each stage is its own
+plan, ending with the twins' and the drawn sheet's renders and a blind round.
+
+- [x] 1. Inputs: `body.year_days`, `composition.crust_iron`, `history.water_lost` and
+      `history.air_lost`, seed-drawn spin and orbit, the shared surface conditions;
+      the shipped files' spin pinned, the real bodies' set
+- [ ] 2. Rock state: `rock`, `regolith`, `hardness` through the history; hardness
+      replaces random erodibility
+- [ ] 3. Pass 1 and the regime: a basement for plates, stagnant and episodic lids
+- [ ] 4. Pass 3's framework and Earth's agents: water and soil, ice
+- [ ] 5. Mars: lid tectonics by process, wind, frost, an early wet epoch
+- [ ] 6. Venus: episodic overturn, coronae, hot relaxation, gas weathering
+- [ ] 7. Mercury: contraction, thermal cracking, impact gardening, a low-iron crust
+- [ ] 8. Materials from the state; then cold moons (frost, tidal cracks) and lava flows
+
 ### The catalogue
 
 - [ ] Dwarf planets: Pluto (nitrogen-ice convection cells, tholins), Ceres (salt

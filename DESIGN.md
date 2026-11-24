@@ -178,6 +178,30 @@ ices, air kept or lost by escape, water, age, tides, locking, spin and tilt. The
 is a comment, never a key, so derivation makes the look and drawn worlds take every
 later improvement to it. `tools/sheet.py --draw N` sheets them.
 
+The inputs the three passes read (`docs/superpowers/specs/2026-11-23-three-passes-design.md`;
+`src/core/star.cpp`, `src/core/conditions.cpp`, 2026-11-23). Each is its key where a file
+sets it, else derived, and `ecumene derive` says which:
+
+- **Spin and orbit.** `body.rotation_hours`, `body.obliquity_deg` and `body.tidally_locked`
+  are drawn from the seed when a file leaves them out (a fixed order, so setting one never
+  moves another): the lock by the star's class and the light (as `draw` does), the day
+  log-uniform 8 to 200 h (8 to 20 for a giant, the year when locked), the tilt mostly
+  small, one in ten anything. The shipped files pin theirs. `body.year_days` comes from
+  Kepler's law: the star's mass and luminosity from its spectral type, and the distance
+  that gives the world its insolation.
+- **The crust's iron**, `composition.crust_iron` (FeO wt%), from where the world formed:
+  Mercury 2, Earth and Venus 8, Mars 18.
+- **What was lost**, `history.water_lost` and `history.air_lost`: what a world its size
+  could have held early, less what escaped to space (the escape index) or, water only,
+  boiled off in a runaway greenhouse, less what it still has. Mars lost 0.5 km of water
+  and 1 bar of air; Venus its water and none of its air.
+- **The surface's conditions**: the mean temperature and its fall with latitude, the solar
+  day (the year folded in; retrograde past 90 degrees of tilt), the day-to-night swing
+  (the airless subsolar heat, less for a short day, damped by air), the seasons' swing
+  (tilt, latitude, the year's length, softened by a sea), a typical wind, and where water
+  is liquid or ice (none liquid below its triple point). Earth swings 8 K a day and 20 K
+  through the year at 60 degrees; Mars 50 K a day with 13 m/s winds; Mercury 475 K.
+
 Twins with physical keys only (`worlds/twins/`) are baked beside the hand-written files;
 how near they come is a test, not a target (`PRINCIPLES §6`).
 
