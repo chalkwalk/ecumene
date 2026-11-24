@@ -236,6 +236,14 @@ erosion, dust and ice.
     tree, and lakes fill to their passes;
   - slopes diffuse; worn crust floats back up, and deposits sink under their load.
 
+  Nothing in it may follow the grid (2026-11-24, `out/gallery/grid-bias.md` and
+  `grid-fixed.md`). A boundary's direction is the gradient of the field that chose
+  between its two plates, fitted over a texel's neighbours, so how fast it closes or
+  opens changes along it only as the boundary bends; taken from the neighbours across a
+  staircase, it flipped texel to texel and striped the belts. Each octave of the value
+  noise behind continents and plate outlines reads its lattice through its own seeded
+  rotation, so its slight grain along the lattice's axes lies along none of the grid's.
+
   It runs on a fixed grid of 256 a face, then each doubling to the output (the last
   landing on the output's size) adds what lies below that grid's texel. Rivers are found
   again on the final height. Giant shields (Tharsis) and the canyons cracked off their
