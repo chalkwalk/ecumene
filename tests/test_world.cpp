@@ -14,6 +14,7 @@
 #include "core/draw.hpp"
 #include "rock/rocky.hpp"
 #include "core/params.hpp"
+#include "core/star.hpp"
 #include "core/world.hpp"
 
 using namespace ecumene;
@@ -383,6 +384,25 @@ void draws()
     CHECK(count.size() == 7);
 }
 
+void stars()
+{
+    // kepler_year: a year from the star and the light received.
+    auto year = [](const char *body) { return year_days(parse_world(std::string("look = 1\n") + body, "y")); };
+    CHECK(std::abs(year("[star]\nspectral_type = \"G2\"\ninsolation = 1\n") - 365.25) < 15);
+    CHECK(std::abs(year("[star]\nspectral_type = \"G2\"\ninsolation = 0.431\n") - 687) < 40);   // Mars
+    CHECK(std::abs(year("[star]\nspectral_type = \"G2\"\ninsolation = 6.67\n") - 88) < 6);      // Mercury
+    CHECK(std::abs(year("[star]\ninsolation = 1\n") - 365.25) < 15);                           // no type: the Sun
+    CHECK(year("[star]\nspectral_type = \"M5\"\ninsolation = 1\n") < 30);                        // close in, dim star
+    CHECK(year("[body]\nyear_days = 1000\n") == 1000);                                         // set wins
+    for (const char *t : {"O5", "A0", "F5", "K5", "M9", "L5", "T5", "DA2"})                    // star_edges
+        for (double s : {1e-4, 1.0, 5000.0}) {
+            char b[96];
+            std::snprintf(b, sizeof b, "[star]\nspectral_type = \"%s\"\ninsolation = %g\n", t, s);
+            const double y = year(b);
+            CHECK(std::isfinite(y) && y > 0);
+        }
+}
+
 }   // namespace
 
 int main(int argc, char **argv)
@@ -396,6 +416,7 @@ int main(int argc, char **argv)
     giants();
     processes();
     draws();
+    stars();
     if (argc > 1)
         shipped_worlds(argv[1]);
     return test_result("world");

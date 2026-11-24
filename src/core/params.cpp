@@ -88,6 +88,10 @@ const std::vector<Param> &world_params()
          "The time of year shown: 0 (and 1) the height of the northern summer, 0.5 of the southern. Snow, sea "
          "ice, plants, the rain belts and the monsoons follow the season. Unset: the year's mean.",
          true},
+        {"body.year_days", K::Number, "d", 0.1, 1e6,
+         "The year, in Earth days. Unset: from the star (its spectral type) and the light received, by "
+         "Kepler's law. Sets how deep the seasons go and, with the day, the solar day.",
+         false},
         {"body.tidally_locked", K::Boolean, "", 0, 0,
          "One face always toward the star: a day side and a night side instead of bands.", true},
         {"body.age_gyr", K::Number, "Gyr", 0.01, 13,
