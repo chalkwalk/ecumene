@@ -435,6 +435,23 @@ void spins()
     CHECK(lk.locked && std::abs(lk.rotation_h - lk.year_days * 24) < 1e-6 && lk.obliquity_deg == 0);   // locked: day is year
 }
 
+void losses(const std::string &dir)
+{
+    auto twin = [&](const char *name) { return load_world(dir + "/twins/" + name + "_twin.toml"); };
+    const World mercury = twin("mercury"), venus = twin("venus"), earth = twin("earth"), mars = twin("mars"),
+                moon = twin("moon");
+    std::fprintf(stderr, "losses: iron Me %.1f V %.1f E %.1f Ma %.1f; water lost Ma %.2f V %.2f Mo %.3f; air lost Ma %.2f\n",
+                 crust_iron(mercury), crust_iron(venus), crust_iron(earth), crust_iron(mars), water_lost_km(mars),
+                 water_lost_km(venus), water_lost_km(moon), air_lost_bar(mars));
+    CHECK(crust_iron(mercury) < 4 && crust_iron(mars) > 15);
+    CHECK(crust_iron(earth) > 6 && crust_iron(earth) < 10 && crust_iron(venus) > 6 && crust_iron(venus) < 10);
+    CHECK(water_lost_km(mars) >= 0.1 && air_lost_bar(mars) >= 0.3);    // an early wet Mars
+    CHECK(water_lost_km(earth) < 0.02 && air_lost_bar(earth) < 0.02);
+    CHECK(water_lost_km(venus) >= 0.05 && air_lost_bar(venus) < 0.1);   // its water boiled off; it kept its air
+    CHECK(water_lost_km(mercury) < 0.02 && water_lost_km(moon) < 0.05);   // never wet
+    CHECK(water_lost_km(parse_world("look = 1\n[history]\nwater_lost = 0.7\n", "w")) == 0.7);   // set wins
+}
+
 }   // namespace
 
 int main(int argc, char **argv)
@@ -452,5 +469,7 @@ int main(int argc, char **argv)
     spins();
     if (argc > 1)
         shipped_worlds(argv[1]);
+    if (argc > 1)
+        losses(argv[1]);
     return test_result("world");
 }

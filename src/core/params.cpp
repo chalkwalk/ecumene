@@ -109,6 +109,10 @@ const std::vector<Param> &world_params()
          "The star's type (\"M3\", \"K5\", \"G2\", \"F2\"; L, T, Y; D for a white dwarf). On a rocky world, the plants' pigments: dark red under M dwarfs, russet under K, green under G, pale gold to cyan under F. Nothing else yet.",
          true},
 
+        {"composition.crust_iron", K::Number, "FeO wt%", 0, 25,
+         "The crust's iron: Mercury ~2, Earth ~8, Mars ~18. Unset: from where the world formed (the light it "
+         "gets). Sets basalt against pale highland rock, and with oxidising air, rust.",
+         false},
         {"composition.water", K::Number, "km", 0, 500,
          "Water as a global layer. From dry, through lakes and seas, to an ocean world.", true},
         {"composition.atmosphere_bar", K::Number, "bar", 0, 1000,
@@ -129,6 +133,14 @@ const std::vector<Param> &world_params()
          "less with tidal heating. Brightens the crust and softens its relief and craters.",
          true},
 
+        {"history.water_lost", K::Number, "km", 0, 500,
+         "Water lost since the world's early epochs, as a global layer. Unset: from size, gravity, light and "
+         "age. The early passes run with it: an early wet Mars.",
+         false},
+        {"history.air_lost", K::Number, "bar", 0, 100,
+         "Air lost since the world's early epochs. Unset: from size, gravity, light and age. The early passes "
+         "run with it: a thicker early air on a small world.",
+         false},
         {"history.crater_density", K::Number, "", 0, 1,
          "Craters the world has met, 0 none to 1 saturated, before resurfacing. Default: from the age.", true},
         {"history.volcanism", K::Number, "", 0, 1,

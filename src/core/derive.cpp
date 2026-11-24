@@ -329,6 +329,58 @@ Visibility surface_visibility(const World &world)
     return v;
 }
 
+double escape_q(double g, double r_km, double insolation)
+{
+    return 2 * g * r_km / 1000 / mean_surface_k(insolation, 0);
+}
+
+double crust_iron(const World &world)
+{
+    if (auto it = world.numbers.find("composition.crust_iron"); it != world.numbers.end())
+        return it->second;
+    // Close in, the iron went to the core (Mercury); far out, more of it
+    // stayed oxidised in the mantle (Mars).
+    const double L = std::log10(std::max(physical(world, "star.insolation"), 1e-6));
+    return std::clamp(8 - 6 * smooth01((L - 0.3) / 0.5) + 10 * smooth01((-L - 0.1) / 0.3), 0.0, 25.0);
+}
+
+namespace {
+
+// What a world could have held in its early epochs, and how it lost it.
+struct Early {
+    double water_km, air_bar, by_escape, boiled, aged;
+};
+Early early(const World &world)
+{
+    const double S = physical(world, "star.insolation"), R = physical(world, "body.radius_km");
+    const double big = smooth01((R - 1500) / 1500);   // a world large enough to have had air and seas
+    Early e;
+    e.water_km = 0.5 * smooth01((2.5 - S) / 1.5) * big;
+    e.air_bar = 1.0 * big;
+    e.by_escape = 1 - smooth01((escape_q(physical(world, "body.gravity"), R, S) - 0.15) / 0.2);
+    e.boiled = smooth01((mean_surface_k(S, physical(world, "composition.atmosphere_bar")) - 340) / 40);
+    e.aged = smooth01(physical(world, "body.age_gyr") / 1);
+    return e;
+}
+
+}   // namespace
+
+double water_lost_km(const World &world)
+{
+    if (auto it = world.numbers.find("history.water_lost"); it != world.numbers.end())
+        return it->second;
+    const Early e = early(world);
+    return std::max(0.0, e.water_km * std::max(e.by_escape, e.boiled) * e.aged - physical(world, "composition.water"));
+}
+
+double air_lost_bar(const World &world)
+{
+    if (auto it = world.numbers.find("history.air_lost"); it != world.numbers.end())
+        return it->second;
+    const Early e = early(world);
+    return std::max(0.0, e.air_bar * e.by_escape * e.aged - physical(world, "composition.atmosphere_bar"));
+}
+
 std::string derive_report(const World &world)
 {
     std::string out;
@@ -355,6 +407,11 @@ std::string derive_report(const World &world)
     add("%-26s %.4g deg (%s)", "tilt", sp.obliquity_deg, from(sp.obliquity_set));
     add("%-26s %.4g d (%s)", "year", sp.year_days, from(world.numbers.count("body.year_days") > 0));
     add("%-26s %s (%s)", "tidally locked", sp.locked ? "yes" : "no", from(sp.locked_set));
+    if (rocky) {
+        add("%-26s %.3g FeO wt%% (%s)", "crust iron", crust_iron(world), from(world.numbers.count("composition.crust_iron") > 0));
+        add("%-26s %.3g km (%s)", "water lost", water_lost_km(world), from(world.numbers.count("history.water_lost") > 0));
+        add("%-26s %.3g bar (%s)", "air lost", air_lost_bar(world), from(world.numbers.count("history.air_lost") > 0));
+    }
     if (rocky) {
         add("%-26s %.3g (haze %.0f%%)", "optical depth of the air", vis.tau, 100 * vis.haze_share);
         add("%-26s %.1f%%", "surface seen", 100 * vis.visible);

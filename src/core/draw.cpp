@@ -48,12 +48,6 @@ double smooth01(double x)
     return x * x * (3 - 2 * x);
 }
 
-// The escape index: escape speed squared (km^2/s^2) over the airless temperature.
-double escape_q(double g, double r_km, double insolation)
-{
-    return 2 * g * r_km / 1000 / mean_surface_k(insolation, 0);
-}
-
 struct Body {
     double r = 0, rho = 0, g = 0, s = 1, bar = 0, water = 0, haze = 0, ice = -1, age = -1, tidal = 0;
     std::string gas;

@@ -47,6 +47,18 @@ struct Visibility {
 };
 Visibility surface_visibility(const World &world);
 
+// The escape index: escape speed squared (km^2/s^2) over the airless
+// temperature. Moon 0.02, Mercury 0.04, Mars 0.12, Venus 0.36, Earth 0.49.
+double escape_q(double g, double r_km, double insolation);
+// The crust's iron, FeO weight %: composition.crust_iron, else from where
+// the world formed (the light it gets): Mercury ~2, Earth ~8, Mars ~18.
+double crust_iron(const World &world);
+// Water (km, a global layer) and air (bar) lost since the early epochs:
+// history.water_lost and history.air_lost, else from size, gravity, light
+// and age. A small world loses both to space; a runaway greenhouse boils
+// its water off and keeps its air.
+double water_lost_km(const World &world);
+double air_lost_bar(const World &world);
 // A physical key's value, or its default when the file leaves it out:
 // body.age_gyr 4.5, body.tidal_heating 0, composition.water 0,
 // composition.atmosphere_bar 0, star.insolation 1, body.gravity 1.62,
