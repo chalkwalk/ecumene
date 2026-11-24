@@ -11,7 +11,7 @@ insolation = 1      # Earth = 1 (1 AU)
 radius_km = 1737.0
 gravity = 1.62
 obliquity_deg = 1.54   # to the Sun's light, as its planet's
-rotation_hours = 708.7   # under the Sun: its orbit about the planet
+rotation_hours = 655.7   # sidereal: its orbit about the planet (29.5 d under the Sun)
 tidally_locked = false   # to the Sun, no
 
 [rock]

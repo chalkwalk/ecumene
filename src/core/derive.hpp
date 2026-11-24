@@ -20,6 +20,8 @@ double mean_surface_k(double insolation, double atmosphere_bar);
 // A giant's cloud-top temperature from its light, K (internal heat in the
 // constant): 375 x insolation^(1/4), within 50 to 2000.
 double giant_top_k(double insolation);
+// Mean temperature at a latitude (rock_surface.comp's, without the lapse rate).
+double surface_k_at(double mean_k, double hadley, double sin_lat);
 // The Hadley cell's edge, degrees of latitude: 30 on Earth, nearer the
 // equator for a faster spin, out to the poles for a slow one.
 double hadley_edge_deg(double rotation_h, double insolation);

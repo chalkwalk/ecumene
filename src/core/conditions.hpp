@@ -18,4 +18,19 @@ Spin spin(const World &world);
 // stars; hot Jupiters always. star_class is the spectral type's letter.
 double lock_chance(char star_class, double insolation, bool giant);
 
+// The surface's conditions, which every pass reads: what the light, the air,
+// the day and the year make of the ground.
+struct Conditions {
+    double mean_k = 0;          // the world's mean surface temperature
+    double solar_day_h = 0;     // sunrise to sunrise; infinity when locked
+    double daily_swing_k = 0;   // day to night, at the equator
+    double wind_ms = 0;         // a typical surface wind; 0 airless
+    double boiling_k = 0;       // water's boiling point at the surface pressure; 0 below its triple point
+};
+Conditions conditions(const World &world);
+double surface_k(const World &world, const Conditions &c, double lat_deg);          // the year's mean
+double seasonal_swing_k(const World &world, const Conditions &c, double lat_deg);   // summer to winter
+bool liquid_water(const Conditions &c, double t_k);                                 // 273.15 <= t < boiling
+bool water_ice(double t_k);                                                         // t < 273.15
+
 }   // namespace ecumene

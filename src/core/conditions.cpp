@@ -4,6 +4,7 @@
 #include <cctype>
 #include <cmath>
 #include <cstdint>
+#include <limits>
 
 #include "core/bake.hpp"
 #include "core/derive.hpp"
@@ -98,5 +99,62 @@ Spin spin(const World &world)
     }
     return p;
 }
+
+namespace {
+
+constexpr double FREEZE_K = 273.15;
+constexpr double TRIPLE_PA = 611;
+
+double damp(double bar) { return 1 / (1 + bar / 0.15); }   // how much air evens out the ground's swings
+double subsolar_k(double insolation) { return 394 * std::pow(std::max(insolation, 0.0), 0.25); }   // airless
+
+// Equator to pole, carried by the air: thin air carries less heat poleward.
+double equator_to_pole_k(const World &world, double mean_k)
+{
+    const double h = hadley_edge_deg(spin(world).rotation_h, physical(world, "star.insolation"));
+    return (surface_k_at(mean_k, h, 0) - surface_k_at(mean_k, h, 1)) *
+           (1 + damp(physical(world, "composition.atmosphere_bar")));
+}
+
+}   // namespace
+
+Conditions conditions(const World &world)
+{
+    const Spin sp = spin(world);
+    const double S = physical(world, "star.insolation"), bar = physical(world, "composition.atmosphere_bar");
+    Conditions c;
+    c.mean_k = mean_surface_k(S, bar);
+    if (sp.locked) {
+        c.solar_day_h = std::numeric_limits<double>::infinity();
+        c.daily_swing_k = 0.75 * subsolar_k(S) * damp(bar);
+    } else {
+        const double orbit = 1 / (24 * sp.year_days);
+        const double f = sp.obliquity_deg > 90 ? 1 / sp.rotation_h + orbit : 1 / sp.rotation_h - orbit;   // retrograde adds
+        c.solar_day_h = std::abs(f) > 0 ? 1 / std::abs(f) : std::numeric_limits<double>::infinity();
+        c.daily_swing_k = 0.75 * subsolar_k(S) * (1 - std::exp(-c.solar_day_h / 100)) * damp(bar);
+    }
+    const double drive = sp.locked ? c.daily_swing_k : equator_to_pole_k(world, c.mean_k);
+    c.wind_ms = bar > 0 ? 12 * std::sqrt(std::max(drive, 0.0) / 50) / std::sqrt(1 + bar / 3) : 0;
+    const double pa = bar * 1e5;
+    c.boiling_k = pa < TRIPLE_PA ? 0 : 1 / (1 / 373.15 - 8.314 * std::log(bar / 1.01325) / 40700);
+    return c;
+}
+
+double surface_k(const World &world, const Conditions &c, double lat_deg)
+{
+    const double h = hadley_edge_deg(spin(world).rotation_h, physical(world, "star.insolation"));
+    return surface_k_at(c.mean_k, h, std::sin(lat_deg * M_PI / 180));
+}
+
+double seasonal_swing_k(const World &world, const Conditions &c, double lat_deg)
+{
+    const Spin sp = spin(world);
+    return 2 * equator_to_pole_k(world, c.mean_k) * std::abs(std::sin(sp.obliquity_deg * M_PI / 180)) *
+           std::abs(std::sin(lat_deg * M_PI / 180)) * (1 - std::exp(-sp.year_days / 60)) /
+           (1 + physical(world, "composition.water") / 5);
+}
+
+bool liquid_water(const Conditions &c, double t_k) { return t_k >= FREEZE_K && t_k < c.boiling_k; }
+bool water_ice(double t_k) { return t_k < FREEZE_K; }
 
 }   // namespace ecumene

@@ -41,12 +41,6 @@ double number(const World &w, const char *key, double fallback)
     return it == w.numbers.end() ? fallback : it->second;
 }
 
-// Mean temperature at a latitude (rock_surface.comp's, without the lapse rate).
-double surface_k_at(double mean_k, double hadley, double sin_lat)
-{
-    double contrast = 40 * std::clamp(std::sqrt(30 / hadley), 0.5, 1.6);
-    return mean_k * (1 + contrast / 288 * (1.0 / 3 - sin_lat * sin_lat));
-}
 
 // Ice line: the crust is icy where the airless world is colder than this.
 constexpr double ICE_LINE_K = 190, ICE_LINE_SPAN_K = 50;   // Callisto 0.6, Ceres ~0.5, Mars 0
@@ -114,6 +108,12 @@ double oxidising(const World &world)
 }
 
 }   // namespace
+
+double surface_k_at(double mean_k, double hadley, double sin_lat)
+{
+    double contrast = 40 * std::clamp(std::sqrt(30 / hadley), 0.5, 1.6);
+    return mean_k * (1 + contrast / 288 * (1.0 / 3 - sin_lat * sin_lat));
+}
 
 double heat_past(const World &world)
 {
@@ -408,6 +408,16 @@ std::string derive_report(const World &world)
     add("%-26s %.4g d (%s)", "year", sp.year_days, from(world.numbers.count("body.year_days") > 0));
     add("%-26s %s (%s)", "tidally locked", sp.locked ? "yes" : "no", from(sp.locked_set));
     if (rocky) {
+        const Conditions c = conditions(world);
+        add("%-26s %.0f K", "mean surface (conditions)", c.mean_k);
+        add("%-26s %.4g h", "solar day", c.solar_day_h);
+        add("%-26s %.0f K at the equator", "daily swing", c.daily_swing_k);
+        add("%-26s %.0f K at 45 deg", "seasonal swing", seasonal_swing_k(world, c, 45));
+        add("%-26s %.1f m/s", "surface wind", c.wind_ms);
+        if (c.boiling_k > 0)
+            add("%-26s %.0f K", "water boils at", c.boiling_k);
+        else
+            add("%-26s %s", "water boils at", "no liquid: below the triple point");
         add("%-26s %.3g FeO wt%% (%s)", "crust iron", crust_iron(world), from(world.numbers.count("composition.crust_iron") > 0));
         add("%-26s %.3g km (%s)", "water lost", water_lost_km(world), from(world.numbers.count("history.water_lost") > 0));
         add("%-26s %.3g bar (%s)", "air lost", air_lost_bar(world), from(world.numbers.count("history.air_lost") > 0));

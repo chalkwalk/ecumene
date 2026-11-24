@@ -452,6 +452,34 @@ void losses(const std::string &dir)
     CHECK(water_lost_km(parse_world("look = 1\n[history]\nwater_lost = 0.7\n", "w")) == 0.7);   // set wins
 }
 
+void conditions_test(const std::string &dir)
+{
+    auto twin = [&](const char *name) { return load_world(dir + "/twins/" + name + "_twin.toml"); };
+    const World mercury = twin("mercury"), venus = twin("venus"), earth = twin("earth"), mars = twin("mars"),
+                moon = twin("moon");
+    for (const World *w : {&mercury, &venus, &earth, &mars, &moon}) {
+        const Conditions c = conditions(*w);
+        std::fprintf(stderr, "conditions: %-14s mean %.0f K, solar day %.4g h, daily swing %.0f K, wind %.1f m/s, boils %.0f K\n",
+                     w->name.c_str(), c.mean_k, c.solar_day_h, c.daily_swing_k, c.wind_ms, c.boiling_k);
+    }
+    CHECK(conditions(mercury).daily_swing_k > 300 && conditions(moon).daily_swing_k > 200);
+    CHECK(conditions(mars).daily_swing_k > 40 && conditions(mars).daily_swing_k < 150);
+    CHECK(conditions(earth).daily_swing_k < 25 && conditions(venus).daily_swing_k < 5);
+    CHECK(conditions(mars).wind_ms >= conditions(earth).wind_ms && conditions(earth).wind_ms > conditions(venus).wind_ms);
+    CHECK(conditions(mercury).wind_ms == 0 && conditions(moon).wind_ms == 0);   // airless
+    const Conditions ce = conditions(earth), cm = conditions(mars), cv = conditions(venus);
+    CHECK(liquid_water(ce, surface_k(earth, ce, 0)));                       // Earth's equator
+    CHECK(!liquid_water(cm, surface_k(mars, cm, 0)) && cm.boiling_k == 0);   // below the triple point
+    CHECK(!liquid_water(cv, surface_k(venus, cv, 0)));                      // past boiling
+    CHECK(water_ice(surface_k(mars, cm, 80)) && !water_ice(surface_k(earth, ce, 0)));
+    std::fprintf(stderr, "conditions: Earth's seasons %.1f K at 60 deg, %.1f K at 5 deg\n", seasonal_swing_k(earth, ce, 60),
+                 seasonal_swing_k(earth, ce, 5));
+    CHECK(seasonal_swing_k(earth, ce, 60) > 10 && seasonal_swing_k(earth, ce, 60) < 50);
+    CHECK(seasonal_swing_k(earth, ce, 60) > seasonal_swing_k(earth, ce, 5));
+    CHECK(std::isinf(conditions(parse_world("look = 1\n[body]\ntidally_locked = true\n", "l")).solar_day_h));
+    CHECK(std::abs(cv.solar_day_h) > 0);   // retrograde: 1/(1/rot + 1/year)
+}
+
 }   // namespace
 
 int main(int argc, char **argv)
@@ -471,5 +499,7 @@ int main(int argc, char **argv)
         shipped_worlds(argv[1]);
     if (argc > 1)
         losses(argv[1]);
+    if (argc > 1)
+        conditions_test(argv[1]);
     return test_result("world");
 }
