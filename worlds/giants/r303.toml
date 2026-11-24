@@ -8,7 +8,7 @@ name = "r303"
 radius_km = 23000.0
 rotation_hours = 17.61
 gravity = 10.35
-obliquity_deg = 23.44   # pinned: the value before the seed drew it
+obliquity_deg = 3.1   # pinned: the tilt its SNIS export had
 tidally_locked = false   # pinned: the value before the seed drew it
 
 [giant]

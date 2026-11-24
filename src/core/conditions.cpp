@@ -103,7 +103,8 @@ Spin spin(const World &world)
 namespace {
 
 constexpr double FREEZE_K = 273.15;
-constexpr double TRIPLE_PA = 611;
+constexpr double TRIPLE_PA = 611, TRIPLE_K = 273.16;
+constexpr double CRITICAL_PA = 220.6e5, CRITICAL_K = 647.1;
 
 double damp(double bar) { return 1 / (1 + bar / 0.15); }   // how much air evens out the ground's swings
 double subsolar_k(double insolation) { return 394 * std::pow(std::max(insolation, 0.0), 0.25); }   // airless
@@ -136,7 +137,12 @@ Conditions conditions(const World &world)
     const double drive = sp.locked ? c.daily_swing_k : equator_to_pole_k(world, c.mean_k);
     c.wind_ms = bar > 0 ? 12 * std::sqrt(std::max(drive, 0.0) / 50) / std::sqrt(1 + bar / 3) : 0;
     const double pa = bar * 1e5;
-    c.boiling_k = pa < TRIPLE_PA ? 0 : 1 / (1 / 373.15 - 8.314 * std::log(bar / 1.01325) / 40700);
+    // Clausius-Clapeyron from 1 atm, held between the triple point (just above
+    // it, water boils as it melts) and the critical point (past it, no liquid).
+    c.boiling_k = pa < TRIPLE_PA ? 0
+                  : pa >= CRITICAL_PA
+                      ? 0
+                      : std::clamp(1 / (1 / 373.15 - 8.314 * std::log(bar / 1.01325) / 40700), TRIPLE_K, CRITICAL_K);
     return c;
 }
 

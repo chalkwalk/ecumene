@@ -25,7 +25,7 @@ struct Conditions {
     double solar_day_h = 0;     // sunrise to sunrise; infinity when locked
     double daily_swing_k = 0;   // day to night, at the equator
     double wind_ms = 0;         // a typical surface wind; 0 airless
-    double boiling_k = 0;       // water's boiling point at the surface pressure; 0 below its triple point
+    double boiling_k = 0;       // water's boiling point at the surface pressure; 0 below its triple point or past its critical one
 };
 Conditions conditions(const World &world);
 double surface_k(const World &world, const Conditions &c, double lat_deg);          // the year's mean

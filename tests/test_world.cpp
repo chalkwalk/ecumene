@@ -83,6 +83,8 @@ void shipped_worlds(const char *dir)
             const std::string stem = e.path().stem().string();
             if (stem.rfind("mercury", 0) == 0)
                 CHECK(spin(w).rotation_h > 1000);   // once in 58.6 days
+            if (stem == "r303")
+                CHECK(w.numbers.at("body.obliquity_deg") == 3.1);   // the tilt SNIS exported before the pins
             if (stem.rfind("moon", 0) == 0)
                 CHECK(spin(w).rotation_h > 600 && !spin(w).locked);   // locked to Earth, not to the Sun
             ++n;
@@ -433,6 +435,22 @@ void spins()
     CHECK(set.rotation_h == 30 && set.obliquity_deg == 10 && !set.locked && set.rotation_set);   // file wins
     Spin lk = spin(parse_world("look = 1\n[body]\ntidally_locked = true\n[star]\nspectral_type = \"M5\"\ninsolation = 1\n", "s"));
     CHECK(lk.locked && std::abs(lk.rotation_h - lk.year_days * 24) < 1e-6 && lk.obliquity_deg == 0);   // locked: day is year
+    // draw_order_fixed: setting the tilt leaves the drawn day and lock where they were.
+    const std::string TILTED = "look = 1\nseed = %u\n[body]\nradius_km = 6000\ngravity = 9\nobliquity_deg = 40\n"
+                               "[star]\nspectral_type = \"G2\"\ninsolation = 1\n";
+    for (uint32_t s = 1; s <= 50; s++) {
+        char b[256];
+        std::snprintf(b, sizeof b, TILTED.c_str(), s);
+        const Spin tilted = spin(parse_world(b, "s")), free = at(s);
+        CHECK(tilted.obliquity_deg == 40 && tilted.rotation_h == free.rotation_h && tilted.locked == free.locked);
+    }
+    // envelope_day: a rocky file that is all envelope turns as a giant does.
+    for (uint32_t s = 1; s <= 20; s++) {
+        char b[160];
+        std::snprintf(b, sizeof b, "look = 1\nseed = %u\n[body]\nradius_km = 20000\ngravity = 9\n[rock]\ncraters = 1\n", s);
+        const Spin p = spin(parse_world(b, "e"));
+        CHECK(p.locked || (p.rotation_h >= 8 && p.rotation_h <= 20));
+    }
 }
 
 void losses(const std::string &dir)
@@ -477,7 +495,16 @@ void conditions_test(const std::string &dir)
     CHECK(seasonal_swing_k(earth, ce, 60) > 10 && seasonal_swing_k(earth, ce, 60) < 50);
     CHECK(seasonal_swing_k(earth, ce, 60) > seasonal_swing_k(earth, ce, 5));
     CHECK(std::isinf(conditions(parse_world("look = 1\n[body]\ntidally_locked = true\n", "l")).solar_day_h));
-    CHECK(std::abs(cv.solar_day_h) > 0);   // retrograde: 1/(1/rot + 1/year)
+    CHECK(cv.solar_day_h < 96);   // retrograde: 1/(1/rot + 1/year), shorter than the day; prograde would be longer
+    // boiling_edges: just above the triple point water boils no colder than it
+    // freezes; past the critical point there is no liquid, however hot.
+    auto air = [](double bar) {
+        char b[96];
+        std::snprintf(b, sizeof b, "look = 1\n[composition]\natmosphere_bar = %g\n", bar);
+        return conditions(parse_world(b, "b"));
+    };
+    CHECK(air(0.007).boiling_k >= 273.15);
+    CHECK(air(500).boiling_k <= 647.1 && !liquid_water(air(500), 700));
 }
 
 }   // namespace

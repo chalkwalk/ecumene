@@ -417,7 +417,9 @@ std::string derive_report(const World &world)
         if (c.boiling_k > 0)
             add("%-26s %.0f K", "water boils at", c.boiling_k);
         else
-            add("%-26s %s", "water boils at", "no liquid: below the triple point");
+            add("%-26s %s", "water boils at",
+                number(world, "composition.atmosphere_bar", 0) > 1 ? "no liquid: past the critical point"
+                                                                    : "no liquid: below the triple point");
         add("%-26s %.3g FeO wt%% (%s)", "crust iron", crust_iron(world), from(world.numbers.count("composition.crust_iron") > 0));
         add("%-26s %.3g km (%s)", "water lost", water_lost_km(world), from(world.numbers.count("history.water_lost") > 0));
         add("%-26s %.3g bar (%s)", "air lost", air_lost_bar(world), from(world.numbers.count("history.air_lost") > 0));

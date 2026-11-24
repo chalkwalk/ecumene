@@ -7,6 +7,7 @@
 #include <fstream>
 
 #include "core/cube.hpp"
+#include "core/conditions.hpp"
 #include "core/derive.hpp"
 #include "core/detail.hpp"
 #include "core/outputs.hpp"
@@ -301,7 +302,7 @@ std::vector<std::string> write_snis(const World &world, const BakedWorld &b, con
     t << "radius_km " << radius << "\n";
     // The pole's tilt from the orbit's axis, degrees: the lab leans the game's z
     // (the pole) this far off its scene's up.
-    t << "obliquity_deg " << number(world, "body.obliquity_deg", giant ? 3.1 : 23.44) << "\n";
+    t << "obliquity_deg " << spin(world).obliquity_deg << "\n";
     // The limb. A world drawn as its deck still has air above the deck: thin
     // gas and the haze over it (Titan's detached haze, Venus's upper haze),
     // which is what lights its limb. A gas giant's limb is its stratospheric
