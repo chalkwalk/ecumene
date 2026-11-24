@@ -64,6 +64,29 @@ Vec3 velocity(const Plate &q, const Vec3 &p, double R)
     return {w.x * k, w.y * k, w.z * k};
 }
 
+std::array<double, 9> lattice_turn(uint32_t seed, int octave)
+{
+    // A point drawn evenly inside the unit 4-ball (drawn in its cube, kept when
+    // inside), pushed out to the sphere: an even draw over all rotations. Drawn
+    // in the cube and normalised, the cube's corners made the rotations that lay
+    // the lattice's axes back along the grid's the likeliest.
+    double q[4], l = 0;
+    uint64_t h = mix(uint64_t(seed) * 0x9E3779B97F4A7C15ull ^ (uint64_t(octave) + 0x51ED27ull));
+    do {
+        l = 0;
+        for (double &c : q) {
+            h = mix(h + 0x9E3779B97F4A7C15ull);
+            c = double(h >> 11) * 0x1.0p-52 - 1;
+            l += c * c;
+        }
+    } while (l > 1 || l < 1e-6);
+    l = std::sqrt(l);
+    const double w = q[0] / l, x = q[1] / l, y = q[2] / l, z = q[3] / l;
+    return {1 - 2 * (y * y + z * z), 2 * (x * y - w * z),     2 * (x * z + w * y),
+            2 * (x * y + w * z),     1 - 2 * (x * x + z * z), 2 * (y * z - w * x),
+            2 * (x * z - w * y),     2 * (y * z + w * x),     1 - 2 * (x * x + y * y)};
+}
+
 std::vector<float> value_fbm(const std::vector<Vec3> &dir, uint32_t seed, double base_freq, int octaves)
 {
     // Trilinear value noise on a 3D lattice, read on the sphere; each octave
@@ -79,20 +102,8 @@ std::vector<float> value_fbm(const std::vector<Vec3> &dir, uint32_t seed, double
     // a lattice leaves (slopes a little more often along its axes) lies along
     // no axis of the grid the noise is read on, and differs octave to octave.
     std::vector<std::array<double, 9>> turn(std::size_t(std::max(octaves, 0)));
-    for (int oct = 0; oct < octaves; oct++) {
-        double q[4], l = 0;
-        uint64_t h = mix(uint64_t(seed) * 0x9E3779B97F4A7C15ull ^ (uint64_t(oct) + 0x51ED27ull));
-        for (double &c : q) {
-            h = mix(h + 0x9E3779B97F4A7C15ull);
-            c = double(h >> 11) * 0x1.0p-52 - 1;
-            l += c * c;
-        }
-        l = std::sqrt(std::max(l, 1e-12));
-        const double w = q[0] / l, x = q[1] / l, y = q[2] / l, z = q[3] / l;
-        turn[std::size_t(oct)] = {1 - 2 * (y * y + z * z), 2 * (x * y - w * z),     2 * (x * z + w * y),
-                                  2 * (x * y + w * z),     1 - 2 * (x * x + z * z), 2 * (y * z - w * x),
-                                  2 * (x * z - w * y),     2 * (y * z + w * x),     1 - 2 * (x * x + y * y)};
-    }
+    for (int oct = 0; oct < octaves; oct++)
+        turn[std::size_t(oct)] = lattice_turn(seed, oct);
     std::vector<float> out(dir.size());
     for (std::size_t t = 0; t < out.size(); t++) {
         double sum = 0, amp = 1, norm = 0, f = base_freq;
@@ -121,6 +132,38 @@ std::vector<float> value_fbm(const std::vector<Vec3> &dir, uint32_t seed, double
 std::vector<float> warp_noise(const Grid &g, uint32_t seed, double scale_rad)
 {
     return value_fbm(g.dir, seed, 1 / std::max(scale_rad, 1e-6), 3);
+}
+
+Vec3 field_normal(const Grid &g, uint32_t t, const std::function<double(uint32_t)> &f, const Vec3 &fallback)
+{
+    // Least squares over the texel's distinct neighbours in its tangent plane:
+    // f(u) - f(t) = g1 x_u + g2 y_u.
+    const Vec3 &a = g.dir[t];
+    const Vec3 e1 = normalise(cross(std::abs(a.x) < 0.9 ? Vec3{1, 0, 0} : Vec3{0, 1, 0}, a)), e2 = cross(a, e1);
+    const double f0 = f(t);
+    uint32_t nb[8];
+    const int k = neighbours(g, t, nb);
+    double sxx = 0, sxy = 0, syy = 0, sxf = 0, syf = 0;
+    for (int q = 0; q < k; q++) {
+        bool seen = false;   // a cube corner repeats a neighbour
+        for (int r = 0; r < q; r++)
+            seen = seen || nb[r] == nb[q];
+        if (seen)
+            continue;
+        const Vec3 d = {g.dir[nb[q]].x - a.x, g.dir[nb[q]].y - a.y, g.dir[nb[q]].z - a.z};
+        const double x = dot(d, e1), y = dot(d, e2), df = f(nb[q]) - f0;
+        sxx += x * x, sxy += x * y, syy += y * y, sxf += x * df, syf += y * df;
+    }
+    const double det = sxx * syy - sxy * sxy;
+    if (det > 0) {
+        const double g1 = (syy * sxf - sxy * syf) / det, g2 = (sxx * syf - sxy * sxf) / det;
+        const Vec3 n = {g1 * e1.x + g2 * e2.x, g1 * e1.y + g2 * e2.y, g1 * e1.z + g2 * e2.z};
+        // A sliver of the other side narrower than a texel can tilt the fit
+        // away from the neighbours across; the normal never faces from them.
+        if (g1 * g1 + g2 * g2 > 1e-24 && dot(n, fallback) > 0)
+            return n;
+    }
+    return fallback;
 }
 
 Plates assign_plates(const Grid &g, std::vector<Plate> plates, double warp_rad, uint32_t seed)
@@ -188,31 +231,12 @@ Plates assign_plates(const Grid &g, std::vector<Plate> plates, double warp_rad, 
             continue;
         const Plate &A = p.plate[p.id[t]], &B = p.plate[std::size_t(across)];
         // The normal is the gradient of the field that chose between the two
-        // plates, f(u) = dot(w(u), cB - cA) (negative on A's side), fitted by
-        // least squares over the texel's neighbours in its tangent plane. The
-        // neighbours across a staircase boundary would point along the grid,
-        // and flip from texel to texel.
+        // plates, f(u) = dot(w(u), cB - cA) (negative on A's side). The
+        // neighbours across a staircase boundary would point along the grid, and
+        // flip from texel to texel.
         {
             const Vec3 c = {B.centre.x - A.centre.x, B.centre.y - A.centre.y, B.centre.z - A.centre.z};
-            const Vec3 e1 = normalise(cross(std::abs(a.x) < 0.9 ? Vec3{1, 0, 0} : Vec3{0, 1, 0}, a)), e2 = cross(a, e1);
-            const double f0 = dot(warped[t], c);
-            double sxx = 0, sxy = 0, syy = 0, sxf = 0, syf = 0;
-            for (int q = 0; q < k; q++) {
-                bool seen = false;   // a cube corner repeats a neighbour
-                for (int r = 0; r < q; r++)
-                    seen = seen || nb[r] == nb[q];
-                if (seen)
-                    continue;
-                const Vec3 d = {g.dir[nb[q]].x - a.x, g.dir[nb[q]].y - a.y, g.dir[nb[q]].z - a.z};
-                const double x = dot(d, e1), y = dot(d, e2), f = dot(warped[nb[q]], c) - f0;
-                sxx += x * x, sxy += x * y, syy += y * y, sxf += x * f, syf += y * f;
-            }
-            const double det = sxx * syy - sxy * sxy;
-            if (det > 0) {
-                const double g1 = (syy * sxf - sxy * syf) / det, g2 = (sxx * syf - sxy * sxf) / det;
-                if (g1 != 0 || g2 != 0)
-                    n = {g1 * e1.x + g2 * e2.x, g1 * e1.y + g2 * e2.y, g1 * e1.z + g2 * e2.z};
-            }
+            n = field_normal(g, t, [&](uint32_t u) { return dot(warped[u], c); }, n);
         }
         const double along = dot(n, a);
         n = normalise({n.x - along * a.x, n.y - along * a.y, n.z - along * a.z});

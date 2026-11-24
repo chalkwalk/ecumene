@@ -4,6 +4,7 @@
 // each active in its own window of the history's time.
 
 #include <array>
+#include <functional>
 #include <cstdint>
 #include <vector>
 
@@ -36,6 +37,13 @@ struct Plates {
 
 // A plate's surface velocity at unit direction p, km/Myr: its rotation about its pole.
 Vec3 velocity(const Plate &q, const Vec3 &p, double radius_km);
+
+// The rotation (row-major) value_fbm turns octave `octave`'s lattice by, drawn from the seed.
+std::array<double, 9> lattice_turn(uint32_t seed, int octave);
+
+// The unit-free tangent direction of steepest increase of f at texel t, fitted over its
+// neighbours; `fallback` where the fit is degenerate or faces away from it.
+Vec3 field_normal(const Grid &g, uint32_t t, const std::function<double(uint32_t)> &f, const Vec3 &fallback);
 
 // Seeded value-noise fBm at unit directions, about -1 to 1: `octaves` octaves
 // from `base_freq` (lattice cells per unit length) up, each twice as fine.

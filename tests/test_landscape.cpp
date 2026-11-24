@@ -1206,6 +1206,46 @@ void fbm_isotropy()
     CHECK(std::abs(mean) < 0.1 && spread > 0.35 && spread < 0.42);
 }
 
+void review_fixes_grid()
+{
+    // lattice_turn_uniform: the rotations are drawn evenly over all rotations, so
+    // none is favoured that lays a lattice's axes back along the grid's. For an
+    // even draw each entry of the matrix is a coordinate of a uniform direction:
+    // the mean of its fourth power is 1/5.
+    double m4 = 0;
+    const int N = 4000;
+    for (int s = 0; s < N; s++) {
+        const std::array<double, 9> r = lattice_turn(uint32_t(s), 0);
+        for (double x : r)
+            m4 += x * x * x * x / (9.0 * N);
+    }
+    std::fprintf(stderr, "noise: lattice turns, mean fourth power of an entry %.4f (even: 0.2000)\n", m4);
+    CHECK(std::abs(m4 - 0.2) < 0.005);
+    // field_normal_faces_across: where a sliver of the other plate's field is
+    // narrower than a texel, the fit may slope away from the neighbour across;
+    // the normal then keeps facing it (the fallback), never the other way.
+    const Grid g = make_grid(32, 6371);
+    const uint32_t t = 0 * 32 * 32 + 16 * 32 + 16;   // a face's middle
+    const Vec3 a = g.dir[t];
+    const Vec3 e1 = unit3({g.dir[t + 1].x - a.x, g.dir[t + 1].y - a.y, g.dir[t + 1].z - a.z});
+    Vec3 e2 = {g.dir[t + 32].x - a.x, g.dir[t + 32].y - a.y, g.dir[t + 32].z - a.z};
+    e2 = unit3(e2);
+    auto field = [&](uint32_t u) {
+        if (u == t)
+            return -0.0005;
+        const Vec3 d = {g.dir[u].x - a.x, g.dir[u].y - a.y, g.dir[u].z - a.z};
+        const double x = dot3(d, e1), y = dot3(d, e2);
+        if (x > 0 && std::abs(y) < 0.3 * std::abs(x))
+            return 0.001;   // the neighbour across: the other plate, just
+        if (x > 0)
+            return -0.05;   // its two diagonal neighbours: deep in this plate
+        return 0.0;
+    };
+    const Vec3 n = field_normal(g, t, field, e1);
+    std::fprintf(stderr, "plates: a sliver's normal faces across %.3f (> 0)\n", dot3(n, e1));
+    CHECK(dot3(n, e1) > 0);
+}
+
 }   // namespace
 
 int main()
@@ -1229,5 +1269,6 @@ int main()
     hardness();
     boundary_normals();
     fbm_isotropy();
+    review_fixes_grid();
     return test_result("landscape");
 }
