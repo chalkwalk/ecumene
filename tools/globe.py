@@ -45,7 +45,7 @@ def specular(N, L, rough, f0=0.02):
     return D * G * F / (4 * nv) * np.ones(3)
 
 def globe(bake_dir, name, n=480, lon0=0.0, relief=1.0, night=False, glow_exposure=2.2, tilt=0.0, regolith=False, minnaert=0.0, gain=2.2, exposure='auto',
-          light=LIGHT):
+          light=LIGHT, bare=False):
     # night: the side away from the star, lit only by its own glow (at glow_exposure);
     # tilt: the north pole leans toward the viewer by this many radians
     # regolith: an airless world's dust (SNIS's pbr_lit): Lommel-Seeliger blended
@@ -53,12 +53,13 @@ def globe(bake_dir, name, n=480, lon0=0.0, relief=1.0, night=False, glow_exposur
     # minnaert: a giant's limb darkening exponent (Minnaert 1941), ~1.1; 0 Lambert
     # gain: the sun's strength (2.2 is the sheets' exposure; under 1 never saturates)
     # light: the unit direction to the star, in view space (+z toward the viewer)
+    # bare: the ground alone, without its clouds and air (to see under a veil)
     p = lambda m: f'{bake_dir}/{name}_{m}_equirect.png'
     meta = json.load(open(f'{bake_dir}/{name}_world.json'))
     albedo = load(p('albedo'), True)
     normal = load(p('normal'), False)
     orm = load(p('orm'), False) if os.path.exists(p('orm')) else None
-    clouds = load(p('clouds'), False) if os.path.exists(p('clouds')) else None
+    clouds = load(p('clouds'), False) if os.path.exists(p('clouds')) and not bare else None
     emission = None
     if 'emission' in meta['maps'] and os.path.exists(p('emission')):   # a stale file has no entry
         emission = load(p('emission'), True)[..., :3] * meta['maps']['emission']['scale']
@@ -111,7 +112,7 @@ def globe(bake_dir, name, n=480, lon0=0.0, relief=1.0, night=False, glow_exposur
         c = sample(clouds, lat, lon)
         cover = c[..., 3:4]
         col = col * (1 - cover) + c[..., :3] * geo * gain * cover
-    air = meta['maps'].get('air')
+    air = None if bare else meta['maps'].get('air')
     if air is not None:
         # The air as its own layer over the surface and its clouds (the
         # bake's layers): seen by its cover, lit by its own normal.
@@ -232,8 +233,9 @@ if __name__ == '__main__':
     ap.add_argument('--glow-exposure', type=float, default=2.2)
     ap.add_argument('--tilt', type=float, default=None, help='pole toward the viewer, radians (default 0, or 0.45 with a ring)')
     ap.add_argument('--no-ring', action='store_true')
+    ap.add_argument('--bare', action='store_true', help='the ground alone, without clouds or air')
     a = ap.parse_args()
-    kw = dict(lon0=a.lon, night=a.night, glow_exposure=a.glow_exposure)
+    kw = dict(lon0=a.lon, night=a.night, glow_exposure=a.glow_exposure, bare=a.bare)
     meta = json.load(open(f'{a.bake_dir}/{a.name}_world.json'))
     if 'ring' in meta['maps'] and not a.no_ring:
         ringed(a.bake_dir, a.name, n=a.size, tilt=0.45 if a.tilt is None else a.tilt, **kw).save(a.out)
