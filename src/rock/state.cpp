@@ -17,7 +17,7 @@ uint8_t kind(Rock r) { return uint8_t(r); }
 
 }   // namespace
 
-RockState initial_rock(const Plates &p, std::size_t texels, double ice)
+RockState initial_rock(const Plates &p, std::size_t texels, double ice, const std::vector<float> *floor_age)
 {
     RockState s;
     s.rock.assign(texels, kind(Rock::Basalt));
@@ -26,11 +26,13 @@ RockState initial_rock(const Plates &p, std::size_t texels, double ice)
         std::fill(s.rock.begin(), s.rock.end(), kind(Rock::Ice));
         std::fill(s.formed_myr.begin(), s.formed_myr.end(), -4000.0f);
     } else if (p.land.size() == texels) {
+        constexpr float HISTORY_END_MYR = 200;   // the history's span: its clock's present
         for (std::size_t t = 0; t < texels; t++)
             if (p.land[t] > 0.5f) {
                 s.rock[t] = kind(Rock::Basement);
                 s.formed_myr[t] = -2000.0f;
-            }
+            } else if (floor_age && floor_age->size() == texels)
+                s.formed_myr[t] = HISTORY_END_MYR - (*floor_age)[t];
     }
     s.below = s.rock;
     s.top_km.assign(texels, ALL_THE_WAY);

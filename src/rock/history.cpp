@@ -313,10 +313,13 @@ History run_history(const HistoryInput &in)
     const double active = smooth01(in.continents / 0.8);   // belts fade with the continents, as the crust does
     const double highest = std::clamp(HIGHEST_EARTH_KM * 9.81 / std::max(in.gravity, 0.1), 5.0, 30.0);
 
-    std::vector<float> h = crust_km(plates, g, in.continents), sediment(T, 0);
+    // The ocean floor's age from its ridges at the history's end: its depth
+    // (deeper as it cools) and its basalt's age.
+    const std::vector<float> floor_age = floor_age_myr(plates, windows, g, SPAN_MYR);
+    std::vector<float> h = crust_km(plates, g, in.continents, &floor_age), sediment(T, 0);
     for (std::size_t t = 0; t < T; t++)
         h[t] += in.crust_256[t];
-    RockState state = initial_rock(plates, T, in.ice);
+    RockState state = initial_rock(plates, T, in.ice, &floor_age);
     if (in.basement && in.continents > 0) {
         // Pass 1 first: its relief before the crust's standing height is
         // taken, so isostasy holds up the old belts' broad roots; its rock

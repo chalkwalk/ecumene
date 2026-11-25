@@ -19,8 +19,8 @@
 using namespace ecumene;
 using namespace ecumene::rock;
 
-// run_history(earthlike(32, 32)) before pass 1 existed (basement_off).
-constexpr uint64_t BASEMENT_OFF_GOLDEN = 0x47fd7137d36201a1ull;
+// run_history(earthlike(32, 32)) without pass 1 (basement_off); retaken when ocean floors took their age.
+constexpr uint64_t BASEMENT_OFF_GOLDEN = 0xa7f914421eaa0047ull;
 
 namespace {
 
@@ -1341,6 +1341,82 @@ void basement_any_n()
     }
 }
 
+// The area mean over oceanic texels (land < 0.5).
+double ocean_mean(const Grid &g, const Plates &p, const std::vector<float> &h)
+{
+    double s = 0, a = 0;
+    for (std::size_t t = 0; t < h.size(); t++)
+        if (p.land[t] < 0.5f)
+            s += h[t] * g.area_km2[t], a += g.area_km2[t];
+    return a > 0 ? s / a : 0;
+}
+
+void floor_depth()
+{
+    CHECK(std::abs(floor_depth_km(0) - 2.6) < 1e-9);
+    CHECK(std::abs(floor_depth_km(100) - (5.651 - 2.473 * std::exp(-2.78))) < 0.01);
+    CHECK(std::abs(floor_depth_km(20) - (5.651 - 2.473 * std::exp(-0.556))) < 0.01);   // GDH1's two parts meet
+    const Grid g = make_grid(64, 6371);
+    const Plates p = make_plates(g, 5, 1);
+    const std::vector<Belt> b = belts(p, 5, 200);
+    const std::vector<float> age = floor_age_myr(p, b, g, 200);
+    const std::vector<float> h = crust_km(p, g, 1, &age), flat = crust_km(p, g, 1);
+    double young = 0, old = 0;
+    int ny = 0, no = 0;
+    for (std::size_t t = 0; t < h.size(); t++) {
+        if (p.land[t] >= 0.5f)
+            continue;
+        if (age[t] < 5)
+            young += h[t], ny++;
+        else if (age[t] >= OLD_FLOOR_MYR)
+            old += h[t], no++;
+    }
+    std::fprintf(stderr, "floor_depth: %d young texels at %.2f km, %d old at %.2f km; ocean mean %.3f (flat %.3f)\n", ny,
+                 young / std::max(ny, 1), no, old / std::max(no, 1), ocean_mean(g, p, h), ocean_mean(g, p, flat));
+    CHECK(ny > 0 && no > 0 && young / ny - old / no >= 1.5);
+    CHECK(std::abs(ocean_mean(g, p, h) - ocean_mean(g, p, flat)) < 1e-3);
+    const RockState st = initial_rock(p, h.size(), 0, &age);
+    bool aged = true;
+    for (std::size_t t = 0; t < h.size(); t++)
+        if (p.land[t] < 0.5f)
+            aged = aged && st.formed_myr[t] == float(200 - age[t]);
+    CHECK(aged);
+}
+
+void floor_no_ridge()
+{
+    const Grid g = make_grid(32, 6371);
+    Plates p = make_plates(g, 5, 1);
+    for (float &c : p.convergence_km_myr)
+        c = 1;   // every boundary closing
+    std::fill(p.land.begin(), p.land.end(), 0.0f);
+    const std::vector<Belt> b = belts(p, 5, 200);
+    const std::vector<float> age = floor_age_myr(p, b, g, 200);
+    const std::vector<float> h = crust_km(p, g, 1, &age), flat = crust_km(p, g, 1);
+    bool ok = true;
+    for (std::size_t t = 0; t < age.size(); t++)
+        ok = ok && age[t] == float(OLD_FLOOR_MYR) && std::isfinite(h[t]);
+    CHECK(ok);
+    CHECK(std::abs(ocean_mean(g, p, h) - ocean_mean(g, p, flat)) < 1e-3);
+}
+
+void floor_all_ocean()
+{
+    const Grid g = make_grid(32, 6371);
+    const Plates p = make_plates(g, 5, 0.01);
+    const std::vector<Belt> b = belts(p, 5, 200);
+    const std::vector<float> age = floor_age_myr(p, b, g, 200);
+    const std::vector<float> h = crust_km(p, g, 0.01, &age), flat = crust_km(p, g, 0.01);
+    CHECK(std::abs(ocean_mean(g, p, h) - ocean_mean(g, p, flat)) < 1e-3);
+    const RockState st = initial_rock(p, h.size(), 0, &age);
+    // continents 0.01 still leaves a few continental texels: the rest is all young-or-old basalt.
+    bool basalt = true;
+    for (std::size_t t = 0; t < st.rock.size(); t++)
+        if (p.land[t] < 0.5f)
+            basalt = basalt && st.rock[t] == uint8_t(Rock::Basalt) && st.formed_myr[t] == float(200 - age[t]);
+    CHECK(basalt);
+}
+
 }   // namespace
 
 int main(int argc, char **argv)
@@ -1352,7 +1428,8 @@ int main(int argc, char **argv)
         {"rock_layers", rock_layers}, {"rock_start", rock_start}, {"state_history", state_history},
         {"hardness", hardness}, {"boundary_normals", boundary_normals}, {"fbm_isotropy", fbm_isotropy},
         {"review_fixes_grid", review_fixes_grid}, {"basement_off", basement_off}, {"basement_icy", basement_icy},
-        {"basement_any_n", basement_any_n}, {"basement_relief", basement_relief}};
+        {"basement_any_n", basement_any_n}, {"basement_relief", basement_relief},
+        {"floor_depth", floor_depth}, {"floor_no_ridge", floor_no_ridge}, {"floor_all_ocean", floor_all_ocean}};
     // With arguments, only the tests whose names start with one of them.
     for (const auto &[name, fn] : all) {
         bool run = argc < 2;

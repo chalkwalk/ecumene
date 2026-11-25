@@ -63,9 +63,24 @@ Plates make_plates(const Grid &g, uint32_t seed, double continents);
 // One window a boundary, inside [0, span]: some ended long ago, a third still active at the end.
 std::vector<Belt> belts(const Plates &p, uint32_t seed, double span_myr);
 
+constexpr double OLD_FLOOR_MYR = 180;   // ocean floor older than this has gone down a trench
+
+// Ocean crust's age, Myr: the straight distance within its own plate to the
+// nearest texel on a boundary opening (convergence < 0) between two oceanic
+// sides (land < 0.5), active at `t_myr` (start <= t <= end), over half that
+// boundary's opening speed; at most OLD_FLOOR_MYR. Continental texels: 0.
+std::vector<float> floor_age_myr(const Plates &p, const std::vector<Belt> &b, const Grid &g, double t_myr);
+
+// An ocean floor's depth below the sea from its age, km (GDH1, Stein & Stein
+// 1992): 2.6 + 0.365 sqrt(t) under 20 Myr, else 5.651 - 2.473 exp(-0.0278 t).
+double floor_depth_km(double age_myr);
+
 // The crust's standing height, km: +0.8 continental, -4.5 oceanic, scaled by
-// s(continents / 0.8), with a 150 km ramp across continental edges.
-std::vector<float> crust_km(const Plates &p, const Grid &g, double continents);
+// s(continents / 0.8), with a 150 km ramp across continental edges. With
+// `floor_age`, the oceanic level is -floor_depth_km(age), shifted so its
+// mean over oceanic texels (land < 0.5) by area stays -4.5.
+std::vector<float> crust_km(const Plates &p, const Grid &g, double continents,
+                            const std::vector<float> *floor_age = nullptr);
 
 // Uplift (km/Myr) at time t from the boundaries active then. Where ocean
 // meets ocean head-on, one plate goes under and the other carries a
