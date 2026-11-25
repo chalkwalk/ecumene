@@ -313,6 +313,7 @@ rock::RockyDescription rocky_description(const World &world)
     d.values["rotation_h"] = sp.rotation_h;
     d.values["obliquity_deg"] = sp.obliquity_deg;
     d.values["tidally_locked"] = sp.locked ? 1.0 : 0.0;
+    d.values["basement_plates"] = regime_basement(world) == Regime::Plates ? 1.0 : 0.0;
     if (auto it = world.texts.find("star.spectral_type"); it != world.texts.end() && !it->second.empty())
         d.values["star_temp_k"] = star_temperature_k(it->second, world.name);
     return d;

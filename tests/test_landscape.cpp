@@ -5,6 +5,8 @@
 #include <cmath>
 #include <cstdio>
 #include <map>
+#include <string>
+#include <utility>
 #include <vector>
 
 #include "check.hpp"
@@ -16,6 +18,9 @@
 
 using namespace ecumene;
 using namespace ecumene::rock;
+
+// run_history(earthlike(32, 32)) before pass 1 existed (basement_off).
+constexpr uint64_t BASEMENT_OFF_GOLDEN = 0x47fd7137d36201a1ull;
 
 namespace {
 
@@ -1246,29 +1251,115 @@ void review_fixes_grid()
     CHECK(dot3(n, e1) > 0);
 }
 
+uint64_t fnv(const void *p, std::size_t n, uint64_t h = 1469598103934665603ull)
+{
+    const unsigned char *c = static_cast<const unsigned char *>(p);
+    for (std::size_t i = 0; i < n; i++)
+        h = (h ^ c[i]) * 1099511628211ull;
+    return h;
+}
+
+uint64_t history_hash(const History &hs)
+{
+    uint64_t h = fnv(hs.height.data(), hs.height.size() * 4);
+    h = fnv(hs.state.rock.data(), hs.state.rock.size(), h);
+    return fnv(hs.state.formed_myr.data(), hs.state.formed_myr.size() * 4, h);
+}
+
+// Height spread over continental interiors: land texels (pass 2's field) more
+// than 500 km from any of pass 2's boundaries.
+double interior_std(const HistoryInput &in, const History &hs)
+{
+    const Grid g = make_grid(in.history_n, in.radius_km);
+    const Plates p = make_plates(g, in.seed, in.continents);
+    double s = 0, s2 = 0, a = 0;
+    for (std::size_t t = 0; t < g.dir.size(); t++)
+        if (p.land[t] > 0.5f && p.to_boundary_km[t] > 500) {
+            s += hs.height[t] * g.area_km2[t], s2 += double(hs.height[t]) * hs.height[t] * g.area_km2[t], a += g.area_km2[t];
+        }
+    return a > 0 ? std::sqrt(std::max(0.0, s2 / a - (s / a) * (s / a))) : 0;
+}
+
+void basement_relief()
+{
+    HistoryInput in = earthlike(64, 64);
+    const History off = run_history(in);
+    in.basement = true;
+    const History on = run_history(in);
+    const double a = interior_std(in, off), b = interior_std(in, on);
+    std::size_t land = 0, meta = 0;
+    const Grid g = make_grid(64, in.radius_km);
+    const Plates p = make_plates(g, in.seed, in.continents);
+    for (std::size_t t = 0; t < g.dir.size(); t++)
+        if (p.land[t] > 0.5f) {
+            land++;
+            // Sutures older than pass 2 (its span 200 Myr): only pass 1 makes those.
+            meta += on.state.rock[t] == uint8_t(Rock::Metamorphic) && on.state.formed_myr[t] > 200;
+        }
+    std::fprintf(stderr, "basement: interior std %.3f km off, %.3f km on; metamorphic %.1f%% of continents\n", a, b,
+                 100.0 * double(meta) / double(std::max<std::size_t>(land, 1)));
+    CHECK(b > 1.5 * a);
+    CHECK(double(meta) >= 0.03 * double(land));
+}
+
+void basement_off()
+{
+    // Golden: run_history(earthlike(32, 32)) before pass 1 existed.
+    const History hs = run_history(earthlike(32, 32));
+    std::fprintf(stderr, "basement_off: hash %016llx\n", (unsigned long long)history_hash(hs));
+    CHECK(history_hash(hs) == BASEMENT_OFF_GOLDEN);
+}
+
+void basement_icy()
+{
+    HistoryInput in = earthlike(32, 32);
+    in.ice = 0.6;
+    in.basement = true;
+    const History hs = run_history(in);
+    // An icy crust makes no silicate rock in either pass (burial still makes sedimentary).
+    bool silicate = false, finite = true;
+    for (std::size_t t = 0; t < hs.height.size(); t++) {
+        const Rock r = Rock(hs.state.rock[t]);
+        silicate = silicate || r == Rock::Basement || r == Rock::Basalt || r == Rock::Arc || r == Rock::Metamorphic;
+        finite = finite && std::isfinite(hs.height[t]);
+    }
+    CHECK(!silicate && finite);
+}
+
+void basement_any_n()
+{
+    for (int n : {48, 96}) {
+        HistoryInput in = earthlike(n, n);
+        in.basement = true;
+        const History hs = run_history(in);
+        bool ok = hs.state.rock.size() == std::size_t(6) * std::size_t(n) * std::size_t(n);
+        for (uint8_t r : hs.state.rock)
+            ok = ok && r < uint8_t(Rock::Count);
+        for (float h : hs.height)
+            ok = ok && std::isfinite(h);
+        CHECK(ok);
+    }
+}
+
 }   // namespace
 
-int main()
+int main(int argc, char **argv)
 {
-    routing();
-    corners();
-    off_axis();
-    diagonals();
-    stepping();
-    plates();
-    broad();
-    continuous();
-    arcs();
-    lifted();
-    finite();
-    barely_wet();
-    history();
-    rock_layers();
-    rock_start();
-    state_history();
-    hardness();
-    boundary_normals();
-    fbm_isotropy();
-    review_fixes_grid();
+    const std::vector<std::pair<const char *, void (*)()>> all = {
+        {"routing", routing}, {"corners", corners}, {"off_axis", off_axis}, {"diagonals", diagonals},
+        {"stepping", stepping}, {"plates", plates}, {"broad", broad}, {"continuous", continuous}, {"arcs", arcs},
+        {"lifted", lifted}, {"finite", finite}, {"barely_wet", barely_wet}, {"history", history},
+        {"rock_layers", rock_layers}, {"rock_start", rock_start}, {"state_history", state_history},
+        {"hardness", hardness}, {"boundary_normals", boundary_normals}, {"fbm_isotropy", fbm_isotropy},
+        {"review_fixes_grid", review_fixes_grid}, {"basement_off", basement_off}, {"basement_icy", basement_icy},
+        {"basement_any_n", basement_any_n}, {"basement_relief", basement_relief}};
+    // With arguments, only the tests whose names start with one of them.
+    for (const auto &[name, fn] : all) {
+        bool run = argc < 2;
+        for (int a = 1; a < argc; a++)
+            run = run || std::string(name).rfind(argv[a], 0) == 0;
+        if (run)
+            fn();
+    }
     return test_result("landscape");
 }

@@ -45,6 +45,7 @@ struct HistoryInput {
     double erodibility_contrast = 0.5;
     double ice = 0;                      // the crust's ice (rock.ice): 0.5 and over, an icy crust
     bool locked = false;
+    bool basement = false;               // pass 1: an older epoch of plates first (a plate regime then)
     std::vector<float> crust_256;        // the crust at history_n, km
     int out_n = 256;
     int history_n = 256;
