@@ -105,10 +105,16 @@ in the directions physics says, and Earth's twin stays Earth.
 - Sunlight: the daily mean by latitude and day of the year for the tilt.
 - Each band has a heat capacity from its share of sea (a mixed layer) and land,
   taken from the history's height and sea level, so continents swing more
-  than oceans.
-- Outgoing heat linear in temperature (A + BT), with A set so the model's
-  global mean matches `mean_surface_k` for the world's air (the greenhouse stays
-  where it is derived today).
+  than oceans. Run once on that sea level, the sea lowered for the land ice it
+  makes, then run again on the new coasts; two passes, no further iteration
+  *(my call)*.
+- Outgoing heat linear in temperature (A + BT). B is Earth's measured
+  sensitivity, ~2.1 W m⁻² K⁻¹ (North, Cahalan and Coakley 1981). A comes from
+  the greenhouse once, at a reference albedo: it is set so a world with that
+  albedo would have `mean_surface_k`'s temperature for its air. Ice and clouds
+  then move the mean away from it, so a world can cool into a snowball or warm
+  out of its caps; `mean_surface_k` becomes a check on Earth's twin, not a pin
+  *(my call)*.
 - Heat carried poleward by diffusion whose strength grows with the air's mass
   and with a slower spin (the Hadley cell's reach; the same `hadley_edge_deg`
   scaling), so Venus-thick air evens the latitudes and a thin one does not.
@@ -116,6 +122,10 @@ in the directions physics says, and Earth's twin stays Earth.
   share (from the rain, below), so ice feeds back.
 - Started warm and stepped to a steady cycle: a world tips into a snowball
   only if it must.
+- Rain by band: today's circulation curve in `rock_surface.comp` (rising air
+  at the equator, dry highs near the Hadley edge, storm tracks near 1.6 times
+  it), moved to the model, its belts widened with warming and scaled by
+  humidity (Clausius–Clapeyron, held to rain's ~2%/K) *(my call)*.
 - Out: temperature by band and season (mean, warmest, coldest), ice share, rain,
   evaporative demand, sea temperature.
 
@@ -138,9 +148,9 @@ the year: between about −20 °C (brines) and the world's own boiling point
 (`derive`'s "water boils at"). Outside that range: bare ground. Inside it, the
 vegetation's thresholds are measured from the world's own mean temperature, so a
 cold world is not all tundra and a hot one not all scorched; its form follows the
-regime (my proposal; the user may skew it):
+regime (chosen by the user, 2026-11-25):
 
-| world's mean | life (proposal) |
+| world's mean | life |
 |---|---|
 | hotter than ~40 °C | sparse, low, waxy and pale (reflecting heat), green-grey to silvery, tinted by the star's pigment |
 | ~0–40 °C | as now: grass, forest, rain forest by wetness |
