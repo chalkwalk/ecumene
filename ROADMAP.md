@@ -211,7 +211,9 @@ plan, ending with the twins' and the drawn sheet's renders and a blind round.
 - [ ] 3a. The regime per epoch, pass 1 for plate worlds, ocean floors deepening with
       age (`docs/superpowers/plans/2026-11-24-stage3a-plate-basement.md`). Built
       (2026-11-24, branch `stage3a`); the round `2026-11-24-stage3a` decides
-- [ ] 3b. Pass 1 for stagnant and episodic lids
+- [ ] 3b. Pass 1 for stagnant and episodic lids, and for worlds with plates then and a
+      lid now (Venus, drawn worlds that lost their water): an old plate-made crust under
+      the lid's resurfacing (the user, 2026-11-24)
 - [ ] 4. Pass 3's framework and Earth's agents: water and soil, ice
 - [ ] 5. Mars: lid tectonics by process, wind, frost, an early wet epoch
 - [ ] 6. Venus: episodic overturn, coronae, hot relaxation, gas weathering

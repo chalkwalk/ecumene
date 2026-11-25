@@ -273,11 +273,15 @@ erosion, dust and ice.
   epoch was plates, and which has continents, first runs pass 1: 400 Myr of older
   plates (another seed stream) at 128 a face over today's continental field, ending
   300 Myr before the history starts. Its belts rise and wear, its sutures turn
-  metamorphic; its relief (mean 0 over the continents) goes in before the crust's
-  standing height is taken, so isostasy holds the old roots, and its rock replaces the
-  starting basement on the continents. Ocean floors take an age, the straight distance
+  metamorphic; its relief (mean 0 over the continents, its old rifts filled with
+  sediment to within 1 km) goes in before the crust's standing height is taken, so
+  isostasy holds the old roots, and its rock replaces the starting basement on the
+  continents. Belts 500 Myr and more old are worn nearly flat, as on real cratons: it
+  leaves an old rock record more than relief (interior relief +4% on the test world);
+  relief at the texel's scale is pass 3's. Ocean floors take an age, the straight distance
   in their plate to the nearest opening oceanic boundary over half its opening speed
-  (at most 180 Myr), and a depth from it (GDH1, Stein & Stein 1992), shifted so the
+  (at most 180 Myr; continental margins take it too, so their ramp meets the floor
+  without a step), and a depth from it (GDH1, Stein & Stein 1992), shifted so the
   ocean's mean stays put; the basalt takes the same age. Lid basements are stage 3b.
 - **Still to come**: aeolian smoothing and dune fields, glacial carving, impacts
   interleaved with the epochs, and once-wet worlds (phases 2 to 5 of the design above).
