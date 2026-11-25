@@ -115,13 +115,23 @@ float weather(vec3 d, uint i)
         vec3 rel = d - c * dot(d, c);
         vec2 p = vec2(dot(rel, e1), dot(rel, e2)) / R;
         p.y *= hemi;   // the tail trails equatorward in either hemisphere
-        float head = exp(-dot(p, p) / 0.16);
+        // The air's own eddies bend it: no two fronts alike, none ruled.
+        p += 0.22 * vec2(fbm(d + vec3(1.3 * float(k)), 5.0, 4, 0.55), fbm(d - vec3(2.1 * float(k)), 5.0, 4, 0.55));
+        // The head: cloud wound about the low, a hook open to the west (the
+        // dry slot), not a disc.
+        float r = length(p), theta = atan(p.y, p.x);
+        float hook = 0.5 + 0.5 * cos(theta - 2.6 - 2.2 * log(r + 0.1));
+        float head = exp(-r * r / 0.22) * mix(0.35, 1.0, hook);
+        // The cold front: out of the low eastward, then sweeping equatorward
+        // and curling west far from it, narrow and broken along its length.
         float tail = 0.0;
-        for (int j = 0; j <= 12; j++) {
-            float t = float(j) / 12.0;
-            vec2 q = vec2(-0.7 * t * t, -1.7 * t);
-            tail = max(tail, exp(-dot(p - q, p - q) / (0.03 * (1.0 + t))));
+        for (int j = 0; j <= 16; j++) {
+            float t = float(j) / 16.0;
+            vec2 q = vec2(0.45 * sin(2.4 * t) - 0.9 * t * t, -2.0 * t);
+            float w = 0.012 + 0.03 * t;
+            tail = max(tail, exp(-dot(p - q, p - q) / w) * (1.0 - 0.6 * t));
         }
+        tail *= smooth01(0.35 + 1.4 * fbm(d, 11.0, 4, 0.6));   // broken into cells and gaps
         float comma = max(head, 0.9 * tail) * (0.8 + 0.2 * smooth01(0.5 + fbm(d, 6.0, 4, 0.55)));
         out_c = max(out_c, smooth01((comma - 0.2) / 0.5));
     }

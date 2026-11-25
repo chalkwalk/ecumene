@@ -454,7 +454,37 @@ Seasons seasons(double obliquity_deg, double season, double hadley_deg)
     return s;
 }
 
-BakedWorld bake_rocky(Device &device, const RockyDescription &desc, int size, RockyStats *stats, bool keep_state)
+double model_mean_k(const RockyDescription &desc)
+{
+    auto d = [&](const char *k) {
+        auto it = desc.values.find(k);
+        if (it != desc.values.end())
+            return it->second;
+        for (const RockParam &p : PARAMS)
+            if (std::string(p.key) == k)
+                return p.value;
+        throw std::logic_error(std::string("no rocky parameter ") + k);
+    };
+    const double tmean = mean_surface_k(d("insolation"), d("atmosphere_bar"));
+    if (!(climate_weight(d("water_km"), tmean) > 0 && d("tidally_locked") < 0.5))
+        return 0;
+    ClimateInput ci;
+    ci.insolation = d("insolation");
+    ci.obliquity_deg = d("obliquity_deg");
+    ci.rotation_h = d("rotation_h");
+    ci.atmosphere_bar = d("atmosphere_bar");
+    ci.gravity = d("gravity");
+    ci.mean_k = tmean;
+    ci.hadley_deg = hadley_edge_deg(d("rotation_h"), d("insolation"));
+    ci.water_km = d("water_km");
+    ci.daily_swing_k = d("daily_swing_k");
+    ci.year_days = d("year_days");
+    ci.land.assign(CLIMATE_BANDS, 0.3);   // Earth's share, evenly: the land's ice reflects (an all-sea run read 20 K warm)
+    return run_climate(ci).global_mean_k;
+}
+
+BakedWorld bake_rocky(Device &device, const RockyDescription &desc, int size, RockyStats *stats, bool keep_state,
+                      History *held)
 {
     auto d = [&](const char *k) {
         auto it = desc.values.find(k);
@@ -532,7 +562,10 @@ BakedWorld bake_rocky(Device &device, const RockyDescription &desc, int size, Ro
         in.basement = d("basement_plates") > 0.5;   // pass 1: older plates under today's continents
         in.history_n = HISTORY_N;
         in.out_n = n;
-        if (n == HISTORY_N)
+        const bool reuse = held && held->height.size() == texels;
+        if (reuse)
+            ;   // the shared history stands in for this one
+        else if (n == HISTORY_N)
             in.crust_256 = height.read<float>();
         else {
             const std::size_t t256 = std::size_t(6) * HISTORY_N * HISTORY_N;
@@ -541,7 +574,9 @@ BakedWorld bake_rocky(Device &device, const RockyDescription &desc, int size, Ro
             run_crust(HISTORY_N, h256, m256, o256, f256);
             in.crust_256 = h256.read<float>();
         }
-        History past = run_history(in);
+        History past = reuse ? *held : run_history(in);
+        if (held && !reuse)
+            *held = past;
         height.upload(past.height);
         if (keep_state)
             state_map = state_colours(past.state);

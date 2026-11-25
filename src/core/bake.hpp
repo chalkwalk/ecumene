@@ -16,9 +16,11 @@
 
 namespace ecumene::rock {
 struct RockyDescription;   // rock/rocky.hpp, which includes this
+struct History;            // rock/history.hpp
 }
 
 namespace ecumene {
+
 
 // A world's maps, read back from the GPU: four floats a texel, face by face,
 // row by row (as FaceImage::read). Linear values; encoding happens on output.
@@ -59,6 +61,12 @@ struct BakeOptions {
     // true: a rocky world whose history runs writes its rock state as a map
     // (NAME_state), for review.
     bool state = false;
+    // Set: a rocky world's history is shared. Empty, the bake runs it and
+    // fills this; filled (at the same size), the bake takes it as it is and
+    // skips the 35 s of plates and rivers, so a sweep of the climate keeps one
+    // terrain and redoes only what the climate touches. Its height is the
+    // terrain as eroded under the climate that filled it.
+    std::shared_ptr<rock::History> held_history;
 };
 
 BakedWorld bake_world(Device &device, const World &world, int size, const BakeOptions &options = {});

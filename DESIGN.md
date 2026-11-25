@@ -294,13 +294,40 @@ lava, sand, ice, salt) that the materials layer reads (§6.7).
 - **Sea level** from the water budget over the terrain's hypsometry: a world can
   be dry, have lakes, seas, or a global ocean. Past the shelves the sea is a shade
   lighter over rises and arcs than over the abyss, never brighter than the shelf.
-- **Climate**: a simple energy-balance model by latitude, with obliquity, albedo
-  feedback (ice spreads where it is cold enough, and cools further), and for
-  tidally locked worlds, a day side and a night side -- an eyeball world's open sea
-  under its star.
-- **Rain and biomes**: circulation cells set where rain falls; rain and
-  temperature set biomes; biomes set surface colour, with vegetation's colour
-  following the star's light.
+- **Sea level** falls by the water the climate locks in land ice (ice sheets by
+  Nye's profile), and the model runs again on the coasts that exposes.
+- **Climate** (`src/rock/climate.*`; the design in
+  `docs/superpowers/specs/2026-11-25-climate-design.md`): a seasonal diffusive
+  energy-balance model, 90 bands of latitude through 48 steps of the year, each
+  band a land column and a sea column that trade heat (continents swing more).
+  Sunlight from the tilt (daily means, so 98 degrees and retrograde work);
+  transport that thick air and slow days strengthen; ice and clouds that
+  reflect, so ice spreads where it is cold enough and cools further, with
+  snowballs and small-cap instability as Budyko and Sellers found. Its table
+  (each band's temperatures through the year, ice, rain and evaporation's
+  demand) sets the surface's temperature, ice, wetness and seasons. Tidally
+  locked worlds keep their own day side and night side -- an eyeball world's
+  open sea under its star.
+- **Across longitude**, what the bands cannot say: wind-driven gyres warm the
+  western side of a basin in the subtropics and its eastern side in the
+  subpolar gyre (and chill the others), scaled by the model's equator-to-pole
+  contrast and absent round a circumpolar sea; eddies fray the fronts and the
+  sea-ice edge; coasts upwind, cold currents, rain shadows and the monsoon
+  (`rock_moisture.comp`) move the rain off its band's.
+- **Rain and biomes**: rain's belts from the circulation, its total limited by
+  energy and by what the air holds (a cold world is dry, a hot one wet in the
+  tropics and dry beyond); wetness is rain against evaporation's demand.
+  Rain and temperature set biomes; biomes set surface colour, with
+  vegetation's colour following the star's light. Life is tuned to its world:
+  its forms follow the regime (sparse and pale past ~40 C, low dark mats below
+  0 C, crusts below -20 C), but it needs liquid water and covers the ground by
+  how warm the summer is (the Arctic's CAVM subzones), which no adapting changes.
+- **Clouds and storms** from the climate: cover follows the model's rain;
+  tropical cyclones only over sea warmer than 26.5 C at 5-20 degrees, with an
+  eye 15-30 km across; comma storms in the storm tracks.
+- **Later**: a 2-D model (the user's choice after this one), a runaway or moist
+  greenhouse past ~340 K (with the composition stage), and the sea's own
+  circulation in place of the gyres' parametrisation.
 
 ### 6.3 Atmospheric flow
 

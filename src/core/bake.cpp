@@ -396,12 +396,20 @@ BakedWorld bake_world(Device &device, const World &world, int size, const BakeOp
         throw std::invalid_argument("face size must be 8 to 8192 texels");
     if (is_rocky(world)) {
         rock::RockyStats stats;
-        BakedWorld out = rock::bake_rocky(device, rocky_description(world), size, &stats, options.state);
+        BakedWorld out = rock::bake_rocky(device, rocky_description(world), size, &stats, options.state,
+                                          options.held_history.get());
         std::fprintf(stderr, "%s: rocky world, %d craters (down to %.1f km) in %d passes, %d bright\n",
                      world.name.c_str(), stats.craters, stats.smallest_km, stats.levels, stats.bright);
         if (stats.ocean_share > 0)
             std::fprintf(stderr, "%s: sea level %.2f km, %.0f%% of the world under water\n", world.name.c_str(),
                          stats.sea_level_km, 100 * stats.ocean_share);
+        if (stats.climate_mean_k > 0) {   // the climate model ran
+            char note[96];
+            std::snprintf(note, sizeof note, "mean %.0f K, ice %.0f%%, land ice %.2f km", stats.climate_mean_k,
+                          100 * stats.ice_share, stats.land_ice_km);
+            out.note = note;
+            std::fprintf(stderr, "%s: climate %s\n", world.name.c_str(), note);
+        }
         // A large world keeps a hydrogen envelope (a sub-Neptune): it hides
         // the ground in step with its share (seen through 1 - e of it), and
         // the world's shape becomes its cloud deck's as it grows.

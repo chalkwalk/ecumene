@@ -15,6 +15,7 @@ struct OutputOptions {
     bool exr = true;         // linear half-float EXR beside each PNG
     bool equirect = true;    // NAME_MAP_equirect.png, 4 x 2 face sizes
     bool warped = false;     // faces as baked (equi-angular), not as a game's cube map samples them
+    bool faces = true;       // false: no cube faces and no detail tiles (equirects only, for previews and frames)
 };
 
 // Returns the files written, in order.

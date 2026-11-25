@@ -173,9 +173,16 @@ here:
 
 ### Wet worlds
 
-- [ ] Sea level from the water budget
-- [ ] Energy-balance climate: ice, rain, biomes, vegetation colour by star
+- [x] Sea level from the water budget, drawn down by the water in land ice
+- [x] Energy-balance climate: ice, rain, biomes, vegetation colour by star
+      (`src/rock/climate.*`, seasonal, by latitude; DESIGN §6.2); the
+      `2026-11-25-climate` round judges its look
+- [x] Gyres and eddies across longitude: tilted, frayed sea-ice edges
+- [x] Life adapted to its world's climate: forms by regime, cover by summer warmth
+- [x] Clouds' cover from the model's rain; cyclones on warm seas only; comma storms
 - [ ] Clouds from the flow, driven by the climate's winds
+- [ ] A 2-D climate (latitude and longitude), after the user has seen the 1-D one
+- [ ] Runaway and moist greenhouse past ~340 K (with the composition stage)
 - [ ] Earth-like, with Earth itself as a reference world file
 - [ ] Ocean worlds, hycean worlds, eyeball worlds, snowball worlds
 

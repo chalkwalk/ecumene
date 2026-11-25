@@ -15,6 +15,7 @@
 #include "core/bake.hpp"
 #include "core/cube.hpp"
 #include "core/world.hpp"
+#include "rock/history.hpp"
 #include "rock/rocky.hpp"
 
 using namespace ecumene;
@@ -219,6 +220,36 @@ void longitude_tests(Device &device, const std::string &worlds)
     CHECK(fringe_n > 10 && fringe / fringe_n < 0.4);
 }
 
+// A held history (BakeOptions::held_history, for sweeps of the climate): two
+// bakes at other sunlight share one terrain, where without it the rain's
+// erosion differs; the climate still differs. Land is compared (the sea's
+// surface moves with the ice).
+void held_history_tests(Device &device, const std::string &worlds)
+{
+    const int n = 64;
+    auto land_diff = [&](const BakedWorld &a, const BakedWorld &b, double sea_a, double sea_b) {
+        double worst = 0;
+        for (std::size_t t = 0; t < a.height.size() / 4; t++)
+            if (a.height[t * 4] > sea_a * 1000 + 50 && b.height[t * 4] > sea_b * 1000 + 50)
+                worst = std::max(worst, double(std::abs(a.height[t * 4] - b.height[t * 4])));
+        return worst;
+    };
+    rock::RockyStats s1, s2, f1, f2;
+    rock::History held;
+    const BakedWorld cool = rock::bake_rocky(device, earth_at(worlds, 0.95), n, &s1, false, &held);
+    const BakedWorld warm = rock::bake_rocky(device, earth_at(worlds, 1.15), n, &s2, false, &held);
+    const BakedWorld cool_free = rock::bake_rocky(device, earth_at(worlds, 0.95), n, &f1);
+    const BakedWorld warm_free = rock::bake_rocky(device, earth_at(worlds, 1.15), n, &f2);
+    const double held_d = land_diff(cool, warm, s1.sea_level_km, s2.sea_level_km),
+                 free_d = land_diff(cool_free, warm_free, f1.sea_level_km, f2.sea_level_km);
+    std::fprintf(stderr, "held_history: land differs by %.3f m held, %.1f m free; mean %.1f K vs %.1f K\n", held_d, free_d,
+                 s1.climate_mean_k, s2.climate_mean_k);
+    CHECK(!held.height.empty());
+    CHECK(held_d < 1e-3 && free_d > 1);
+    CHECK(s2.climate_mean_k > s1.climate_mean_k + 10);
+    CHECK(land_diff(cool, cool_free, s1.sea_level_km, f1.sea_level_km) < 1e-3);   // the first bake is a plain one
+}
+
 double cloud_cover(const BakedWorld &w)
 {
     double c = 0;
@@ -257,6 +288,7 @@ void storm_tests(Device &device, const std::string &worlds)
 void climate_tests(Device &device, const std::string &worlds, const BakedWorld &moon96)
 {
     longitude_tests(device, worlds);
+    held_history_tests(device, worlds);
     storm_tests(device, worlds);
     life_tests(device, worlds);
     const uint64_t h = fnv(moon96.normal, fnv(moon96.height, fnv(moon96.albedo)));
@@ -397,6 +429,7 @@ int main(int argc, char **argv)
     const bool only_climate = argc > 2 && std::string(argv[2]) == "climate";
     if (argc > 2 && std::string(argv[2]) == "longitude") {   // the quick part, while working on it
         longitude_tests(*device, argv[1]);
+        held_history_tests(*device, argv[1]);
         return test_result("rocky longitude");
     }
 

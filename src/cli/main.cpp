@@ -35,10 +35,13 @@ const char *USAGE =
     "      giant in about half the time, with a coarser storm field.\n"
     "      --warped writes faces in Ecumene's own equi-angular layout, not as cube maps.\n"
     "  ecumene sweep WORLD.toml KEY FROM TO [--steps N] [--log] [--size N] [-o STRIP.png] [--solver-res N]\n"
-    "                [--driver NAME]\n"
+    "                [--frames DIR] [--hold-history] [--driver NAME]\n"
     "      Bake the world at N values of KEY (default 8, size 128) and report how much its look\n"
     "      changes between neighbours; a step that changes far more than the rest is baked again at its\n"
     "      midpoint, and flagged as a seam if one half still holds nearly all of the change.\n"
+    "      --frames writes each step's equirect maps to DIR/000, 001, ... (for tools/globe.py), and\n"
+    "      bakes no midpoints. --hold-history gives every step the world file's own terrain (its\n"
+    "      history baked once): for sweeping the climate, much faster.\n"
     "  ecumene check WORLD.toml\n"
     "      Read a world file and report what is wrong or doubtful in it.\n"
     "  ecumene derive WORLD.toml\n"
@@ -209,6 +212,10 @@ int cmd_sweep(int argc, char **argv)
             o.size = std::stoi(next());
         else if (a == "-o")
             o.strip = next();
+        else if (a == "--frames")
+            o.frames = next();
+        else if (a == "--hold-history")
+            o.hold_history = true;
         else if (a == "--solver-res")
             o.bake.solver_res = std::stoi(next());
         else if (a == "--driver")
