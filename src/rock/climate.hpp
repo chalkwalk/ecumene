@@ -31,6 +31,9 @@ struct ClimateBands {
 };
 
 ClimateBands run_climate(const ClimateInput &in);
+double sheet_thickness_km(double half_width_km, double gravity);   // Nye 1951
+double land_ice_water_km(const ClimateBands &c, const std::vector<double> &land, double radius_km,
+                         double gravity);   // the global water layer locked in land ice
 double band_lat_deg(int b);   // the band's centre, degrees
 
 }   // namespace ecumene::rock

@@ -174,6 +174,78 @@ void slow_day_flatter()
     CHECK(eq_mean(s) - pole_mean(s) < eq_mean(e) - pole_mean(e));
 }
 
+double band_value(const std::vector<float> &v, double lat)
+{
+    // both hemispheres
+    return 0.5 * (v[std::size_t(band_at(lat))] + v[std::size_t(band_at(-lat))]);
+}
+
+double global_rain(const ClimateBands &c) { return band_mean(c.rain, 0, 90.01); }
+
+// The latitude of the least rain between 10 and 45 degrees (north).
+double dry_belt_deg(const ClimateBands &c)
+{
+    double best = 1e9, at = 0;
+    for (int b = 0; b < CLIMATE_BANDS; b++) {
+        const double lat = band_lat_deg(b);
+        if (lat >= 10 && lat <= 45 && c.rain[std::size_t(b)] < best) {
+            best = c.rain[std::size_t(b)];
+            at = lat;
+        }
+    }
+    return at;
+}
+
+void rain_profile()
+{
+    const ClimateBands e = run_climate(earth());
+    std::fprintf(stderr, "climate: Earth rain, equator %.2f, 25 deg %.2f, 50 deg %.2f\n", band_value(e.rain, 1),
+                 band_value(e.rain, 25), band_value(e.rain, 50));
+    CHECK(band_value(e.rain, 1) > 2 * band_value(e.rain, 25));
+    CHECK(band_value(e.rain, 50) > band_value(e.rain, 25));
+}
+
+void cold_dry()
+{
+    const double c = global_rain(run_climate(with_insolation(0.8))), e = global_rain(run_climate(earth()));
+    std::fprintf(stderr, "climate: global rain, 0.8 %.3f, Earth %.3f\n", c, e);
+    CHECK(c < 0.6 * e);
+}
+
+void wet_gets_wetter()
+{
+    const ClimateBands h = run_climate(with_insolation(1.3)), e = run_climate(earth());
+    const double rh = band_value(h.rain, 1) / band_value(h.rain, 25), re = band_value(e.rain, 1) / band_value(e.rain, 25);
+    std::fprintf(stderr, "climate: equator/25 rain, hot %.2f, Earth %.2f; dry belt hot %.0f, Earth %.0f deg\n", rh, re,
+                 dry_belt_deg(h), dry_belt_deg(e));
+    CHECK(rh > re);
+    CHECK(dry_belt_deg(h) > dry_belt_deg(e));
+}
+
+void demand_rises()
+{
+    CHECK(band_value(run_climate(with_insolation(1.3)).demand, 1) > 1.5 * band_value(run_climate(earth()).demand, 1));
+}
+
+void sheet_nye()
+{
+    CHECK_NEAR(sheet_thickness_km(1000, 9.81), 3.3, 0.15);
+    CHECK_NEAR(sheet_thickness_km(1000, 3.71) / sheet_thickness_km(1000, 9.81), std::sqrt(9.81 / 3.71),
+               0.02 * std::sqrt(9.81 / 3.71));
+}
+
+void ice_locks_water()
+{
+    const ClimateInput c = with_insolation(0.8), e = earth(), h = with_insolation(1.3);
+    const double wc = land_ice_water_km(run_climate(c), c.land, 6371, 9.81),
+                 we = land_ice_water_km(run_climate(e), e.land, 6371, 9.81),
+                 wh = land_ice_water_km(run_climate(h), h.land, 6371, 9.81);
+    std::fprintf(stderr, "climate: water in land ice, 0.8 %.3f km, Earth %.3f km, 1.3 %.3f km\n", wc, we, wh);
+    CHECK(wc > 0.3);
+    CHECK(we < 0.12);
+    CHECK(wh == 0);
+}
+
 }   // namespace
 
 int main()
@@ -187,5 +259,11 @@ int main()
     thick_air_flat();
     thin_air_stable();
     slow_day_flatter();
+    rain_profile();
+    cold_dry();
+    wet_gets_wetter();
+    demand_rises();
+    sheet_nye();
+    ice_locks_water();
     return test_result("climate");
 }

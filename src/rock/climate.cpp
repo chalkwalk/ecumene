@@ -20,6 +20,11 @@ constexpr double CLOUD_ALBEDO = 0.4, CLOUD_SHARE = 0.5;
 constexpr double ALBEDO_P2 = 0.08;        // the low sun's extra reflection toward the poles (North 1975's a2)
 constexpr double ICE_K = 263, ICE_SPAN_K = 10;   // ice half-way at -10 C (North 1975's ice line)
 constexpr int MAX_YEARS = 60;
+constexpr double EARTH_K = 288;
+constexpr double RAIN_MM_YR = 2000;       // rain's unit: the equator's, about 2 m a year on Earth
+constexpr double DEGREE_DAY_MM = 8;       // snow melted a day per K above freezing
+constexpr double TAU0_PA = 50e3;          // a plastic ice sheet's yield stress (Nye 1951; Paterson 1994)
+constexpr double RHO_ICE = 917;
 
 double smooth01(double x)
 {
@@ -52,7 +57,53 @@ void tridiagonal(std::vector<double> a, std::vector<double> b, std::vector<doubl
         d[i] = (d[i] - c[i] * d[i + 1]) / b[i];
 }
 
+// Rain by latitude as the general circulation lays it out (rock_surface.comp's
+// curve): rising air at the equator, dry highs near the Hadley edge H, storm
+// tracks near 1.6 H. Warming widens the cells (~0.5 deg a K; Lu, Vecchi and
+// Reichler 2007) and sharpens the pattern: the wet wetter, the dry drier
+// (Held and Soden 2006).
+double rain_shape(double lat, double hadley, double dT)
+{
+    const double H = std::clamp(hadley + 0.5 * dT, 10.0, 85.0), a = std::abs(lat);
+    const double storms = 0.6 * (1 - smooth01((1.57 * H - 80) / 10));
+    const double highs = std::exp(-std::pow((a - H) / (0.35 * H), 2));
+    const double r = 0.2 * std::max(1 - 0.02 * dT * highs, 0.0) +
+                     0.85 * std::max(1 + 0.04 * dT, 0.0) * std::exp(-std::pow(lat / (0.43 * H), 2)) +
+                     storms * std::exp(-std::pow((a - 1.57 * H) / (0.47 * H), 2));
+    return std::max(r, 0.0);
+}
+
 }   // namespace
+
+double sheet_thickness_km(double half_width_km, double gravity)
+{
+    return std::sqrt(2 * TAU0_PA * std::max(half_width_km, 0.0) * 1000 / (RHO_ICE * std::max(gravity, 0.01))) / 1000;
+}
+
+double land_ice_water_km(const ClimateBands &c, const std::vector<double> &land, double radius_km, double gravity)
+{
+    const int N = CLIMATE_BANDS;
+    if (c.snow_net.size() != std::size_t(N) || land.size() != std::size_t(N))
+        return 0;
+    const double band_km = PI * radius_km / N;
+    double water = 0;
+    // Each hemisphere's sheet: from the pole equatorward while snow outlasts the melt.
+    for (int hemi = 0; hemi < 2; hemi++) {
+        double area = 0, width = 0;   // area as a share of the sphere
+        for (int k = 0; k < N / 2; k++) {
+            const int b = hemi == 0 ? k : N - 1 - k;
+            if (c.snow_net[std::size_t(b)] <= 0)
+                break;
+            const double l = std::clamp(land[std::size_t(b)], 0.0, 1.0);
+            const double lo = band_lat_deg(b) - 90.0 / N, hi = band_lat_deg(b) + 90.0 / N;
+            area += l * 0.5 * std::abs(std::sin(hi * PI / 180) - std::sin(lo * PI / 180));
+            width += l * band_km;
+        }
+        // A parabolic sheet holds two thirds of its centre's height over its area.
+        water += area * 2.0 / 3.0 * sheet_thickness_km(width, gravity) * (RHO_ICE / 1000);
+    }
+    return water;
+}
 
 double band_lat_deg(int b) { return -90 + 180.0 * (b + 0.5) / CLIMATE_BANDS; }
 
@@ -87,8 +138,22 @@ ClimateBands run_climate(const ClimateInput &in)
     std::vector<double> annual(N, 0.0), last(N, 1e9);
     ClimateBands out;
     out.t_k.assign(std::size_t(N) * S, 0.0f);
-    std::vector<double> ice_sum(N);
+    std::vector<double> ice_sum(N), cloud(N, CLOUD_SHARE), land_k(std::size_t(N) * S);
+    double global = in.mean_k;
     for (int year = 0; year < MAX_YEARS; year++) {
+        {
+            // Cloud follows the rain's pattern; its global share stays
+            // CLOUD_SHARE (whether more cloud warms or cools is not settled).
+            double mean = 0, w = 0;
+            for (int b = 0; b < N; b++) {
+                cloud[b] = rain_shape(band_lat_deg(b), in.hadley_deg, global - EARTH_K);
+                mean += cosb[b] * cloud[b];
+                w += cosb[b];
+            }
+            mean = std::max(mean / w, 1e-9);
+            for (int b = 0; b < N; b++)
+                cloud[b] = std::clamp(CLOUD_SHARE * (0.5 + 0.5 * cloud[b] / mean), 0.1, 0.9);
+        }
         std::fill(annual.begin(), annual.end(), 0.0);
         std::fill(ice_sum.begin(), ice_sum.end(), 0.0);
         for (int s = 0; s < S; s++) {
@@ -99,7 +164,7 @@ ClimateBands run_climate(const ClimateInput &in)
                 const double x = std::sin(phi[b]), p2 = ALBEDO_P2 * 0.5 * (3 * x * x - 1);
                 auto absorbed = [&](double t, double ground) {
                     const double surf = ground + (ALBEDO_ICE - ground) * ice_share(t);
-                    const double alpha = surf + CLOUD_ALBEDO * CLOUD_SHARE * (1 - surf);
+                    const double alpha = surf + CLOUD_ALBEDO * cloud[b] * (1 - surf);
                     return q * (1 - alpha) - A;
                 };
                 const double fl = absorbed(tl[b], ALBEDO_LAND + p2), fs = absorbed(ts[b], ALBEDO_SEA + p2);
@@ -133,11 +198,17 @@ ClimateBands run_climate(const ClimateInput &in)
                 ts[b] += change;
                 const double m = land[b] * tl[b] + (1 - land[b]) * ts[b];
                 out.t_k[std::size_t(b) * S + s] = float(m);
+                land_k[std::size_t(b) * S + s] = tl[b];
                 annual[b] += m / S;
                 ice_sum[b] += (land[b] * ice_share(tl[b]) + (1 - land[b]) * ice_share(ts[b])) / S;
             }
         }
-        double worst = 0;
+        double worst = 0, gsum = 0, gw = 0;
+        for (int b = 0; b < N; b++) {
+            gsum += cosb[b] * annual[b];
+            gw += cosb[b];
+        }
+        global = gsum / gw;
         for (int b = 0; b < N; b++)
             worst = std::max(worst, std::abs(annual[b] - last[b]));
         std::copy(annual.begin(), annual.end(), last.begin());
@@ -165,6 +236,27 @@ ClimateBands run_climate(const ClimateInput &in)
         wsum += cosb[b];
     }
     out.global_mean_k = sum / wsum;
+    // Rain: its pattern, times the smaller of two limits on the total: the
+    // energy to evaporate it (~2%/K) and the water the air can hold
+    // (Clausius-Clapeyron, ~7%/K), so cold worlds are very dry. The demand on
+    // it: evaporation's, rising steeply with heat.
+    const double dT = out.global_mean_k - EARTH_K;
+    const double total = std::min(std::exp(0.02 * dT), std::exp(0.07 * dT));
+    const double days = std::max(in.year_days, 1.0) / S;
+    for (int b = 0; b < N; b++) {
+        out.rain[b] = float(total * rain_shape(band_lat_deg(b), in.hadley_deg, dT));
+        out.demand[b] = float(std::exp(0.065 * (annual[b] - EARTH_K)));
+        // Snow on the land: what falls below freezing, less what melts above it.
+        double net = 0;
+        for (int st = 0; st < S; st++) {
+            const double t = land_k[std::size_t(b) * S + st];
+            if (t < 273.15)
+                net += out.rain[b] * RAIN_MM_YR / S;
+            else
+                net -= DEGREE_DAY_MM * (t - 273.15) * days;
+        }
+        out.snow_net[b] = float(land[b] > 0 ? net : 0);
+    }
     return out;
 }
 
