@@ -77,6 +77,18 @@ double heat_past(const World &world);
 double heat_now(const World &world);
 // history.tectonics, or its default: a hot interior with water to lubricate it.
 double tectonics(const World &world);
+// The same for the basement's epoch: the heat over the world's life, and the
+// water it had then (today's plus what it has lost).
+double tectonics_basement(const World &world);
+// The tectonic regime of an epoch (three-passes spec, The tectonic regime):
+// plates where the plate strength reaches 0.15; else an episodic lid where
+// the heat reaches 0.75 of Earth's and the surface 450 K (now only: the
+// basement's air is unknown); else a stagnant lid. history.tectonics, when
+// set, is both epochs' plate strength.
+enum class Regime { Plates, Stagnant, Episodic };
+const char *regime_name(Regime r);   // "plates", "stagnant lid", "episodic lid"
+Regime regime_basement(const World &world);
+Regime regime_now(const World &world);
 std::map<std::string, double> derive_giant_knobs(const World &world);
 // A rocky world under thick clear air shows a cloud deck, as Venus does, not a
 // plain veil: how much, 0 to 1 (0 for Earth's air, for a haze-dominated veil

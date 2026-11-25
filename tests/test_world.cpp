@@ -507,6 +507,33 @@ void conditions_test(const std::string &dir)
     CHECK(air(500).boiling_k <= 647.1 && !liquid_water(air(500), 700));
 }
 
+void regimes(const std::string &dir)
+{
+    auto twin = [&](const char *name) { return load_world(dir + "/twins/" + name + "_twin.toml"); };
+    const World mercury = twin("mercury"), venus = twin("venus"), earth = twin("earth"), mars = twin("mars"),
+                moon = twin("moon");
+    for (const World *w : {&mercury, &venus, &earth, &mars, &moon})
+        std::fprintf(stderr, "regimes: %-14s then %s (%.2f), now %s (%.2f)\n", w->name.c_str(),
+                     regime_name(regime_basement(*w)), tectonics_basement(*w), regime_name(regime_now(*w)), tectonics(*w));
+    CHECK(regime_basement(earth) == Regime::Plates && regime_now(earth) == Regime::Plates);
+    // Mars then: its 0.53 of Earth's heat is under PLATES_FROM, so even wet it was a lid
+    // (the rules' result, not a target).
+    CHECK(regime_basement(mars) == Regime::Stagnant && regime_now(mars) == Regime::Stagnant);
+    CHECK(regime_now(venus) == Regime::Episodic);
+    CHECK(regime_basement(mercury) == Regime::Stagnant && regime_now(mercury) == Regime::Stagnant);
+    CHECK(regime_basement(moon) == Regime::Stagnant && regime_now(moon) == Regime::Stagnant);
+    World still = earth;
+    still.numbers["history.tectonics"] = 0;
+    // Forbidden plates, Earth's early heat overturns its lid; today's cool surface keeps it stagnant.
+    CHECK(regime_basement(still) == Regime::Episodic && regime_now(still) == Regime::Stagnant);
+    CHECK(std::string(regime_name(Regime::Episodic)) == "episodic lid");
+    // The regime reaches the bake as a derived value, never a world-file key.
+    bool listed = false;
+    for (const Param &p : world_params())
+        listed = listed || std::string(p.key) == "rock.basement_plates";
+    CHECK(!listed);
+}
+
 }   // namespace
 
 int main(int argc, char **argv)
@@ -528,5 +555,7 @@ int main(int argc, char **argv)
         losses(argv[1]);
     if (argc > 1)
         conditions_test(argv[1]);
+    if (argc > 1)
+        regimes(argv[1]);
     return test_result("world");
 }

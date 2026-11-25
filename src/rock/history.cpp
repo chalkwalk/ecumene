@@ -3,6 +3,9 @@
 #include <algorithm>
 #include <cmath>
 
+#include "core/cube.hpp"
+
+#include "rock/basement.hpp"
 #include "rock/plates.hpp"
 #include "rock/rocky.hpp"
 
@@ -246,6 +249,61 @@ std::vector<float> rivers(const Grid &g, const std::vector<float> &h, const std:
     return out;
 }
 
+Basement run_basement(const HistoryInput &in, const std::vector<float> &land)
+{
+    const int n = in.history_n, m = std::min(BASEMENT_N, n);
+    const Grid g = make_grid(m, in.radius_km);
+    const std::size_t T = g.dir.size();
+    const uint32_t seed = in.seed ^ BASEMENT_SEED;
+    Plates old = make_plates(g, seed, in.continents);
+    old.land = m == n ? land : downsample_faces(land, n, m);   // today's continents, met by older boundaries
+    const std::vector<Belt> windows = belts(old, seed, BASEMENT_BELTS_MYR);
+    const double active = smooth01(in.continents / 0.8);
+    const double highest = std::clamp(HIGHEST_EARTH_KM * 9.81 / std::max(in.gravity, 0.1), 5.0, 30.0);
+
+    std::vector<float> h = crust_km(old, g, in.continents), sediment(T, 0);
+    const std::vector<float> crust = m == n ? in.crust_256 : downsample_faces(in.crust_256, n, m);
+    for (std::size_t t = 0; t < T; t++)
+        h[t] += crust[t];
+    const std::vector<float> start = h, standing = broad_height(g, h, m);
+    const std::vector<float> rain = rain_field(g, in.rain_strength, in.hadley_deg, in.locked);
+    const std::vector<float> erod = erodibility(m, seed, in.erodibility_contrast);
+    RockState state = initial_rock(old, T, in.ice);
+    const Tectonics tec{&old, &windows, in.radius_km * M_PI / 2 / m};
+    double sea = NO_SEA;
+    run(g, h, sediment, standing, rain, erod, in.water_km, highest, seed, BASEMENT_STEPS,
+        BASEMENT_SPAN_MYR / BASEMENT_STEPS, sea,
+        [&](double t, std::vector<float> *arc) {
+            std::vector<float> u = tectonic_uplift(old, windows, g, t, arc);
+            for (float &v : u)
+                v = float(v * active);
+            if (arc)
+                for (float &v : *arc)
+                    v = float(v * active);
+            return u;
+        },
+        state, -(BASEMENT_SPAN_MYR + BASEMENT_GAP_MYR), &tec);
+
+    // What pass 1 built and wore, on the continents only (the old ocean floor
+    // has gone down trenches since), its mean there taken out: the crust
+    // floats at its own level, the relief is what is new. Its old rifts have
+    // filled with sediment since: none lies deeper than BASEMENT_TROUGH_KM.
+    std::vector<float> relief(T, 0);
+    double sum = 0, area = 0;
+    for (std::size_t t = 0; t < T; t++) {
+        const double w = double(old.land[t]) * g.area_km2[t];
+        sum += (double(h[t]) - start[t]) * w;
+        area += w;
+    }
+    const double mean = area > 0 ? sum / area : 0;
+    for (std::size_t t = 0; t < T; t++)
+        relief[t] = float(std::max(double(h[t]) - start[t] - mean, -BASEMENT_TROUGH_KM) * double(old.land[t]));
+    Basement b;
+    b.relief_km = m == n ? relief : upsample_faces(relief, m, n);
+    b.state = m == n ? state : resample_state(state, m, n);
+    return b;
+}
+
 History run_history(const HistoryInput &in)
 {
     const int n = in.history_n;
@@ -256,9 +314,29 @@ History run_history(const HistoryInput &in)
     const double active = smooth01(in.continents / 0.8);   // belts fade with the continents, as the crust does
     const double highest = std::clamp(HIGHEST_EARTH_KM * 9.81 / std::max(in.gravity, 0.1), 5.0, 30.0);
 
-    std::vector<float> h = crust_km(plates, g, in.continents), sediment(T, 0);
+    // The ocean floor's age from its ridges at the history's end: its depth
+    // (deeper as it cools) and its basalt's age.
+    const std::vector<float> floor_age = floor_age_myr(plates, windows, g, SPAN_MYR);
+    std::vector<float> h = crust_km(plates, g, in.continents, &floor_age), sediment(T, 0);
     for (std::size_t t = 0; t < T; t++)
         h[t] += in.crust_256[t];
+    RockState state = initial_rock(plates, T, in.ice, &floor_age);
+    if (in.basement && in.continents > 0) {
+        // Pass 1 first: its relief before the crust's standing height is
+        // taken, so isostasy holds up the old belts' broad roots; its rock
+        // where the continents are.
+        const Basement b = run_basement(in, plates.land);
+        for (std::size_t t = 0; t < T; t++) {
+            h[t] += b.relief_km[t];
+            if (plates.land[t] > 0.5f) {
+                state.rock[t] = b.state.rock[t];
+                state.below[t] = b.state.below[t];
+                state.top_km[t] = b.state.top_km[t];
+                state.formed_myr[t] = b.state.formed_myr[t];
+                state.regolith_km[t] = b.state.regolith_km[t];
+            }
+        }
+    }
     const std::vector<float> standing = broad_height(g, h, n);
     const std::vector<float> rain = rain_field(g, in.rain_strength, in.hadley_deg, in.locked);
     const std::vector<float> erod = erodibility(n, in.seed, in.erodibility_contrast);
@@ -272,7 +350,6 @@ History run_history(const HistoryInput &in)
                 v = float(v * active);
         return u;
     };
-    RockState state = initial_rock(plates, T, in.ice);
     const Tectonics tec{&plates, &windows, in.radius_km * M_PI / 2 / n};
     double sea = NO_SEA;
     const double dt = SPAN_MYR / STEPS;

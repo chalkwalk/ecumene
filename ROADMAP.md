@@ -209,8 +209,20 @@ plan, ending with the twins' and the drawn sheet's renders and a blind round.
       replaces random erodibility (`--state` shows it). The round `2026-11-23-stage2`
       split 4-4; kept as groundwork (the user, 2026-11-24)
 - [ ] 3a. The regime per epoch, pass 1 for plate worlds, ocean floors deepening with
-      age (`docs/superpowers/plans/2026-11-24-stage3a-plate-basement.md`)
-- [ ] 3b. Pass 1 for stagnant and episodic lids
+      age (`docs/superpowers/plans/2026-11-24-stage3a-plate-basement.md`). Built
+      (2026-11-24, branch `stage3a`); the round `2026-11-24-stage3a` decides
+- [ ] 3b. Pass 1 for stagnant and episodic lids, and for worlds with plates then and a
+      lid now (Venus, drawn worlds that lost their water): an old plate-made crust under
+      the lid's resurfacing (the user, 2026-11-24)
+- [ ] Impacts in time (the user, 2026-11-24): an impact flux that falls over the
+      system's life, a heavy early bombardment decaying roughly exponentially as the
+      debris is swept up, then a low near-steady rate (the lunar chronology's shape),
+      in place of today's fixed age curve. It sets how many craters a surface has and
+      how old they are from when that surface formed: an old one saturated with
+      basins, one remade 1 Gyr ago only the recent few. Craters land through the
+      passes and are worn by them (early basins in pass 1, the rest in pass 3's
+      impacts agent), so where the world wears, small and old craters go and large
+      early basins linger as subdued rings; with no erosion, all stay
 - [ ] 4. Pass 3's framework and Earth's agents: water and soil, ice
 - [ ] 5. Mars: lid tectonics by process, wind, frost, an early wet epoch
 - [ ] 6. Venus: episodic overturn, coronae, hot relaxation, gas weathering

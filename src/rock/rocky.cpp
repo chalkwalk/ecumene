@@ -134,6 +134,7 @@ const std::vector<RockParam> PARAMS = {
     {"season", -1, -1, -1, -1, 1, false, false, true, "body.season (-1: the year's mean)"},
     {"tidally_locked", 0, 0, 0, 0, 1, false, false, true, "body.tidally_locked"},
     {"star_temp_k", 5778, 2400, 12000, 2400, 15000, false, false, true, "star.spectral_type (effective K)"},
+    {"basement_plates", 0, 0, 0, 0, 1, false, false, true, "the basement's regime is plates (derive's regime then)"},
 };
 
 // SplitMix64, with a stream for each purpose.
@@ -519,6 +520,7 @@ BakedWorld bake_rocky(Device &device, const RockyDescription &desc, int size, Ro
         in.erodibility_contrast = d("erodibility_contrast");
         in.locked = d("tidally_locked") > 0.5;
         in.ice = d("ice");
+        in.basement = d("basement_plates") > 0.5;   // pass 1: older plates under today's continents
         in.history_n = HISTORY_N;
         in.out_n = n;
         if (n == HISTORY_N)

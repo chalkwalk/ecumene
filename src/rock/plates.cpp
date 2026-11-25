@@ -384,7 +384,71 @@ std::vector<Belt> belts(const Plates &p, uint32_t seed, double span_myr)
     return out;
 }
 
-std::vector<float> crust_km(const Plates &p, const Grid &g, double continents)
+double floor_depth_km(double age_myr)
+{
+    const double t = std::max(0.0, age_myr);
+    return t < 20 ? 2.6 + 0.365 * std::sqrt(t) : 5.651 - 2.473 * std::exp(-0.0278 * t);
+}
+
+std::vector<float> floor_age_myr(const Plates &p, const std::vector<Belt> &b, const Grid &g, double t_myr)
+{
+    const std::size_t T = g.dir.size();
+    std::vector<float> age(T, float(OLD_FLOOR_MYR));
+    if (p.plate.empty() || p.land.size() != T) {
+        return age;
+    }
+    // The ridges: texels with a neighbour on another plate, at an opening
+    // oceanic boundary active now. Then outward within each plate, each texel
+    // carrying its source, so the distance is straight, not along the grid.
+    using Entry = std::tuple<double, uint32_t>;
+    std::priority_queue<Entry, std::vector<Entry>, std::greater<Entry>> front;
+    std::vector<double> dist(T, std::numeric_limits<double>::infinity());
+    std::vector<uint32_t> source(T);
+    for (uint32_t t = 0; t < T; t++) {
+        source[t] = t;
+        const uint16_t k = p.boundary[t];
+        if (p.convergence_km_myr[t] >= 0 || p.land[t] >= 0.5f || k >= b.size() || t_myr < b[k].start_myr ||
+            t_myr > b[k].end_myr)
+            continue;
+        uint32_t nb[8];
+        const int n = neighbours(g, t, nb);
+        bool edge = false;
+        for (int q = 0; q < n; q++)
+            edge = edge || (p.id[nb[q]] != p.id[t] && p.land[nb[q]] < 0.5f);
+        if (!edge)
+            continue;
+        dist[t] = 0;
+        front.emplace(0.0, t);
+    }
+    while (!front.empty()) {
+        auto [d, t] = front.top();
+        front.pop();
+        if (d > dist[t])
+            continue;
+        uint32_t nb[8];
+        const int n = neighbours(g, t, nb);
+        for (int q = 0; q < n; q++) {
+            const uint32_t u = nb[q];
+            if (p.id[u] != p.id[t])
+                continue;
+            const double e = chord_km(g, u, source[t]);
+            if (e < dist[u]) {
+                dist[u] = e;
+                source[u] = source[t];
+                front.emplace(e, u);
+            }
+        }
+    }
+    for (std::size_t t = 0; t < T; t++) {
+        if (!std::isfinite(dist[t]))
+            continue;
+        const double half = 0.5 * std::abs(double(p.convergence_km_myr[source[t]]));   // km/Myr: mm a year
+        age[t] = float(half > 0 ? std::min(OLD_FLOOR_MYR, dist[t] / half) : OLD_FLOOR_MYR);
+    }
+    return age;
+}
+
+std::vector<float> crust_km(const Plates &p, const Grid &g, double continents, const std::vector<float> *floor_age)
 {
     const std::size_t T = g.dir.size();
     std::vector<float> out(T, 0);
@@ -392,8 +456,20 @@ std::vector<float> crust_km(const Plates &p, const Grid &g, double continents)
         return out;
     const double s = smooth01(continents / 0.8);
     constexpr double LAND = 0.8, OCEAN = -4.5;
+    std::vector<double> ocean(T, OCEAN);
+    if (floor_age && floor_age->size() == T) {
+        double sum = 0, area = 0;
+        for (std::size_t t = 0; t < T; t++)
+            if (p.land[t] < 0.5f) {
+                sum += floor_depth_km((*floor_age)[t]) * g.area_km2[t];
+                area += g.area_km2[t];
+            }
+        const double shift = area > 0 ? sum / area + OCEAN : 0;   // the deep floors' mean back to OCEAN
+        for (std::size_t t = 0; t < T; t++)
+            ocean[t] = -floor_depth_km((*floor_age)[t]) + shift;
+    }
     for (std::size_t t = 0; t < T; t++)
-        out[t] = float((OCEAN + (LAND - OCEAN) * double(p.land[t])) * s);
+        out[t] = float((ocean[t] + (LAND - ocean[t]) * double(p.land[t])) * s);
     return out;
 }
 

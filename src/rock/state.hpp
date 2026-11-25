@@ -28,7 +28,9 @@ struct RockState {
 
 // Continental crust (land > 0.5) basement formed at -2000 Myr; the rest basalt
 // at -100 Myr; ice >= 0.5: all ice at -4000 Myr. An empty Plates: all basalt.
-RockState initial_rock(const Plates &p, std::size_t texels, double ice);
+// With `floor_age` (Myr before the history's end, OLD_FLOOR_MYR at most): the
+// ocean's basalt formed at 200 - age on the history's clock.
+RockState initial_rock(const Plates &p, std::size_t texels, double ice, const std::vector<float> *floor_age = nullptr);
 // A new kind `km` thick on top: the surface kind goes beneath (a sedimentary
 // cover over sedimentary rock thickens it instead).
 void lay_down(RockState &s, std::size_t t, Rock r, double km, double now_myr);
