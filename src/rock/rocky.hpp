@@ -67,6 +67,10 @@ struct RockyStats {
     double sea_level_km = 0;  // with water: the sea's level, and the share of the world under it
     double ocean_share = 0;
     double river_max = 0;     // the strongest river (flood.y), 0 to 1; 0 with none
+    // The climate model (src/rock/climate.*), with water: its global mean, the
+    // share of the world under ice, the water layer locked in land ice, and the
+    // shares of the land that are desert (soil) and plants (grass and forest).
+    double climate_mean_k = 0, ice_share = 0, land_ice_km = 0, desert_share = 0, plant_share = 0;
 };
 
 // keep_state: fill BakedWorld::state from the history (when it runs).

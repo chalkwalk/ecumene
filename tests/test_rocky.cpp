@@ -9,6 +9,8 @@
 #include <string>
 #include <vector>
 
+#include <cstdint>
+
 #include "check.hpp"
 #include "core/bake.hpp"
 #include "core/cube.hpp"
@@ -18,6 +20,101 @@
 using namespace ecumene;
 
 namespace {
+
+// The climate in the bake (Task 3 of the climate plan): the Earth twin at
+// other sunlight, tilts and days, through the world file's path.
+rock::RockyDescription earth_at(const std::string &worlds, double insolation, double obliquity = 23.44,
+                                double rotation_h = 23.93)
+{
+    World w = load_world(worlds + "/twins/earth_twin.toml");
+    w.numbers["star.insolation"] = insolation;
+    w.numbers["body.obliquity_deg"] = obliquity;
+    w.numbers["body.rotation_hours"] = rotation_h;
+    return rocky_description(w);
+}
+
+// The area share, over the texels whose |latitude| (degrees) is below below_deg,
+// of the ice channel of the detail mask (land ice, snow and sea ice).
+double ice_area(const BakedWorld &w, int n, double below_deg = 91)
+{
+    double s = 0, a = 0;
+    for (int f = 0, t = 0; f < 6; f++)
+        for (int j = 0; j < n; j++)
+            for (int i = 0; i < n; i++, t++) {
+                const Vec3 d = cube_texel_direction(f, i, j, n);
+                if (std::abs(std::asin(std::clamp(d.y, -1.0, 1.0))) * 180 / M_PI >= below_deg)
+                    continue;
+                const double wt = cube_texel_solid_angle(i, j, n);
+                s += wt * w.detail[std::size_t(t) * 4 + 2];
+                a += wt;
+            }
+    return s / a;
+}
+
+uint64_t fnv(const std::vector<float> &v, uint64_t h = 1469598103934665603ull)
+{
+    const auto *p = reinterpret_cast<const unsigned char *>(v.data());
+    for (std::size_t k = 0; k < v.size() * sizeof(float); k++)
+        h = (h ^ p[k]) * 1099511628211ull;
+    return h;
+}
+
+// The Moon at 96 before the climate stage (no water: untouched by it).
+constexpr uint64_t CLIMATE_OFF_GOLDEN = 0x4faec2bed5e31d3aull;   // at the plan's BASE, f624966
+
+void climate_tests(Device &device, const std::string &worlds, const BakedWorld &moon96)
+{
+    const uint64_t h = fnv(moon96.normal, fnv(moon96.height, fnv(moon96.albedo)));
+    std::fprintf(stderr, "climate_off_unchanged: hash %016llx\n", (unsigned long long)h);
+    CHECK(h == CLIMATE_OFF_GOLDEN);
+
+    const int n = 128;
+    rock::RockyStats sc, se, sh;
+    const BakedWorld cold = rock::bake_rocky(device, earth_at(worlds, 0.8), n, &sc),
+                     earth = rock::bake_rocky(device, earth_at(worlds, 1.0), n, &se),
+                     hot = rock::bake_rocky(device, earth_at(worlds, 1.3), n, &sh);
+    for (auto [name, st] : {std::pair{"0.8", &sc}, {"1.0", &se}, {"1.3", &sh}})
+        std::fprintf(stderr,
+                     "climate: Earth at %s: mean %.1f K, ice %.3f, land ice %.3f km, sea %.3f km, desert %.3f, plants %.3f\n",
+                     name, st->climate_mean_k, st->ice_share, st->land_ice_km, st->sea_level_km, st->desert_share,
+                     st->plant_share);
+    // climate_earth
+    CHECK_NEAR(se.climate_mean_k, 288, 4);
+    CHECK(se.land_ice_km < 0.12);
+    CHECK(se.ice_share > 0.03 && se.ice_share < 0.2);
+    // climate_cold_hot
+    CHECK(sc.ice_share > se.ice_share && se.ice_share > sh.ice_share);
+    CHECK(sc.sea_level_km < se.sea_level_km && se.sea_level_km < sh.sea_level_km);
+    CHECK(sc.desert_share < sh.desert_share && se.desert_share < sh.desert_share);
+    CHECK(std::abs(ice_area(earth, n) - se.ice_share) < 0.01);   // the stat is the masks'
+    (void)cold;
+    (void)hot;
+    // climate_sideways
+    rock::RockyStats ss;
+    const BakedWorld side = rock::bake_rocky(device, earth_at(worlds, 1.0, 98), n, &ss);
+    std::fprintf(stderr, "climate: tilt 98: ice %.3f (Earth %.3f), within 15 deg %.3f (Earth %.3f)\n", ss.ice_share,
+                 se.ice_share, ice_area(side, n, 15), ice_area(earth, n, 15));
+    CHECK(std::abs(ss.ice_share - se.ice_share) > 0.02);
+    CHECK(ice_area(side, n, 15) > ice_area(earth, n, 15));
+    // climate_any_size
+    rock::RockyStats s96, s192;
+    rock::bake_rocky(device, earth_at(worlds, 1.0), 96, &s96);
+    rock::bake_rocky(device, earth_at(worlds, 1.0), 192, &s192);
+    CHECK(std::abs(s96.ice_share - s192.ice_share) < 0.02);
+    CHECK(std::abs(s96.sea_level_km - s192.sea_level_km) < 0.02);
+    // climate_edges
+    for (auto [water, ins] : {std::pair{0.01, 1.0}, {3.7, 1.75}}) {
+        rock::RockyDescription d = earth_at(worlds, ins);
+        d.values["water_km"] = water;
+        const BakedWorld e = rock::bake_rocky(device, d, 64);
+        bool ok = true;
+        for (const auto *v : {&e.albedo, &e.height, &e.normal, &e.clouds, &e.detail})
+            for (float x : *v)
+                ok = ok && std::isfinite(x);
+        std::fprintf(stderr, "climate_edges: water %.2f, insolation %.2f: %s\n", water, ins, ok ? "finite" : "NOT FINITE");
+        CHECK(ok);
+    }
+}
 
 rock::RockyDescription moon()
 {
@@ -102,11 +199,16 @@ int main(int argc, char **argv)
         return g_failures ? 1 : 77;
     }
     std::fprintf(stderr, "rocky: on %s (%s)\n", device->name().c_str(), device->driver().c_str());
+    const bool only_climate = argc > 2 && std::string(argv[2]) == "climate";
 
     // Levels against one crater a pass: bit for bit.
     const int size = 96;
     rock::RockyStats levelled, serial;
     BakedWorld a = rock::bake_rocky(*device, moon(), size, &levelled);
+    if (only_climate) {
+        climate_tests(*device, argv[1], a);
+        return test_result("rocky climate");
+    }
     rock::RockyDescription one = moon();
     one.serial = true;
     BakedWorld b = rock::bake_rocky(*device, one, size, &serial);
@@ -256,8 +358,17 @@ int main(int argc, char **argv)
     // its height does not.
     rock::RockyDescription slow = earth;
     slow.values["rotation_h"] = 600;
-    BakedWorld spun = rock::bake_rocky(*device, slow, 96);
-    CHECK(spun.height == e1.height && spun.albedo != e1.albedo);
+    rock::RockyStats spun_st;
+    BakedWorld spun = rock::bake_rocky(*device, slow, 96, &spun_st);
+    {
+        // The terrain, not the sea's surface: land ice moves the sea (the climate model).
+        const float top = float(std::max(spun_st.sea_level_km, es.sea_level_km) * 1000) + 1.0f;
+        bool same = spun.height.size() == e1.height.size();
+        for (std::size_t t = 0; same && t < e1.height.size(); t += 4)
+            if (e1.height[t] > top || spun.height[t] > top)
+                same = e1.height[t] == spun.height[t];
+        CHECK(same && spun.albedo != e1.albedo);
+    }
     // Erosion: repeatable, lowers the land overall (creep may lift a valley
     // floor a little), raises no peak, and cuts nothing below the sea. The
     // sediment it carries to the sea lifts the sea a little.
@@ -484,5 +595,6 @@ int main(int argc, char **argv)
     CHECK(refused);
     CHECK(rocky_small.note.find("seen through") == std::string::npos);
 
+    climate_tests(*device, argv[1], a);
     return test_result("rocky");
 }

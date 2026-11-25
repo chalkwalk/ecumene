@@ -10,13 +10,13 @@ namespace {
 constexpr double PI = 3.14159265358979323846;
 constexpr double SOLAR = 1361;            // W m^-2 at Earth
 constexpr double B_OLR = 2.1;             // W m^-2 K^-1 (North, Cahalan and Coakley 1981)
-constexpr double D_EARTH = 0.45;          // W m^-2 K^-1, meridional diffusion (ibid., D/B ~0.2-0.3)
+constexpr double D_EARTH = 0.35;          // W m^-2 K^-1, meridional diffusion (ibid., D/B ~0.2-0.3)
 constexpr double C_LAND = 0.5e7;          // J m^-2 K^-1
 constexpr double C_SEA = 2.1e8;           // a 50 m mixed layer
 constexpr double EXCHANGE = 6;            // W m^-2 K^-1, land and sea of one band trading heat
 constexpr double ALBEDO_REF = 0.3;        // where the greenhouse is set
 constexpr double ALBEDO_LAND = 0.25, ALBEDO_SEA = 0.08, ALBEDO_ICE = 0.6;
-constexpr double CLOUD_ALBEDO = 0.4, CLOUD_SHARE = 0.5;
+constexpr double CLOUD_ALBEDO = 0.34, CLOUD_SHARE = 0.5;   // Earth at 288 K
 constexpr double ALBEDO_P2 = 0.08;        // the low sun's extra reflection toward the poles (North 1975's a2)
 constexpr double ICE_K = 263, ICE_SPAN_K = 10;   // ice half-way at -10 C (North 1975's ice line)
 constexpr int MAX_YEARS = 60;
@@ -255,7 +255,7 @@ ClimateBands run_climate(const ClimateInput &in)
             else
                 net -= DEGREE_DAY_MM * (t - 273.15) * days;
         }
-        out.snow_net[b] = float(land[b] > 0 ? net : 0);
+        out.snow_net[b] = float(net);   // on land if there were any: a sheet's run crosses seaward bands
     }
     return out;
 }
