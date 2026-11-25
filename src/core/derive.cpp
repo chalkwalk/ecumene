@@ -67,7 +67,9 @@ constexpr double DEGRADE_MOON = 0.6;                 // at 4.5 Gyr, airless rock
 constexpr double RAYS_MOON = 0.05, RAYS_AIR_BAR = 0.001;
 constexpr double FLOOD_EARLY = 0.6, FLOOD_SPAN = 0.3; // late floods on a world still hot (Venus 0.9)
 constexpr int SHIELDS_MAX = 6;
-constexpr double SHIELDS_LID = 0.15;   // plates past this and no lid stands still enough (shields, their rift)
+constexpr double PLATES_REGIME = 0.15;   // plate strength from which an epoch is a plate regime
+constexpr double EPISODIC_HEAT = 0.75, EPISODIC_K = 450;   // hot inside and stiff, dry and hot at the top (Venus)
+constexpr double SHIELDS_LID = PLATES_REGIME;   // plates past this and no lid stands still enough (shields, their rift)
 constexpr double SHIELD_FROM = 0.3, SHIELD_SPAN = 0.5, RIFT_FROM = 0.4, RIFT_SPAN = 0.2;   // Mars cracks (0.53), Mercury (0.38) doesn't
 constexpr double MOON_GRAVITY = 1.62, ROUGH_GRAVITY_EXP = 0.2, ICE_SMOOTHS = 0.6;
 // Air and water. Dust: thin air (from ~3 mbar) lifts it on a dry world;
@@ -132,6 +134,38 @@ double tectonics(const World &world)
         return physical(world, "history.tectonics");
     return smooth01((heat_now(world) - PLATES_FROM) / PLATES_SPAN) *
            smooth01(physical(world, "composition.water") / PLATES_WATER_KM);
+}
+
+double tectonics_basement(const World &world)
+{
+    if (world.numbers.count("history.tectonics"))
+        return physical(world, "history.tectonics");
+    return smooth01((heat_past(world) - PLATES_FROM) / PLATES_SPAN) *
+           smooth01((physical(world, "composition.water") + water_lost_km(world)) / PLATES_WATER_KM);
+}
+
+const char *regime_name(Regime r)
+{
+    switch (r) {
+    case Regime::Plates: return "plates";
+    case Regime::Episodic: return "episodic lid";
+    default: return "stagnant lid";
+    }
+}
+
+Regime regime_basement(const World &world)
+{
+    if (tectonics_basement(world) >= PLATES_REGIME)
+        return Regime::Plates;
+    return heat_past(world) >= EPISODIC_HEAT ? Regime::Episodic : Regime::Stagnant;
+}
+
+Regime regime_now(const World &world)
+{
+    if (tectonics(world) >= PLATES_REGIME)
+        return Regime::Plates;
+    const double k = mean_surface_k(physical(world, "star.insolation"), physical(world, "composition.atmosphere_bar"));
+    return heat_now(world) >= EPISODIC_HEAT && k >= EPISODIC_K ? Regime::Episodic : Regime::Stagnant;
 }
 
 double physical(const World &world, const char *key)
@@ -423,6 +457,9 @@ std::string derive_report(const World &world)
         add("%-26s %.3g FeO wt%% (%s)", "crust iron", crust_iron(world), from(world.numbers.count("composition.crust_iron") > 0));
         add("%-26s %.3g km (%s)", "water lost", water_lost_km(world), from(world.numbers.count("history.water_lost") > 0));
         add("%-26s %.3g bar (%s)", "air lost", air_lost_bar(world), from(world.numbers.count("history.air_lost") > 0));
+        const char *tec = from(world.numbers.count("history.tectonics") > 0);
+        add("%-26s %s (%s)", "regime then", regime_name(regime_basement(world)), tec);
+        add("%-26s %s (%s)", "regime now", regime_name(regime_now(world)), tec);
     }
     if (rocky) {
         add("%-26s %.3g (haze %.0f%%)", "optical depth of the air", vis.tau, 100 * vis.haze_share);
