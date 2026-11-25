@@ -128,8 +128,136 @@ void life_tests(Device &device, const std::string &worlds)
     CHECK(sn.plant_share == 0);
 }
 
+// The world on a grid of latitude (1 degree) and longitude (2): each cell's
+// shares of sea (below the bake's sea level), ice (on sea or land) and plants.
+struct LatLon {
+    static constexpr int ROWS = 180, COLS = 180;
+    std::vector<double> sea, ice, plants, n;
+    double at(const std::vector<double> &v, int r, int c) const
+    {
+        const auto k = std::size_t(r * COLS + c);
+        return n[k] > 0 ? v[k] / n[k] : -1;
+    }
+};
+
+LatLon lat_lon(const BakedWorld &w, double sea_km)
+{
+    LatLon g;
+    const std::size_t cells = std::size_t(LatLon::ROWS * LatLon::COLS);
+    g.sea.assign(cells, 0), g.ice.assign(cells, 0), g.plants.assign(cells, 0), g.n.assign(cells, 0);
+    const int n = w.size;
+    for (int f = 0, t = 0; f < 6; f++)
+        for (int j = 0; j < n; j++)
+            for (int i = 0; i < n; i++, t++) {
+                const Vec3 d = cube_texel_direction(f, i, j, n);
+                const double lat = std::asin(std::clamp(d.y, -1.0, 1.0)) * 180 / M_PI, lon = std::atan2(d.z, d.x);
+                const int r = std::clamp(int(lat + 90), 0, LatLon::ROWS - 1),
+                          c = std::clamp(int((lon + M_PI) / (2 * M_PI) * LatLon::COLS), 0, LatLon::COLS - 1);
+                const auto k = std::size_t(r * LatLon::COLS + c), u = std::size_t(t);
+                g.sea[k] += w.height[u * 4] < sea_km * 1000 + 1 ? 1 : 0;
+                g.ice[k] += w.detail[u * 4 + 2];
+                g.plants[k] += w.detail[u * 4 + 3] + w.detail2[u * 4];
+                g.n[k] += 1;
+            }
+    return g;
+}
+
+// Ice and plants across longitude (Task 5): the sea-ice edge is shaped by the
+// gyres and frayed by eddies, not a line of latitude; and adapted life still
+// needs a summer that thaws, so a polar desert fringes the land ice.
+// The spread, in degrees, of the first icy open sea going poleward from open
+// water, across the northern columns; and how many columns have one.
+std::pair<double, std::size_t> sea_ice_edge_spread(const LatLon &g)
+{
+    std::vector<double> edge;
+    for (int c = 0; c < LatLon::COLS; c++)
+        for (int r = 90; r < LatLon::ROWS; r++)
+            if (g.at(g.sea, r, c) > 0.9 && g.at(g.ice, r, c) > 0.5) {
+                if (r > 90 && g.at(g.sea, r - 1, c) > 0.9 && g.at(g.ice, r - 1, c) < 0.5)
+                    edge.push_back(r - 90);
+                break;
+            }
+    double m = 0, v = 0;
+    for (double e : edge)
+        m += e / double(edge.size());
+    for (double e : edge)
+        v += (e - m) * (e - m) / double(edge.size());
+    return {std::sqrt(v), edge.size()};
+}
+
+void longitude_tests(Device &device, const std::string &worlds)
+{
+    rock::RockyStats st, se;
+    const BakedWorld cold = rock::bake_rocky(device, earth_at(worlds, 0.9), 128, &st);
+    const BakedWorld earth = rock::bake_rocky(device, earth_at(worlds, 1.0), 128, &se);
+    const LatLon g = lat_lon(cold, st.sea_level_km), ge = lat_lon(earth, se.sea_level_km);
+    const auto [sd_cold, n_cold] = sea_ice_edge_spread(g);
+    const auto [sd_earth, n_earth] = sea_ice_edge_spread(ge);
+    // plants_need_thaw: ice-free land just equatorward of land ice, against all ice-free land.
+    double fringe = 0, fringe_n = 0, open = 0, open_n = 0;
+    for (int r = 1; r < LatLon::ROWS - 3; r++)
+        for (int c = 0; c < LatLon::COLS; c++) {
+            if (g.n[std::size_t(r * LatLon::COLS + c)] == 0 || g.at(g.sea, r, c) > 0.1 || g.at(g.ice, r, c) > 0.2)
+                continue;
+            open += g.at(g.plants, r, c), open_n += 1;
+            const int pole = r >= 90 ? 1 : -1;
+            for (int k = 1; k <= 2; k++) {
+                const int q = r + pole * k;
+                if (q >= 0 && q < LatLon::ROWS && g.at(g.sea, q, c) < 0.1 && g.at(g.ice, q, c) > 0.8) {
+                    fringe += g.at(g.plants, r, c), fringe_n += 1;
+                    break;
+                }
+            }
+        }
+    std::fprintf(stderr,
+                 "longitude: sea-ice edge spread, Earth %.2f deg (%zu columns), cold %.2f deg (%zu); plants on the "
+                 "cold world's land-ice fringe %.3f (%g cells), all its ice-free land %.3f\n",
+                 sd_earth, n_earth, sd_cold, n_cold, fringe / std::max(fringe_n, 1.0), fringe_n, open / std::max(open_n, 1.0));
+    CHECK(n_earth > 20 && sd_earth > 3);
+    CHECK(n_cold > 20 && sd_cold > 1.5);
+    // CAVM: a July mean of 3-7 C (an ice sheet's margin) is 5-50% cover.
+    CHECK(fringe_n > 10 && fringe / fringe_n < 0.4);
+}
+
+double cloud_cover(const BakedWorld &w)
+{
+    double c = 0;
+    for (std::size_t t = 0; t < w.clouds.size() / 4; t++)
+        c += w.clouds[t * 4 + 3];
+    return w.clouds.empty() ? 0 : c / double(w.clouds.size() / 4);
+}
+
+// Clouds and storms from the climate (Task 5): tropical cyclones only over
+// warm sea, in the tropics, at real sizes; cloud that follows the rain.
+void storm_tests(Device &device, const std::string &worlds)
+{
+    rock::RockyStats se, sc, sh, sb;
+    const BakedWorld earth = rock::bake_rocky(device, earth_at(worlds, 1.0), 128, &se),
+                     cold = rock::bake_rocky(device, earth_at(worlds, 0.9), 128, &sc),
+                     hot = rock::bake_rocky(device, earth_at(worlds, 1.3), 128, &sh);
+    rock::bake_rocky(device, earth_at(worlds, 1.0), 512, &sb);
+    std::fprintf(stderr, "storms: cyclones Earth %d (eye %.0f km), cold %d, hot %d, Earth at 512 eye %.0f km; "
+                         "cloud cover cold %.3f, Earth %.3f, hot %.3f\n",
+                 se.cyclones, se.cyclone_eye_km, sc.cyclones, sh.cyclones, sb.cyclone_eye_km, cloud_cover(cold),
+                 cloud_cover(earth), cloud_cover(hot));
+    // storms_warm_only
+    CHECK(se.cyclones >= 1 && sc.cyclones == 0);
+    // storms_latitude
+    bool tropical = !se.cyclone_lat.empty();
+    for (double lat : se.cyclone_lat)
+        tropical = tropical && std::abs(lat) >= 5 && std::abs(lat) <= 20;
+    CHECK(tropical);
+    // storms_size
+    CHECK(se.cyclone_eye_km >= 15 && se.cyclone_eye_km <= 30);
+    CHECK(sb.cyclone_eye_km >= 15 && sb.cyclone_eye_km <= 30);
+    // clouds_follow_rain
+    CHECK(cloud_cover(cold) < cloud_cover(earth) && cloud_cover(earth) < cloud_cover(hot));
+}
+
 void climate_tests(Device &device, const std::string &worlds, const BakedWorld &moon96)
 {
+    longitude_tests(device, worlds);
+    storm_tests(device, worlds);
     life_tests(device, worlds);
     const uint64_t h = fnv(moon96.normal, fnv(moon96.height, fnv(moon96.albedo)));
     std::fprintf(stderr, "climate_off_unchanged: hash %016llx\n", (unsigned long long)h);
@@ -267,6 +395,10 @@ int main(int argc, char **argv)
     }
     std::fprintf(stderr, "rocky: on %s (%s)\n", device->name().c_str(), device->driver().c_str());
     const bool only_climate = argc > 2 && std::string(argv[2]) == "climate";
+    if (argc > 2 && std::string(argv[2]) == "longitude") {   // the quick part, while working on it
+        longitude_tests(*device, argv[1]);
+        return test_result("rocky longitude");
+    }
 
     // Levels against one crater a pass: bit for bit.
     const int size = 96;

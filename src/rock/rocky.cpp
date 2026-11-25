@@ -812,6 +812,7 @@ BakedWorld bake_rocky(Device &device, const RockyDescription &desc, int size, Ro
                 for (int i = 0; i < n; i++, t++)
                     sphere += area[std::size_t(t)] = cube_texel_solid_angle(i, j, n);
         sea = detail::level_holding(h, area, d("water_km"));   // the level that holds the water
+        double gyre = 0;   // the gyres' strength (rock_moisture.comp): the model's alone
         if (model_on) {
             // The climate: run on the coasts the water makes, the sea drawn
             // down by the water locked in land ice, then run on the new coasts.
@@ -854,6 +855,16 @@ BakedWorld bake_rocky(Device &device, const RockyDescription &desc, int size, Ro
                 model = run_climate(ci);
             }
             st.climate_mean_k = model.global_mean_k;
+            // The gyres run on the equator-to-pole contrast (Earth's ~57 K).
+            double eq = 0, eqw = 0, po = 0, pow_ = 0;
+            for (int b = 0; b < CLIMATE_BANDS; b++) {
+                const double lat = std::abs(band_lat_deg(b)), c = std::cos(lat * PI / 180);
+                if (lat < 10)
+                    eq += c * model.t_mean[std::size_t(b)], eqw += c;
+                if (lat > 80)
+                    po += c * model.t_mean[std::size_t(b)], pow_ += c;
+            }
+            gyre = std::clamp((eq / eqw - po / pow_) / 57.0, 0.0, 1.5);
             st.land_ice_km = locked;
             for (int b = 0; b < CLIMATE_BANDS; b++) {
                 float *row = &table[std::size_t(b) * TABLE_ROWS * 4];
@@ -885,8 +896,8 @@ BakedWorld bake_rocky(Device &device, const RockyDescription &desc, int size, Ro
         for (std::size_t t = 0; t < texels; t++)
             ocean[t] = h[t] < sea ? 1.0f : 0.0f;
         struct {
-            float sea, hadley, pad[2];
-        } u = {float(sea), float(hadley), {0, 0}};
+            float sea, hadley, gyre, pad;
+        } u = {float(sea), float(hadley), float(gyre), 0};
         Kernel::Layout layout;
         layout.read_buffers = 1;
         layout.buffers = 2;
@@ -1048,7 +1059,12 @@ BakedWorld bake_rocky(Device &device, const RockyDescription &desc, int size, Ro
             int32_t cyclones;
             float pad0;
             float cyclone[4][4];   // xyz center, w signed angular radius (+N CCW, -S CW)
+            float eye[4];          // each cyclone's eye radius, radians
+            float comma[4][4];     // an extratropical storm: centre, signed angular radius (+ north)
+            int32_t commas;
+            float model, pad1, pad2;
         } u = {};
+        u.model = float(model_on ? 1 : 0);
         u.sea = float(sea), u.climate = float(climate), u.hadley = float(hadley), u.shift = float(sky.shift);
         u.monsoon = float(sky.on * std::clamp(sky.season, -1.0, 1.0));
         u.tidal_lock = float(d("tidally_locked") > 0.5 ? 1.0 : 0.0);
@@ -1067,38 +1083,66 @@ BakedWorld bake_rocky(Device &device, const RockyDescription &desc, int size, Ro
             u.storm[k][0] = float(c.x), u.storm[k][1] = float(c.y), u.storm[k][2] = float(c.z);
             u.storm[k][3] = float(rng.uniform(0.25, 0.6));
         }
-        // Synoptic cyclones / hurricanes over warm & mid-latitude oceans on spinning wet worlds.
-        if (climate > 0.3 && d("clouds") > 0.15 && d("tidally_locked") < 0.5) {
-            int want = std::clamp(int(std::lround(2.0 + 2.0 * d("clouds"))), 2, 4);
-            for (int tries = 0; tries < 80 && u.cyclones < want; tries++) {
-                double lon = rng.uniform(0.0, 2.0 * PI);
-                double sgn = (u.cyclones & 1) == 0 ? 1.0 : -1.0;
-                double lat = sgn * rng.uniform(14.0, 48.0) * PI / 180.0;
-                Vec3 c{std::cos(lat) * std::cos(lon), std::sin(lat), std::cos(lat) * std::sin(lon)};
-                if (out.height[texel_of(c, n) * 4] > float(sea * 1000.0) + 50.0f)
-                    continue;
+        if (model_on && climate > 0.3 && d("clouds") > 0.15) {
+            // Tropical cyclones (Gray 1968; Emanuel 1986): over sea warmer than
+            // 26.5 C in its warm season, 5 to 20 degrees from the equator,
+            // more with more warm sea; cloud 300 to 600 km in radius, eyes 15 to 30 km.
+            std::vector<Vec3> sites;
+            double warm_km2 = 0;
+            for (int f = 0, t = 0; f < 6; f++)
+                for (int j = 0; j < n; j++)
+                    for (int i = 0; i < n; i++, t++) {
+                        const Vec3 dir = cube_texel_direction(f, i, j, n);
+                        const double lat = std::asin(std::clamp(dir.y, -1.0, 1.0)) * 180 / PI;
+                        if (std::abs(lat) < 5 || std::abs(lat) > 20 || out.height[std::size_t(t) * 4] > float(sea * 1000.0))
+                            continue;
+                        const auto b = std::size_t(std::clamp(int((lat + 90) / 180 * CLIMATE_BANDS), 0, CLIMATE_BANDS - 1));
+                        if (table[(b * TABLE_ROWS + CLIMATE_STEPS + 1) * 4] <= 299.65f)
+                            continue;
+                        sites.push_back(dir);
+                        warm_km2 += cube_texel_solid_angle(i, j, n) * R * R;
+                    }
+            const int want = sites.empty() ? 0 : std::clamp(int(std::lround(warm_km2 / 2.5e7)), 1, 4);
+            for (int tries = 0; tries < 200 && u.cyclones < want; tries++) {
+                const Vec3 c = sites[std::size_t(rng.uniform(0.0, double(sites.size()) - 1e-9))];
                 bool far = true;
-                for (int j = 0; j < u.cyclones; j++) {
-                    Vec3 prev{u.cyclone[j][0], u.cyclone[j][1], u.cyclone[j][2]};
-                    if (angle_between(c, prev) < 0.65)
-                        far = false;
-                }
+                for (int j = 0; j < u.cyclones; j++)
+                    far = far && angle_between(c, Vec3{u.cyclone[j][0], u.cyclone[j][1], u.cyclone[j][2]}) > 2500 / R;
                 if (!far)
                     continue;
-                double rad = rng.uniform(0.14, 0.24);
-                int idx = u.cyclones++;
+                const double radius_km = rng.uniform(300, 600), eye_km = rng.uniform(15, 30);
+                const int idx = u.cyclones++;
                 u.cyclone[idx][0] = float(c.x), u.cyclone[idx][1] = float(c.y), u.cyclone[idx][2] = float(c.z);
-                u.cyclone[idx][3] = float(sgn * rad);
+                u.cyclone[idx][3] = float((c.y >= 0 ? 1 : -1) * radius_km / R);
+                u.eye[idx] = float(eye_km / R);
+                st.cyclone_lat.push_back(std::asin(std::clamp(c.y, -1.0, 1.0)) * 180 / PI);
+                st.cyclone_eye_km = std::max(st.cyclone_eye_km, eye_km);
+            }
+            st.cyclones = u.cyclones;
+            // Extratropical storms: comma clouds in the storm tracks (~1.6 times
+            // the Hadley edge), 800 to 1200 km, either hemisphere.
+            const double track = 1.6 * hadley;
+            if (track < 75) {
+                u.commas = 2 + int(rng.uniform(0.0, 2.999));
+                for (int k = 0; k < u.commas; k++) {
+                    const double hemi = (k & 1) == 0 ? 1.0 : -1.0;
+                    const double lat = hemi * (track + rng.uniform(-5.0, 5.0)) * PI / 180, lon = rng.uniform(0.0, 2 * PI);
+                    const Vec3 c{std::cos(lat) * std::cos(lon), std::sin(lat), std::cos(lat) * std::sin(lon)};
+                    u.comma[k][0] = float(c.x), u.comma[k][1] = float(c.y), u.comma[k][2] = float(c.z);
+                    u.comma[k][3] = float(hemi * rng.uniform(800, 1200) / R);
+                }
             }
         }
         Cube clouds(device, n, Format::RGBA32F);
         Kernel::Layout layout;
-        layout.read_buffers = 4;
+        layout.read_buffers = 5;
         layout.written = 1;
         layout.uniforms = 1;
         Kernel kernel(device, "rock_clouds", layout);
+        Buffer cloud_table(device, table.size() * sizeof(float));
+        cloud_table.upload(table);
         Bindings b;
-        b.read_buffers = {&lattice, &height, &noise, &climate_buf};
+        b.read_buffers = {&lattice, &height, &noise, &climate_buf, &cloud_table};
         b.written = {&clouds};
         b.uniforms = {{&u, sizeof u}};
         kernel.run_faces(b);

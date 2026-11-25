@@ -67,8 +67,12 @@ double rain_shape(double lat, double hadley, double dT)
     const double H = std::clamp(hadley + 0.5 * dT, 10.0, 85.0), a = std::abs(lat);
     const double storms = 0.6 * (1 - smooth01((1.57 * H - 80) / 10));
     const double highs = std::exp(-std::pow((a - H) / (0.35 * H), 2));
-    const double r = 0.2 * std::max(1 - 0.02 * dT * highs, 0.0) +
-                     0.85 * std::max(1 + 0.04 * dT, 0.0) * std::exp(-std::pow(lat / (0.43 * H), 2)) +
+    // The sharpening is warming's (Held and Soden); a cold world keeps
+    // Earth's shape and is drier only through the total. (Applied both
+    // ways, a cold world's equator lost its rain to the storm tracks.)
+    const double w = std::max(dT, 0.0);
+    const double r = 0.2 * std::max(1 - 0.02 * w * highs, 0.0) +
+                     0.85 * (1 + 0.04 * w) * std::exp(-std::pow(lat / (0.43 * H), 2)) +
                      storms * std::exp(-std::pow((a - 1.57 * H) / (0.47 * H), 2));
     return std::max(r, 0.0);
 }

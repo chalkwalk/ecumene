@@ -18,12 +18,8 @@ layout(std430, set = 0, binding = 2) readonly buffer Marks { vec4 marks[]; };   
 layout(std430, set = 0, binding = 3) readonly buffer More { vec4 more[]; };        // plume, lines, low, wobble
 layout(std430, set = 0, binding = 4) readonly buffer Flood { vec4 flood[]; };      // x: moisture, y: rivers, z: nitrogen sheet, w: its troughs
 layout(std430, set = 0, binding = 5) readonly buffer Climate { vec4 climate[]; };  // x: K warmer, y: rain's factor, z: monsoon rain (rock_moisture.comp)
-// The climate model's table (src/rock/climate.*): per band, CLIMATE_STEPS rows of
-// the band's temperature through the year, then (mean K, ice, rain, demand over
-// Earth's), then (warmest K, coldest K, a lasting ice sheet 0/1, 0).
 layout(std430, set = 0, binding = 6) readonly buffer ClimateTable { vec4 ctable[]; };
-#define CLIMATE_BANDS 90
-#define CLIMATE_STEPS 48
+#include "climate_table.glsl"
 layout(set = 1, binding = 0, rgba32f) uniform writeonly image2D uAlbedo;
 layout(set = 1, binding = 1, rgba32f) uniform writeonly image2D uNormal;
 layout(set = 1, binding = 2, rgba32f) uniform writeonly image2D uHeight;   // metres in r
@@ -60,14 +56,6 @@ layout(set = 2, binding = 1) uniform Surface {
     float uPad3, uPad4;
 };
 
-// A row of the climate table at a latitude (degrees), between bands.
-vec4 model_row(float lat, int row)
-{
-    float fb = clamp((lat + 90.0) / 180.0 * float(CLIMATE_BANDS) - 0.5, 0.0, float(CLIMATE_BANDS - 1));
-    int b0 = int(floor(fb)), b1 = min(b0 + 1, CLIMATE_BANDS - 1);
-    vec4 a = ctable[b0 * (CLIMATE_STEPS + 2) + row], c = ctable[b1 * (CLIMATE_STEPS + 2) + row];
-    return mix(a, c, fb - float(b0));
-}
 float lat_of(vec3 d) { return degrees(asin(clamp(d.y, -1.0, 1.0))); }
 
 // Mean annual temperature: warm equator, cold poles (40 K apart on Earth;
@@ -151,7 +139,11 @@ vec3 climate_colour(vec3 d, uint i, float grain, float steep)
 {
     float h = height[i];
     vec4 cl = climate[i];
-    float T_sea = temperature(d, h) + cl.x;   // the sea's own: smooth
+    float T_sea = temperature(d, h) + cl.x;   // the sea's own: its latitude's, its currents'
+    // The sea's eddies and meanders (a few hundred km, a K or two) fray the
+    // ice edge and the currents' fronts.
+    if (uModel > 0.5)
+        T_sea += 1.8 * fbm(d + vec3(2.3, -4.1, 0.7), 7.0, 5, 0.55);
     float T = T_sea + 2.5 * fbm(d + vec3(7.1), 3.0, 4, 0.5);
     float swing = season_dt(d, i);
     float T_now = T + swing;
@@ -224,8 +216,15 @@ vec3 climate_colour(vec3 d, uint i, float grain, float steep)
         plants = mix(plants, star_pigment(vec3(0.40, 0.44, 0.36), false), hot_life);
         vec3 mats = mix(vec3(0.05, 0.08, 0.035), vec3(0.05, 0.04, 0.03), frigid);   // dark green to black-brown
         plants = mix(plants, star_pigment(mats, false), cold_life);
-        float warm_local = T + model_row(lat, CLIMATE_STEPS + 1).x - model_row(lat, CLIMATE_STEPS).x;
-        veg *= (1.0 - 0.45 * hot_life) * mix(1.0, 0.5, frigid) * smooth01((warm_local - 253.0) / 5.0);
+        // Adapted life still needs its water liquid for part of the year,
+        // and covers the ground by how warm the summer is (the band's,
+        // swinging more inland), as the Arctic's does: under 5% at a July
+        // mean of 0-3 C, half by ~6 C, all past ~12 C (CAVM's subzones A-E,
+        // Walker et al. 2005). Earth's Arctic life is cold-adapted already;
+        // no adapting makes a short cold summer longer.
+        float inland = uClimate > 0.0 ? 1.0 - flood[i].x : 1.0;
+        float summer = (model_row(lat, CLIMATE_STEPS + 1).x - model_row(lat, CLIMATE_STEPS).x) * (0.5 + 1.5 * inland);
+        veg *= (1.0 - 0.45 * hot_life) * mix(1.0, 0.5, frigid) * smooth01((T + summer - 273.0) / 12.0);
         veg *= (uBoilK > 0.0 && uLifeK < uBoilK) ? 1.0 : 0.0;
     }
     vec3 land = mix(bare, plants, veg) * (0.8 + 0.4 * grain);

@@ -71,6 +71,10 @@ struct RockyStats {
     // share of the world under ice, the water layer locked in land ice, and the
     // shares of the land that are desert (soil) and plants (grass and forest).
     double climate_mean_k = 0, ice_share = 0, land_ice_km = 0, desert_share = 0, plant_share = 0;
+    // Tropical cyclones: how many, the largest eye's radius, and their latitudes (degrees).
+    int cyclones = 0;
+    double cyclone_eye_km = 0;
+    std::vector<double> cyclone_lat;
 };
 
 // keep_state: fill BakedWorld::state from the history (when it runs).

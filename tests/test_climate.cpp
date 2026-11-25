@@ -222,6 +222,15 @@ void wet_gets_wetter()
     CHECK(dry_belt_deg(h) > dry_belt_deg(e));
 }
 
+// A cold world's rain is scarcer but keeps its shape: the rising air at the
+// equator still rains most (it once fell to the storm tracks' 0.2 at -25 K).
+void cold_tropics_wettest()
+{
+    const ClimateBands c = run_climate(with_insolation(0.9));
+    std::fprintf(stderr, "climate: 0.9 rain, equator %.3f, 25 deg %.3f\n", band_value(c.rain, 1), band_value(c.rain, 25));
+    CHECK(band_value(c.rain, 1) > 1.3 * band_value(c.rain, 25));
+}
+
 void demand_rises()
 {
     CHECK(band_value(run_climate(with_insolation(1.3)).demand, 1) > 1.5 * band_value(run_climate(earth()).demand, 1));
@@ -262,6 +271,7 @@ int main()
     rain_profile();
     cold_dry();
     wet_gets_wetter();
+    cold_tropics_wettest();
     demand_rises();
     sheet_nye();
     ice_locks_water();
