@@ -264,6 +264,21 @@ erosion, dust and ice.
   noise now the variation within a kind. It is normalised each step so the land's mean
   stays the same: hardness moves where the world wears, not how fast. `ecumene bake
   --state` writes the state as a map for review.
+- **The regime and the basement** (2026-11-24, stage 3a of the three-passes design;
+  `derive.cpp`, `history.cpp`, `basement.hpp`). Each epoch has one tectonic regime,
+  derived and reported by `ecumene derive`: plates where the epoch's plate strength
+  reaches 0.15 (the basement's from the heat over the world's life and the water it
+  had then, lost water included); else an episodic lid where the heat reaches 0.75 of
+  Earth's (and now, the surface 450 K); else a stagnant lid. A world whose basement
+  epoch was plates, and which has continents, first runs pass 1: 400 Myr of older
+  plates (another seed stream) at 128 a face over today's continental field, ending
+  300 Myr before the history starts. Its belts rise and wear, its sutures turn
+  metamorphic; its relief (mean 0 over the continents) goes in before the crust's
+  standing height is taken, so isostasy holds the old roots, and its rock replaces the
+  starting basement on the continents. Ocean floors take an age, the straight distance
+  in their plate to the nearest opening oceanic boundary over half its opening speed
+  (at most 180 Myr), and a depth from it (GDH1, Stein & Stein 1992), shifted so the
+  ocean's mean stays put; the basalt takes the same age. Lid basements are stage 3b.
 - **Still to come**: aeolian smoothing and dune fields, glacial carving, impacts
   interleaved with the epochs, and once-wet worlds (phases 2 to 5 of the design above).
 
