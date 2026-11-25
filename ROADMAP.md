@@ -205,10 +205,12 @@ plan, ending with the twins' and the drawn sheet's renders and a blind round.
 - [x] 1. Inputs: `body.year_days`, `composition.crust_iron`, `history.water_lost` and
       `history.air_lost`, seed-drawn spin and orbit, the shared surface conditions;
       the shipped files' spin pinned, the real bodies' set
-- [ ] 2. Rock state: `rock`, `regolith`, `hardness` through the history; hardness
-      replaces random erodibility. Built (2026-11-23, `--state` shows it); the blind
-      round `2026-11-23-stage2` decides
-- [ ] 3. Pass 1 and the regime: a basement for plates, stagnant and episodic lids
+- [x] 2. Rock state: `rock`, `regolith`, `hardness` through the history; hardness
+      replaces random erodibility (`--state` shows it). The round `2026-11-23-stage2`
+      split 4-4; kept as groundwork (the user, 2026-11-24)
+- [ ] 3a. The regime per epoch, pass 1 for plate worlds, ocean floors deepening with
+      age (`docs/superpowers/plans/2026-11-24-stage3a-plate-basement.md`)
+- [ ] 3b. Pass 1 for stagnant and episodic lids
 - [ ] 4. Pass 3's framework and Earth's agents: water and soil, ice
 - [ ] 5. Mars: lid tectonics by process, wind, frost, an early wet epoch
 - [ ] 6. Venus: episodic overturn, coronae, hot relaxation, gas weathering
