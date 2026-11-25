@@ -124,8 +124,14 @@ in the directions physics says, and Earth's twin stays Earth.
   only if it must.
 - Rain by band: today's circulation curve in `rock_surface.comp` (rising air
   at the equator, dry highs near the Hadley edge, storm tracks near 1.6 times
-  it), moved to the model, its belts widened with warming and scaled by
-  humidity (Clausius–Clapeyron, held to rain's ~2%/K) *(my call)*.
+  it), moved to the model, its belts widened with warming. Its total is the
+  smaller of two limits: the energy the surface can spend evaporating (~2%/K
+  near Earth's temperature, Held and Soden 2006) and the water the air can hold
+  (Clausius–Clapeyron, ~7%/K), so a cold world is very dry. Warming sharpens the
+  pattern ("wet gets wetter, dry gets drier"): the rising air's rain grows, the
+  sinking air's falls *(my call; the user, 2026-11-25: "a hot earth might have
+  ... very wet tropics and very dry elsewhere? cold earth has basically no
+  precipitation so water is almost exclusively ice in a desert")*.
 - Out: temperature by band and season (mean, warmest, coldest), ice share, rain,
   evaporative demand, sea temperature.
 
@@ -138,8 +144,19 @@ in the directions physics says, and Earth's twin stays Earth.
   sheet's edge follows height and coasts.
 - Wetness = rain × the local moisture (`rock_moisture.comp`, unchanged) ÷
   evaporative demand.
-- Sea level: `level_holding` of the water minus the water in land ice (ice
-  area × a thickness that grows with the sheet's extent).
+- Land ice where snow outlasts the melt through the year (from the model's
+  seasonal temperatures and snowfall), not wherever the mean is below a
+  threshold. A sheet's thickness follows a plastic ice sheet's profile,
+  h ≈ √(2 τ₀ L / (ρ g)) for its half-width L (Nye 1951; τ₀ ~100 kPa), so wide
+  sheets are kilometres thick and gravity matters.
+- Sea level: `level_holding` of the water minus the water in land ice. A cold
+  world locks much of its water in sheets and its sea falls; a hot one has none
+  locked and its sea rises. The land between cold sheets is cold desert (bare,
+  frost), as dry as its rain says.
+- A sea's own water does not boil off with warming in this stage: the air holds
+  little of it. Past a moist greenhouse (~340 K mean, Kasting 1988) a world loses
+  water to space over time; that is the composition stage's `history.water_lost`,
+  not this one.
 
 ### Life
 
