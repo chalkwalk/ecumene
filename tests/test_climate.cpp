@@ -1,0 +1,191 @@
+// The climate model (src/rock/climate.*): a seasonal energy-balance model by
+// latitude. On the CPU, no GPU needed.
+
+#include <algorithm>
+#include <cmath>
+#include <vector>
+
+#include "check.hpp"
+#include "core/derive.hpp"
+#include "rock/climate.hpp"
+
+using namespace ecumene;
+using namespace ecumene::rock;
+
+namespace {
+
+ClimateInput earth()
+{
+    ClimateInput in;
+    in.land.assign(CLIMATE_BANDS, 0.3);
+    return in;
+}
+
+ClimateInput with_insolation(double s)
+{
+    ClimateInput in = earth();
+    in.insolation = s;
+    in.mean_k = mean_surface_k(s, in.atmosphere_bar);
+    in.hadley_deg = hadley_edge_deg(in.rotation_h, s);
+    return in;
+}
+
+// The mean of the bands whose |latitude| is in [lo, hi).
+double band_mean(const std::vector<float> &v, double lo, double hi)
+{
+    double s = 0, w = 0;
+    for (int b = 0; b < CLIMATE_BANDS; b++) {
+        const double a = std::abs(band_lat_deg(b));
+        if (a >= lo && a < hi) {
+            const double c = std::cos(band_lat_deg(b) * M_PI / 180);
+            s += c * v[std::size_t(b)];
+            w += c;
+        }
+    }
+    return s / w;
+}
+
+double eq_mean(const ClimateBands &c) { return band_mean(c.t_mean, 0, 10); }
+double pole_mean(const ClimateBands &c) { return band_mean(c.t_mean, 80, 90); }
+
+// The first northern band, going poleward, whose ice share passes 0.5.
+double ice_edge_deg(const ClimateBands &c)
+{
+    for (int b = CLIMATE_BANDS / 2; b < CLIMATE_BANDS; b++)
+        if (c.ice[std::size_t(b)] > 0.5)
+            return band_lat_deg(b);
+    return 90;
+}
+
+int band_at(double lat)
+{
+    for (int b = 0; b < CLIMATE_BANDS; b++)
+        if (std::abs(band_lat_deg(b) - lat) <= 1.0 + 1e-9)
+            return b;
+    return CLIMATE_BANDS / 2;
+}
+
+double swing(const ClimateBands &c, double lat)
+{
+    const auto b = std::size_t(band_at(lat));
+    return c.t_warm[b] - c.t_cold[b];
+}
+
+double ice_total(const ClimateBands &c) { return band_mean(c.ice, 0, 90.01); }
+
+void earth_reference()
+{
+    const ClimateBands e = run_climate(earth());
+    std::fprintf(stderr, "climate: Earth mean %.1f K, equator %.1f, poles %.1f, ice edge %.0f deg\n", e.global_mean_k,
+                 eq_mean(e), pole_mean(e), ice_edge_deg(e));
+    CHECK_NEAR(e.global_mean_k, 288, 4);
+    CHECK(eq_mean(e) > 295 && eq_mean(e) < 305);
+    CHECK(pole_mean(e) > 235 && pole_mean(e) < 265);
+    CHECK(ice_edge_deg(e) > 55 && ice_edge_deg(e) < 75);
+    CHECK(!e.snowball);
+    CHECK(e.t_k.size() == std::size_t(CLIMATE_BANDS) * CLIMATE_STEPS);
+}
+
+void land_swings_more()
+{
+    // Over 30 to 60 N: one 2-degree band is below the model's reach (its
+    // neighbours' diffusion holds it).
+    ClimateInput a = earth(), b = earth();
+    for (int k = band_at(31); k <= band_at(59); k++) {
+        a.land[std::size_t(k)] = 0.9;
+        b.land[std::size_t(k)] = 0.1;
+    }
+    const double sa = swing(run_climate(a), 45), sb = swing(run_climate(b), 45);
+    std::fprintf(stderr, "climate: swing at 45N, land 0.9 %.1f K, land 0.1 %.1f K\n", sa, sb);
+    CHECK(sa > 1.5 * sb);
+}
+
+void cooler_more_ice()
+{
+    const ClimateBands c = run_climate(with_insolation(0.9)), e = run_climate(with_insolation(1.0)),
+                       w = run_climate(with_insolation(1.1));
+    std::fprintf(stderr, "climate: ice 0.9 %.3f, 1.0 %.3f, 1.1 %.3f\n", ice_total(c), ice_total(e), ice_total(w));
+    CHECK(ice_total(c) > ice_total(e) && ice_total(e) > ice_total(w));
+    CHECK(c.global_mean_k < e.global_mean_k && e.global_mean_k < w.global_mean_k);
+}
+
+void snowball()
+{
+    const ClimateBands s = run_climate(with_insolation(0.75));
+    CHECK(s.snowball);
+    // A hot world keeps only winter snow on polar land: no band icy most of the year.
+    const ClimateBands h = run_climate(with_insolation(1.3));
+    CHECK(*std::max_element(h.ice.begin(), h.ice.end()) < 0.25f);
+}
+
+void sideways()
+{
+    ClimateInput in = earth();
+    in.obliquity_deg = 98;
+    const ClimateBands s = run_climate(in), e = run_climate(earth());
+    std::fprintf(stderr, "climate: tilt 98, equator %.1f K, |lat|>80 %.1f K, swing at 60 %.1f K (Earth %.1f)\n",
+                 eq_mean(s), pole_mean(s), swing(s, 60), swing(e, 60));
+    CHECK(eq_mean(s) < pole_mean(s));
+    CHECK(swing(s, 60) > 2.5 * swing(e, 60));
+}
+
+void retrograde_same()
+{
+    ClimateInput a = earth(), b = earth();
+    a.obliquity_deg = 177;
+    b.obliquity_deg = 3;
+    const ClimateBands ca = run_climate(a), cb = run_climate(b);
+    double worst = 0;
+    for (int k = 0; k < CLIMATE_BANDS; k++)
+        worst = std::max(worst, double(std::abs(ca.t_mean[std::size_t(k)] - cb.t_mean[std::size_t(k)])));
+    CHECK(worst < 0.5);
+}
+
+void thick_air_flat()
+{
+    ClimateInput in = earth();
+    in.atmosphere_bar = 90;
+    in.mean_k = mean_surface_k(in.insolation, 90);
+    const ClimateBands c = run_climate(in);
+    const auto [lo, hi] = std::minmax_element(c.t_mean.begin(), c.t_mean.end());
+    std::fprintf(stderr, "climate: 90 bar, %.1f to %.1f K\n", *lo, *hi);
+    CHECK(*hi - *lo < 8);
+}
+
+void thin_air_stable()
+{
+    ClimateInput in = earth();
+    in.atmosphere_bar = 0.01;
+    in.water_km = 1;
+    in.mean_k = mean_surface_k(in.insolation, 0.01);
+    const ClimateBands c = run_climate(in);
+    bool ok = true;
+    for (float t : c.t_k)
+        ok = ok && std::isfinite(t) && t > 50 && t < 1000;
+    CHECK(ok);
+}
+
+void slow_day_flatter()
+{
+    ClimateInput in = earth();
+    in.rotation_h = 2000;
+    in.hadley_deg = hadley_edge_deg(2000, 1);
+    const ClimateBands s = run_climate(in), e = run_climate(earth());
+    CHECK(eq_mean(s) - pole_mean(s) < eq_mean(e) - pole_mean(e));
+}
+
+}   // namespace
+
+int main()
+{
+    earth_reference();
+    land_swings_more();
+    cooler_more_ice();
+    snowball();
+    sideways();
+    retrograde_same();
+    thick_air_flat();
+    thin_air_stable();
+    slow_day_flatter();
+    return test_result("climate");
+}

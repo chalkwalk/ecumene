@@ -1,0 +1,171 @@
+#include "rock/climate.hpp"
+
+#include <algorithm>
+#include <cmath>
+
+namespace ecumene::rock {
+
+namespace {
+
+constexpr double PI = 3.14159265358979323846;
+constexpr double SOLAR = 1361;            // W m^-2 at Earth
+constexpr double B_OLR = 2.1;             // W m^-2 K^-1 (North, Cahalan and Coakley 1981)
+constexpr double D_EARTH = 0.45;          // W m^-2 K^-1, meridional diffusion (ibid., D/B ~0.2-0.3)
+constexpr double C_LAND = 0.5e7;          // J m^-2 K^-1
+constexpr double C_SEA = 2.1e8;           // a 50 m mixed layer
+constexpr double EXCHANGE = 6;            // W m^-2 K^-1, land and sea of one band trading heat
+constexpr double ALBEDO_REF = 0.3;        // where the greenhouse is set
+constexpr double ALBEDO_LAND = 0.25, ALBEDO_SEA = 0.08, ALBEDO_ICE = 0.6;
+constexpr double CLOUD_ALBEDO = 0.4, CLOUD_SHARE = 0.5;
+constexpr double ALBEDO_P2 = 0.08;        // the low sun's extra reflection toward the poles (North 1975's a2)
+constexpr double ICE_K = 263, ICE_SPAN_K = 10;   // ice half-way at -10 C (North 1975's ice line)
+constexpr int MAX_YEARS = 60;
+
+double smooth01(double x)
+{
+    x = std::clamp(x, 0.0, 1.0);
+    return x * x * (3 - 2 * x);
+}
+
+double ice_share(double t) { return smooth01((ICE_K + 0.5 * ICE_SPAN_K - t) / ICE_SPAN_K); }
+
+// The daily mean sunlight at latitude phi when the sun stands at declination
+// delta, as a share of the solar constant (Berger 1978).
+double daily_sun(double phi, double delta)
+{
+    const double c = std::clamp(-std::tan(phi) * std::tan(delta), -1.0, 1.0);
+    const double h0 = std::acos(c);
+    return (h0 * std::sin(phi) * std::sin(delta) + std::cos(phi) * std::cos(delta) * std::sin(h0)) / PI;
+}
+
+// Thomas algorithm: a x[i-1] + b x[i] + c x[i+1] = d.
+void tridiagonal(std::vector<double> a, std::vector<double> b, std::vector<double> c, std::vector<double> &d)
+{
+    const std::size_t n = d.size();
+    for (std::size_t i = 1; i < n; i++) {
+        const double m = a[i] / b[i - 1];
+        b[i] -= m * c[i - 1];
+        d[i] -= m * d[i - 1];
+    }
+    d[n - 1] /= b[n - 1];
+    for (std::size_t i = n - 1; i-- > 0;)
+        d[i] = (d[i] - c[i] * d[i + 1]) / b[i];
+}
+
+}   // namespace
+
+double band_lat_deg(int b) { return -90 + 180.0 * (b + 0.5) / CLIMATE_BANDS; }
+
+ClimateBands run_climate(const ClimateInput &in)
+{
+    const int N = CLIMATE_BANDS, S = CLIMATE_STEPS;
+    const double dphi = PI / N;
+    const double eps = in.obliquity_deg * PI / 180;
+    const double dt = std::max(in.year_days, 1.0) * 86400.0 / S;
+    std::vector<double> land(N, 0.0), phi(N), cosb(N), coupling(N + 1, 0.0);
+    for (int b = 0; b < N; b++) {
+        land[b] = in.land.size() == std::size_t(N) ? std::clamp(in.land[std::size_t(b)], 0.0, 1.0) : 0.0;
+        phi[b] = band_lat_deg(b) * PI / 180;
+        cosb[b] = std::cos(phi[b]);
+    }
+    // Diffusion grows with the air's mass and with the Hadley cell's reach
+    // (a slow spin carries heat further).
+    const double D = D_EARTH * std::pow(in.hadley_deg / 30, 2) * std::sqrt(std::max(in.atmosphere_bar, 0.0));
+    for (int k = 1; k < N; k++)
+        coupling[k] = D * std::cos(-PI / 2 + k * dphi) / (dphi * dphi);   // at the edge between k-1 and k
+    // Sunlight through the year, per band (the sun's longitude through a circular orbit).
+    std::vector<double> sun(std::size_t(N) * S);
+    for (int s = 0; s < S; s++) {
+        const double delta = std::asin(std::sin(eps) * std::sin(2 * PI * (s + 0.5) / S));
+        for (int b = 0; b < N; b++)
+            sun[std::size_t(b) * S + s] = SOLAR * in.insolation * daily_sun(phi[b], delta);
+    }
+    // The greenhouse: A set so a world of the reference albedo sits at mean_k.
+    const double A = SOLAR * in.insolation / 4 * (1 - ALBEDO_REF) - B_OLR * in.mean_k;
+
+    std::vector<double> tl(N, in.mean_k + 30), ts(N, in.mean_k + 30);
+    std::vector<double> annual(N, 0.0), last(N, 1e9);
+    ClimateBands out;
+    out.t_k.assign(std::size_t(N) * S, 0.0f);
+    std::vector<double> ice_sum(N);
+    for (int year = 0; year < MAX_YEARS; year++) {
+        std::fill(annual.begin(), annual.end(), 0.0);
+        std::fill(ice_sum.begin(), ice_sum.end(), 0.0);
+        for (int s = 0; s < S; s++) {
+            // Each band's columns: absorbed sunlight, outgoing heat, and the
+            // heat land and sea trade (implicit, a 2x2 solve per band).
+            for (int b = 0; b < N; b++) {
+                const double l = land[b], q = sun[std::size_t(b) * S + s];
+                const double x = std::sin(phi[b]), p2 = ALBEDO_P2 * 0.5 * (3 * x * x - 1);
+                auto absorbed = [&](double t, double ground) {
+                    const double surf = ground + (ALBEDO_ICE - ground) * ice_share(t);
+                    const double alpha = surf + CLOUD_ALBEDO * CLOUD_SHARE * (1 - surf);
+                    return q * (1 - alpha) - A;
+                };
+                const double fl = absorbed(tl[b], ALBEDO_LAND + p2), fs = absorbed(ts[b], ALBEDO_SEA + p2);
+                // (C/dt + B + nu') T' - nu' T_other' = C/dt T + f
+                const double kl = EXCHANGE * (1 - l), ks = EXCHANGE * l;
+                const double a11 = C_LAND / dt + B_OLR + kl, a12 = -kl, r1 = C_LAND / dt * tl[b] + fl;
+                const double a22 = C_SEA / dt + B_OLR + ks, a21 = -ks, r2 = C_SEA / dt * ts[b] + fs;
+                const double det = a11 * a22 - a12 * a21;
+                tl[b] = (r1 * a22 - a12 * r2) / det;
+                ts[b] = (a11 * r2 - a21 * r1) / det;
+            }
+            // Heat carried poleward: implicit diffusion of the band's mean,
+            // the change added to both its columns.
+            std::vector<double> lo(N), di(N), up(N), rhs(N);
+            for (int b = 0; b < N; b++) {
+                const double C = land[b] * C_LAND + (1 - land[b]) * C_SEA;
+                const double w = cosb[b] * dphi;   // the band's share of the sphere, up to a constant
+                const double m = land[b] * tl[b] + (1 - land[b]) * ts[b];
+                lo[b] = -coupling[b] * dphi / w;
+                up[b] = -coupling[b + 1] * dphi / w;
+                di[b] = C / dt - lo[b] - up[b];
+                rhs[b] = C / dt * m;
+            }
+            std::vector<double> before(N);
+            for (int b = 0; b < N; b++)
+                before[b] = land[b] * tl[b] + (1 - land[b]) * ts[b];
+            tridiagonal(lo, di, up, rhs);
+            for (int b = 0; b < N; b++) {
+                const double change = rhs[b] - before[b];
+                tl[b] += change;
+                ts[b] += change;
+                const double m = land[b] * tl[b] + (1 - land[b]) * ts[b];
+                out.t_k[std::size_t(b) * S + s] = float(m);
+                annual[b] += m / S;
+                ice_sum[b] += (land[b] * ice_share(tl[b]) + (1 - land[b]) * ice_share(ts[b])) / S;
+            }
+        }
+        double worst = 0;
+        for (int b = 0; b < N; b++)
+            worst = std::max(worst, std::abs(annual[b] - last[b]));
+        std::copy(annual.begin(), annual.end(), last.begin());
+        if (worst < 0.01)
+            break;
+    }
+
+    out.t_mean.resize(N);
+    out.t_warm.resize(N);
+    out.t_cold.resize(N);
+    out.ice.resize(N);
+    out.rain.assign(N, 0.0f);
+    out.demand.assign(N, 0.0f);
+    out.snow_net.assign(N, 0.0f);
+    double sum = 0, wsum = 0;
+    out.snowball = true;
+    for (int b = 0; b < N; b++) {
+        const auto first = out.t_k.begin() + std::ptrdiff_t(b) * S;
+        out.t_mean[b] = float(annual[b]);
+        out.t_warm[b] = *std::max_element(first, first + S);
+        out.t_cold[b] = *std::min_element(first, first + S);
+        out.ice[b] = float(ice_sum[b]);
+        out.snowball = out.snowball && ice_sum[b] > 0.5;
+        sum += cosb[b] * annual[b];
+        wsum += cosb[b];
+    }
+    out.global_mean_k = sum / wsum;
+    return out;
+}
+
+}   // namespace ecumene::rock

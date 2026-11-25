@@ -93,6 +93,7 @@ add_library(ecumene_core STATIC
   src/rock/history.cpp
   src/rock/state.cpp
   src/rock/stamps.cpp
+  src/rock/climate.cpp
   "${ECUMENE_SHADER_CPP}")
 target_include_directories(ecumene_core PUBLIC src)
 # Lifted from fluid_advect as it was, so tests can hold it to fluid_advect bit for bit.
@@ -120,6 +121,10 @@ if(BUILD_TESTING)
   add_executable(test_landscape tests/test_landscape.cpp)
   target_link_libraries(test_landscape PRIVATE ecumene_core ecumene_warnings)
   add_test(NAME landscape COMMAND test_landscape)
+  add_executable(test_climate tests/test_climate.cpp)
+  target_include_directories(test_climate PRIVATE tests)
+  target_link_libraries(test_climate PRIVATE ecumene_core ecumene_warnings)
+  add_test(NAME climate COMMAND test_climate)
 
   # tools/sheet.py, tools/diversity.py and globe.py's lighting (no GPU needed).
   find_package(Python3 COMPONENTS Interpreter)
