@@ -317,6 +317,7 @@ rock::RockyDescription rocky_description(const World &world)
     const Conditions cond = conditions(world);
     d.values["daily_swing_k"] = std::isfinite(cond.daily_swing_k) ? cond.daily_swing_k : 0.0;
     d.values["year_days"] = sp.year_days;
+    d.values["boiling_k"] = cond.boiling_k;
     if (auto it = world.texts.find("star.spectral_type"); it != world.texts.end() && !it->second.empty())
         d.values["star_temp_k"] = star_temperature_k(it->second, world.name);
     return d;

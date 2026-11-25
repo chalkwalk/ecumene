@@ -62,8 +62,75 @@ uint64_t fnv(const std::vector<float> &v, uint64_t h = 1469598103934665603ull)
 // The Moon at 96 before the climate stage (no water: untouched by it).
 constexpr uint64_t CLIMATE_OFF_GOLDEN = 0x4faec2bed5e31d3aull;   // at the plan's BASE, f624966
 
+// The mean luminance of the land texels mostly under plants (grass and forest).
+double plant_luminance(const BakedWorld &w)
+{
+    double s = 0, c = 0;
+    for (std::size_t t = 0; t < w.albedo.size() / 4; t++)
+        if (w.detail[t * 4 + 3] + w.detail2[t * 4] > 0.5) {
+            const float *a = &w.albedo[t * 4];
+            s += 0.2126 * a[0] + 0.7152 * a[1] + 0.0722 * a[2];
+            c += 1;
+        }
+    return c > 0 ? s / c : 0;
+}
+
+// Life tuned to its world's climate (Task 4): on the coldest Earth that stays
+// open, low dark mats; on a hot one, sparse pale plants; none without liquid water.
+void life_tests(Device &device, const std::string &worlds)
+{
+    const int n = 128;
+    rock::RockyStats se, sc, sh, sn;
+    const BakedWorld earth = rock::bake_rocky(device, earth_at(worlds, 1.0), n, &se),
+                     cold = rock::bake_rocky(device, earth_at(worlds, 0.9), n, &sc),
+                     hot = rock::bake_rocky(device, earth_at(worlds, 1.5), n, &sh);
+    rock::RockyDescription none = earth_at(worlds, 1.0);
+    none.values["boiling_k"] = 0;   // no liquid at the surface's pressure, on an otherwise warm world
+    rock::bake_rocky(device, none, 64, &sn);
+    std::fprintf(stderr,
+                 "life: Earth %.1f K plants %.3f (lum %.3f); cold %.1f K plants %.3f (lum %.3f); hot %.1f K plants %.3f "
+                 "(lum %.3f); no liquid plants %.3f\n",
+                 se.climate_mean_k, se.plant_share, plant_luminance(earth), sc.climate_mean_k, sc.plant_share,
+                 plant_luminance(cold), sh.climate_mean_k, sh.plant_share, plant_luminance(hot), sn.plant_share);
+    std::fprintf(stderr, "life: cold world: ice %.3f of the world, desert %.3f of the land, land ice %.3f km\n",
+                 sc.ice_share, sc.desert_share, sc.land_ice_km);
+    // life_earth: as at this task's BASE (2a5cb4d: 0.369)
+    CHECK(std::abs(se.plant_share - 0.369) < 0.05);
+    // life_regimes
+    auto open_plants = [](const BakedWorld &w) {   // plants' share of the land free of ice
+        double p = 0, open = 0;
+        for (std::size_t t = 0; t < w.detail.size() / 4; t++) {
+            const float *m1 = &w.detail[t * 4], *m2 = &w.detail2[t * 4];
+            if (m2[1] > 0.5)
+                continue;   // open sea
+            p += m1[3] + m2[0];
+            open += m1[0] + m1[1] + m1[3] + m2[0];
+        }
+        return p / std::max(open, 1e-9);
+    };
+    std::fprintf(stderr, "life: plants' share of ice-free land, Earth %.3f, cold %.3f\n", open_plants(earth), open_plants(cold));
+    CHECK(sc.climate_mean_k < 275 && open_plants(cold) > 0.3);
+    CHECK(plant_luminance(cold) < plant_luminance(earth));
+    // life_hot
+    CHECK(sh.climate_mean_k > 315 && sh.plant_share > 0.05);
+    CHECK(plant_luminance(hot) > plant_luminance(earth));
+    auto forest = [](const BakedWorld &w) {   // forest's share of what grows
+        double f = 0, g = 0;
+        for (std::size_t t = 0; t < w.detail.size() / 4; t++) {
+            f += w.detail2[t * 4];
+            g += w.detail[t * 4 + 3];
+        }
+        return f / std::max(f + g, 1e-9);
+    };
+    std::fprintf(stderr, "life: forest's share of plants, Earth %.3f, hot %.3f\n", forest(earth), forest(hot));
+    CHECK(forest(hot) < 0.5 * forest(earth));
+    // life_none
+    CHECK(sn.plant_share == 0);
+}
+
 void climate_tests(Device &device, const std::string &worlds, const BakedWorld &moon96)
 {
+    life_tests(device, worlds);
     const uint64_t h = fnv(moon96.normal, fnv(moon96.height, fnv(moon96.albedo)));
     std::fprintf(stderr, "climate_off_unchanged: hash %016llx\n", (unsigned long long)h);
     CHECK(h == CLIMATE_OFF_GOLDEN);

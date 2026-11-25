@@ -138,6 +138,7 @@ const std::vector<RockParam> PARAMS = {
     {"basement_plates", 0, 0, 0, 0, 1, false, false, true, "the basement's regime is plates (derive's regime then)"},
     {"daily_swing_k", 10, 0, 0, 0, 1000, false, false, true, "day to night at the equator, K (Conditions)"},
     {"year_days", 365.25, 0, 0, 1, 1e6, false, false, true, "the year, days (Spin)"},
+    {"boiling_k", 373.15, 0, 0, 0, 1000, false, false, true, "water's boiling point at the surface, K; 0 no liquid (Conditions)"},
 };
 
 // SplitMix64, with a stream for each purpose.
@@ -964,7 +965,8 @@ BakedWorld bake_rocky(Device &device, const RockyDescription &desc, int size, Ro
             float heat_on, crust, lapse, surface_km;
             float tilt, season_on, season, belt_shift;
             float tidal_lock, star_temp_k, salt, paleo_sea;
-            float model, season_step, daily_swing, pad2;
+            float model, season_step, daily_swing, life_k;
+            float boil_k, pad3, pad4, pad5;
         } u = {float(R), float(d("iron")), float(d("mare_dark")), float(d("ice")), float(d("dust")), float(d("rust")),
                float(d("sulfur")), float(d("lineae")), float(d("chaos")), float(d("caps")), float(d("tholins")),
                float(rivers_on ? 1 : 0),
@@ -972,7 +974,8 @@ BakedWorld bake_rocky(Device &device, const RockyDescription &desc, int size, Ro
                float(sky.tilt), float(sky.on), float(sky.season), float(sky.shift),
                float(d("tidally_locked") > 0.5 ? 1.0 : 0.0), float(d("star_temp_k")), float(d("salt") * (1 - climate)), float(paleo_sea),
                float(model_on ? 1 : 0), float(season_step),
-               float(d("daily_swing_k")), 0};   // crust: set once the scale is known
+               float(d("daily_swing_k")), float(model_on ? st.climate_mean_k : 288.0),
+               float(d("boiling_k")), 0, 0, 0};   // crust: set once the scale is known
         Kernel::Layout layout;
         layout.read_buffers = 7;
         layout.written = 7;

@@ -51,7 +51,8 @@ void add_rock_params(std::vector<Param> &params)
         std::string k = r.key;
         if (k == "radius_km" || k == "gravity" || k == "water_km" || k == "insolation" || k == "rotation_h" ||
             k == "atmosphere_bar" || k == "obliquity_deg" || k == "season" || k == "tidally_locked" ||
-            k == "star_temp_k" || k == "basement_plates" || k == "daily_swing_k" || k == "year_days")
+            k == "star_temp_k" || k == "basement_plates" || k == "daily_swing_k" || k == "year_days" ||
+            k == "boiling_k")
             continue;
         keys.push_back("rock." + k);
         params.push_back({keys.back().c_str(), r.integer ? ParamKind::Integer : ParamKind::Number,
