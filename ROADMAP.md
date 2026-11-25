@@ -222,7 +222,11 @@ plan, ending with the twins' and the drawn sheet's renders and a blind round.
       basins, one remade 1 Gyr ago only the recent few. Craters land through the
       passes and are worn by them (early basins in pass 1, the rest in pass 3's
       impacts agent), so where the world wears, small and old craters go and large
-      early basins linger as subdued rings; with no erosion, all stay
+      early basins linger as subdued rings; with no erosion, all stay. The air
+      filters them (the user, 2026-11-25): thick air stops small impactors and
+      breaks up middling ones (Venus has no craters under ~3 km, and clusters of
+      small ones), thin air (Mars) little; the scenarios showed fresh, water-filled
+      craters on a wet plate world (drawn 39) and none on Mars younger than 4.5 Gyr
 - [ ] 4. Pass 3's framework and Earth's agents: water and soil, ice
 - [ ] 5. Mars: lid tectonics by process, wind, frost, an early wet epoch
 - [ ] 6. Venus: episodic overturn, coronae, hot relaxation, gas weathering
