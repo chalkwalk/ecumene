@@ -527,6 +527,11 @@ void regimes(const std::string &dir)
     // Forbidden plates, Earth's early heat overturns its lid; today's cool surface keeps it stagnant.
     CHECK(regime_basement(still) == Regime::Episodic && regime_now(still) == Regime::Stagnant);
     CHECK(std::string(regime_name(Regime::Episodic)) == "episodic lid");
+    // The regime reaches the bake as a derived value, never a world-file key.
+    bool listed = false;
+    for (const Param &p : world_params())
+        listed = listed || std::string(p.key) == "rock.basement_plates";
+    CHECK(!listed);
 }
 
 }   // namespace

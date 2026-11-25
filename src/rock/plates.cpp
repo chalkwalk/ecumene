@@ -440,10 +440,6 @@ std::vector<float> floor_age_myr(const Plates &p, const std::vector<Belt> &b, co
         }
     }
     for (std::size_t t = 0; t < T; t++) {
-        if (p.land[t] >= 0.5f) {
-            age[t] = 0;
-            continue;
-        }
         if (!std::isfinite(dist[t]))
             continue;
         const double half = 0.5 * std::abs(double(p.convergence_km_myr[source[t]]));   // km/Myr: mm a year

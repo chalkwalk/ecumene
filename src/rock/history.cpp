@@ -286,7 +286,8 @@ Basement run_basement(const HistoryInput &in, const std::vector<float> &land)
 
     // What pass 1 built and wore, on the continents only (the old ocean floor
     // has gone down trenches since), its mean there taken out: the crust
-    // floats at its own level, the relief is what is new.
+    // floats at its own level, the relief is what is new. Its old rifts have
+    // filled with sediment since: none lies deeper than BASEMENT_TROUGH_KM.
     std::vector<float> relief(T, 0);
     double sum = 0, area = 0;
     for (std::size_t t = 0; t < T; t++) {
@@ -296,7 +297,7 @@ Basement run_basement(const HistoryInput &in, const std::vector<float> &land)
     }
     const double mean = area > 0 ? sum / area : 0;
     for (std::size_t t = 0; t < T; t++)
-        relief[t] = float((double(h[t]) - start[t] - mean) * double(old.land[t]));
+        relief[t] = float(std::max(double(h[t]) - start[t] - mean, -BASEMENT_TROUGH_KM) * double(old.land[t]));
     Basement b;
     b.relief_km = m == n ? relief : upsample_faces(relief, m, n);
     b.state = m == n ? state : resample_state(state, m, n);

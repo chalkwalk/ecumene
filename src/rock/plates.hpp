@@ -68,7 +68,8 @@ constexpr double OLD_FLOOR_MYR = 180;   // ocean floor older than this has gone 
 // Ocean crust's age, Myr: the straight distance within its own plate to the
 // nearest texel on a boundary opening (convergence < 0) between two oceanic
 // sides (land < 0.5), active at `t_myr` (start <= t <= end), over half that
-// boundary's opening speed; at most OLD_FLOOR_MYR. Continental texels: 0.
+// boundary's opening speed; at most OLD_FLOOR_MYR. Continental texels get the
+// age the floor would have there, so a margin's ramp blends into the floor beside it.
 std::vector<float> floor_age_myr(const Plates &p, const std::vector<Belt> &b, const Grid &g, double t_myr);
 
 // An ocean floor's depth below the sea from its age, km (GDH1, Stein & Stein

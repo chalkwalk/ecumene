@@ -18,6 +18,7 @@ constexpr double BASEMENT_BELTS_MYR = 250;
 constexpr double BASEMENT_GAP_MYR = 300;        // quiet time between the epoch's end and pass 2's start
 constexpr int BASEMENT_STEPS = 120;
 constexpr uint32_t BASEMENT_SEED = 0x6F6C6431u;  // "old1": the older plates' stream
+constexpr double BASEMENT_TROUGH_KM = 1;          // old rifts fill with sediment to within this of their surroundings (aulacogens)
 
 struct Basement {
     std::vector<float> relief_km;   // at history_n: what pass 1 left on the continents, mean 0 over them; 0 at sea
