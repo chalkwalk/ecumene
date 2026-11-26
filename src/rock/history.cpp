@@ -120,11 +120,14 @@ std::size_t nearest_texel(const Grid &g, const Vec3 &d)
 
 double crater_relief(const Grid &g, const std::vector<float> &h, const Carve &cv)
 {
-    const double r = cv.radius_km / g.radius_km;
+    const double r = cv.radius_km / g.radius_km, near = std::cos(std::min(1.1 * r, M_PI));
     double floor = 0, fn = 0, rim = 0, rn = 0;
     for (std::size_t t = 0; t < g.dir.size(); t++) {
         const Vec3 &d = g.dir[t];
-        const double x = std::acos(std::clamp(d.x * cv.c.x + d.y * cv.c.y + d.z * cv.c.z, -1.0, 1.0)) / r;
+        const double c = d.x * cv.c.x + d.y * cv.c.y + d.z * cv.c.z;
+        if (c < near)
+            continue;   // past the rim's ring: a dot is cheaper than the angle
+        const double x = std::acos(std::clamp(c, -1.0, 1.0)) / r;
         if (x < 0.5)
             floor += h[t], fn++;
         else if (x > 0.9 && x < 1.1)
@@ -133,17 +136,21 @@ double crater_relief(const Grid &g, const std::vector<float> &h, const Carve &cv
     return fn > 0 && rn > 0 ? rim / rn - floor / fn : 0;
 }
 
-double carve(const Grid &g, std::vector<float> &h, std::vector<float> &standing, RockState &state, const Carve &cv,
-             double depth_km, double now_myr)
+double carve(const Grid &g, std::vector<float> &h, std::vector<float> &carved_delta, RockState &state,
+             const Carve &cv, double depth_km, double now_myr)
 {
     const std::size_t T = g.dir.size();
     const double r = cv.radius_km / g.radius_km, rim_km = RIM_OVER_DEPTH * depth_km;
+    const double reach = std::cos(std::min(CARVE_REACH * r, M_PI));
     // The surroundings' mean (1 to 2 radii): the floor and rim are set from it.
     double around = 0, an = 0;
     std::vector<std::pair<std::size_t, double>> in;
     for (std::size_t t = 0; t < T; t++) {
         const Vec3 &d = g.dir[t];
-        const double x = std::acos(std::clamp(d.x * cv.c.x + d.y * cv.c.y + d.z * cv.c.z, -1.0, 1.0)) / r;
+        const double c = d.x * cv.c.x + d.y * cv.c.y + d.z * cv.c.z;
+        if (c < reach)
+            continue;
+        const double x = std::acos(std::clamp(c, -1.0, 1.0)) / r;
         if (x >= CARVE_REACH)
             continue;
         in.push_back({t, x});
@@ -153,26 +160,32 @@ double carve(const Grid &g, std::vector<float> &h, std::vector<float> &standing,
     if (in.empty())
         return 0;
     around = an > 0 ? around / an : 0;
-    std::vector<float> delta(T, 0.0f);
     const double tail = rim_km * std::pow(CARVE_REACH, -3.0);
     for (const auto &[t, x] : in) {
-        double target;
-        if (x < 1) {   // the bowl: flat floor, steep wall up to the rim
-            target = around + rim_km - (depth_km + rim_km) * (1 - std::pow(x, 6));
-            delta[t] = float(target - h[t]);
-        } else {       // the ejecta, over what was there
-            delta[t] = float(std::max(0.0, rim_km * std::pow(x, -3.0) - tail));
-        }
-        h[t] += delta[t];
+        float delta;
+        if (x < 1)   // the bowl: flat floor, steep wall up to the rim
+            delta = float(around + rim_km - (depth_km + rim_km) * (1 - std::pow(x, 6)) - h[t]);
+        else         // the ejecta, over what was there
+            delta = float(std::max(0.0, rim_km * std::pow(x, -3.0) - tail));
+        h[t] += delta;
+        carved_delta[t] += delta;
         if (x < 0.7)
             rework(state, t, Rock::Basalt, now_myr);
         else if (x > 0.9 && x < 1.2)
             state.regolith_km[t] += float(0.05 * depth_km);
     }
-    const std::vector<float> broad = broad_height(g, delta, g.n);
-    for (std::size_t t = 0; t < T; t++)
-        standing[t] += broad[t];
     return crater_relief(g, h, cv);
+}
+
+// The carves' compensation, once for a batch (broad_height is linear, so one
+// pass over their summed change is each one's in turn): `standing` lowered by
+// the broad shape of what was carved, and the sum cleared.
+void compensate(const Grid &g, std::vector<float> &standing, std::vector<float> &carved_delta)
+{
+    const std::vector<float> broad = broad_height(g, carved_delta, g.n);
+    for (std::size_t t = 0; t < standing.size(); t++)
+        standing[t] += broad[t];
+    std::fill(carved_delta.begin(), carved_delta.end(), 0.0f);
 }
 
 // One level's run: `steps` steps of `dt`, from the clock's `t0_myr`, with
@@ -194,21 +207,29 @@ void run(const Grid &g, std::vector<float> &h, std::vector<float> &sediment, std
     // Hillslopes creep by what weathers them (rain, frost, roots): a rainless
     // world's slopes stand.
     const double creep = D_KM2_MYR * smooth01(mean_rain / 0.1);
+    std::vector<float> carved_delta;   // a step's carves' change, for their compensation
     if (mean_rain > 0)
         for (std::size_t t = 0; t < T; t++)
             rain_rel[t] = float(rain[t] / mean_rain);
     for (int s = 0; s < steps; s++) {
         const double now = t0_myr + s * dt;
-        if (carves)   // the craters that land in this step
+        if (carves) {   // the craters that land in this step
+            bool any = false;
             for (const Carve &cv : *carves)
                 if (cv.clock_myr >= now && cv.clock_myr < now + dt) {
                     const std::size_t at = nearest_texel(g, cv.c);
                     if (cv.clock_myr < state.formed_myr[at])
                         continue;   // older than the ground there now: not this ground's
-                    const double fresh = carve(g, h, standing, state, cv, cv.depth_km, now);
+                    if (carved_delta.empty())
+                        carved_delta.assign(T, 0.0f);
+                    const double fresh = carve(g, h, carved_delta, state, cv, cv.depth_km, now);
+                    any = true;
                     if (carved)
                         carved->push_back({cv.index, fresh, 0});
                 }
+            if (any)
+                compensate(g, standing, carved_delta);
+        }
         if (s % SEA_EVERY == 0)
             sea = sea_level(g, h, water_km);
         const std::vector<float> tect = uplift_at(s * dt, &arc);
@@ -425,6 +446,8 @@ History run_history(const HistoryInput &in)
     for (std::size_t t = 0; t < T; t++)
         h[t] += in.crust_256[t];
     RockState state = initial_rock(plates, T, in.ice, &floor_age);
+    if (in.continents <= 0 && in.ice < 0.5)   // a lid: its crust as old as its surface
+        std::fill(state.formed_myr.begin(), state.formed_myr.end(), float(in.crust_formed_myr));
     std::vector<Carved> carved;   // each carve as it landed; its end relief below
     if (in.basement && in.continents > 0) {
         // Pass 1 first: its relief before the crust's standing height is
@@ -452,14 +475,19 @@ History run_history(const HistoryInput &in)
     std::vector<float> buried(T, 0.0f);    // what was laid down over it, km
     const bool basement_ran = in.basement && in.continents > 0;
     const double epoch_from = -(BASEMENT_SPAN_MYR + BASEMENT_GAP_MYR), epoch_to = -BASEMENT_GAP_MYR;
+    std::vector<float> carved_delta(T, 0.0f);
+    bool any_carved = false;
     for (const Carve &cv : in.carves) {
         if (cv.clock_myr >= 0 || (basement_ran && cv.clock_myr >= epoch_from && cv.clock_myr < epoch_to))
             continue;
         if (cv.clock_myr < state.formed_myr[nearest_texel(g, cv.c)])
             continue;   // older than the ground there: gone with what it lay on
         const double depth = cv.depth_km * std::exp(cv.clock_myr * in.rain_strength * PRE_WEAR);
-        carved.push_back({cv.index, carve(g, h, standing, state, cv, depth, 0.0), 0});
+        carved.push_back({cv.index, carve(g, h, carved_delta, state, cv, depth, 0.0), 0});
+        any_carved = true;
     }
+    if (any_carved)
+        compensate(g, standing, carved_delta);
 
     auto uplift = [&](double t, std::vector<float> *arc) {
         std::vector<float> u = tectonic_uplift(plates, windows, g, t, arc);

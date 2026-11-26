@@ -517,6 +517,33 @@ void wear_tests(Device &device, const std::string &worlds)
     CHECK(icy.drawn_old.size() >= 40 && ri < 0.6 * rr);
 }
 
+// Crater lakes (Task 5): a closed crater holds water to its spill point
+// where its band's rain exceeds open water's evaporation; none on an airless,
+// dry world, and fewer on a hotter one. On a wet Mars (Earth's air, water and
+// sun): Earth's own craters are mostly too small to hold a lake a texel wide.
+void lake_tests(Device &device, const std::string &worlds)
+{
+    const std::map<std::string, double> wet_mars = {
+        {"star.insolation", 0.95}, {"composition.atmosphere_bar", 1.0}, {"composition.water", 0.5}};
+    std::map<std::string, double> hot_mars = wet_mars;
+    hot_mars["star.insolation"] = 1.4;
+    rock::RockyStats wet, hot, moon;
+    rock::bake_rocky(device, twin(worlds, "mars", wet_mars), 256, &wet);
+    rock::bake_rocky(device, twin(worlds, "mars", hot_mars), 256, &hot);
+    rock::bake_rocky(device, twin(worlds, "moon"), 256, &moon);
+    std::fprintf(stderr, "crater_lakes_wet_only: lake share wet mars %.2e (%d lakes, %d of %d texels in dry bands), "
+                         "hot %.2e (%d, %d of %d), moon %.2e\n",
+                 wet.lake_share, wet.lakes, wet.lake_dry_texels, wet.lake_texels, hot.lake_share, hot.lakes,
+                 hot.lake_dry_texels, hot.lake_texels,
+                 moon.lake_share);
+    CHECK(wet.lakes > 0 && wet.lake_share > 0);
+    // A lake's water balance is its crater's (by its centre's band); a wide
+    // lake may reach over a band's edge, no further.
+    CHECK(wet.lake_dry_texels <= 0.2 * wet.lake_texels && hot.lake_dry_texels <= 0.2 * hot.lake_texels);
+    CHECK(hot.lake_share < wet.lake_share);
+    CHECK(moon.lakes == 0 && moon.lake_share == 0);
+}
+
 double cloud_cover(const BakedWorld &w)
 {
     double c = 0;
@@ -560,6 +587,7 @@ void climate_tests(Device &device, const std::string &worlds, const BakedWorld &
     impacts_tests(device, worlds);
     carve_tests(device, worlds);
     wear_tests(device, worlds);
+    lake_tests(device, worlds);
     storm_tests(device, worlds);
     life_tests(device, worlds);
     const uint64_t h = fnv(moon96.normal, fnv(moon96.height, fnv(moon96.albedo)));
@@ -702,7 +730,12 @@ int main(int argc, char **argv)
         impacts_tests(*device, argv[1]);
         carve_tests(*device, argv[1]);
         wear_tests(*device, argv[1]);
+        lake_tests(*device, argv[1]);
         return test_result("rocky impacts");
+    }
+    if (argc > 2 && std::string(argv[2]) == "lakes") {   // the quick part, while working on it
+        lake_tests(*device, argv[1]);
+        return test_result("rocky lakes");
     }
     if (argc > 2 && std::string(argv[2]) == "longitude") {   // the quick part, while working on it
         longitude_tests(*device, argv[1]);

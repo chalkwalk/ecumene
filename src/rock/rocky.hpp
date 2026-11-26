@@ -98,6 +98,10 @@ struct RockyStats {
     // (sedimentary) rock; the drawn craters older than 2 Gyr, as (x, y, z, radius km).
     double mean_wear = 0, wear_hard = 0, wear_soft = 0;
     std::vector<double> drawn_old;
+    double lake_share = 0;   // the share of the surface under crater lakes
+    int lakes = 0;           // craters holding one
+    int lake_texels = 0;     // texels under them
+    int lake_dry_texels = 0; // of those, in a band where evaporation beats rain (a wide lake's edge only)
 };
 
 // The climate model's global mean, K, for this description with Earth's

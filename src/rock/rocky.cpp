@@ -383,6 +383,97 @@ std::size_t texel_of(const Vec3 &d, int n)
     return (std::size_t(p.face) * std::size_t(n) + std::size_t(j)) * std::size_t(n) + std::size_t(i);
 }
 
+// The texel across a cube grid's edge k (0..3: +i, -i, +j, -j) from t, on
+// through the next face past an edge.
+std::size_t texel_step(std::size_t t, int k, int n)
+{
+    const int f = int(t / std::size_t(n * n)), j = int(t / std::size_t(n)) % n, i = int(t % std::size_t(n));
+    const int di[4] = {1, -1, 0, 0}, dj[4] = {0, 0, 1, -1};
+    const int a = i + di[k], b = j + dj[k];
+    if (a >= 0 && a < n && b >= 0 && b < n)
+        return (std::size_t(f) * std::size_t(n) + std::size_t(b)) * std::size_t(n) + std::size_t(a);
+    return texel_of(cube_texel_direction(f, a, b, n), n);
+}
+
+constexpr float NO_LAKE = -1e30f;
+
+// Lakes in closed craters: each crater given is filled to its spill point (a
+// priority flood from the edge of its surroundings, 1.5 radii out, inward),
+// and holds water inside its rim where the fill stands above the ground and
+// the sea. Returns each texel's lake surface (km), NO_LAKE where there is
+// none, and counts the craters holding one.
+std::vector<float> crater_lakes(const std::vector<float> &h, int n, double R, const std::vector<const Crater *> &basins,
+                                double sea_km, int *lakes)
+{
+    std::vector<float> lake(h.size(), NO_LAKE);
+    std::vector<int> mark(h.size(), -1);   // the basin whose region a texel was last put in
+    std::vector<float> level(h.size(), 0.0f);
+    using Entry = std::pair<float, uint32_t>;
+    *lakes = 0;
+    for (std::size_t b = 0; b < basins.size(); b++) {
+        const Crater &cr = *basins[b];
+        const double reach = std::cos(std::min(1.5 * cr.radius / R, PI)), rim = std::cos(cr.radius / R);
+        auto dot_c = [&](std::size_t t) {
+            const int f = int(t / std::size_t(n * n)), j = int(t / std::size_t(n)) % n, i = int(t % std::size_t(n));
+            const Vec3 d = cube_texel_direction(f, i, j, n);
+            return d.x * cr.c.x + d.y * cr.c.y + d.z * cr.c.z;
+        };
+        // The region: the texels within reach, found outward from the centre.
+        std::vector<std::size_t> region{texel_of(cr.c, n)};
+        mark[region[0]] = int(b);
+        for (std::size_t q = 0; q < region.size(); q++)
+            for (int k = 0; k < 4; k++) {
+                const std::size_t u = texel_step(region[q], k, n);
+                if (mark[u] != int(b) && dot_c(u) >= reach)
+                    mark[u] = int(b), region.push_back(u);
+            }
+        // Its edge drains outward; the flood climbs inward from it.
+        std::priority_queue<Entry, std::vector<Entry>, std::greater<Entry>> front;
+        std::vector<char> done(region.size(), 0);
+        std::vector<std::pair<std::size_t, uint32_t>> where(region.size());
+        for (std::size_t q = 0; q < region.size(); q++)
+            where[q] = {region[q], uint32_t(q)};
+        std::sort(where.begin(), where.end());
+        auto index_of = [&](std::size_t t) {
+            auto it = std::lower_bound(where.begin(), where.end(), std::make_pair(t, uint32_t(0)));
+            return it->second;
+        };
+        for (std::size_t q = 0; q < region.size(); q++) {
+            bool edge = false;
+            for (int k = 0; k < 4 && !edge; k++)
+                edge = mark[texel_step(region[q], k, n)] != int(b);
+            if (edge) {
+                done[q] = 1, level[region[q]] = h[region[q]];
+                front.push({h[region[q]], uint32_t(q)});
+            }
+        }
+        while (!front.empty()) {
+            const Entry e = front.top();
+            front.pop();
+            const std::size_t t = region[e.second];
+            for (int k = 0; k < 4; k++) {
+                const std::size_t u = texel_step(t, k, n);
+                if (mark[u] != int(b))
+                    continue;
+                const uint32_t qu = index_of(u);
+                if (done[qu])
+                    continue;
+                done[qu] = 1;
+                level[u] = std::max(h[u], e.first);
+                front.push({level[u], qu});
+            }
+        }
+        bool any = false;
+        for (std::size_t t : region)
+            if (level[t] > h[t] + 1e-4f && double(level[t]) > sea_km && dot_c(t) >= rim) {
+                lake[t] = std::max(lake[t], level[t]);
+                any = true;
+            }
+        *lakes += any;
+    }
+    return lake;
+}
+
 // Puts each crater of a run in the first level after every earlier crater
 // whose reach shares a cell with its own; returns the craters' indices,
 // level by level (in history order within a level), and the levels' sizes.
@@ -617,6 +708,7 @@ BakedWorld bake_rocky(Device &device, const RockyDescription &desc, int size, Ro
     // The craters the history's grid can hold (four of its texels across)
     // are carved into it and shaped by it, not drawn after.
     std::vector<char> carved_in(record.size(), 0);
+    std::vector<char> landed(record.size(), 0);   // drawn by the bake, or carved where its ground was there first
     std::vector<Carve> carves;
     const double crater_Dc = crater_transition_km(d("gravity")), crater_deep = deepest_crater_km(d("gravity"));
     auto depth_of = [&](double radius) {   // the crater kernel's depth law, fresh
@@ -665,6 +757,7 @@ BakedWorld bake_rocky(Device &device, const RockyDescription &desc, int size, Ro
         in.history_n = HISTORY_N;
         in.out_n = n;
         in.carves = carves;
+        in.crust_formed_myr = HISTORY_SPAN_MYR - 1000 * surface_gyr;
         // The key: everything that shapes the terrain but the climate's rain
         // and belt, which a held sweep freezes on purpose.
         uint64_t key = 1469598103934665603ull;
@@ -676,7 +769,7 @@ BakedWorld bake_rocky(Device &device, const RockyDescription &desc, int size, Ro
         for (double v : {double(in.seed), in.radius_km, in.gravity, in.water_km, in.continents, d("erosion"),
                          in.erodibility_contrast, in.ice, double(in.locked), double(in.basement), double(in.history_n),
                          double(in.out_n), d("age_gyr"), d("impact_rate"), d("craters"), d("crater_slope"),
-                         d("largest_basin")})
+                         d("largest_basin"), in.crust_formed_myr})
             mix_key(v);
         for (const Carve &cv : carves)   // the test's own carves too
             for (double v : {cv.c.x, cv.c.y, cv.c.z, cv.radius_km, cv.clock_myr})
@@ -705,6 +798,9 @@ BakedWorld bake_rocky(Device &device, const RockyDescription &desc, int size, Ro
         lowered = past.lowered_km;
         laid = past.buried_km;
         ground = past.state;
+        for (const Carved &cd : past.carved)   // still a basin: it may hold a lake
+            if (cd.index < record.size() && cd.end_relief_km > 0.25 * cd.fresh_depth_km)
+                landed[cd.index] = 1;
         for (const Carved &cd : past.carved)
             if (cd.index < record.size() && 2 * record[cd.index].radius >= STATS_CRATER_KM &&
                 cd.end_relief_km > 0.25 * cd.fresh_depth_km)
@@ -782,6 +878,7 @@ BakedWorld bake_rocky(Device &device, const RockyDescription &desc, int size, Ro
             runs.emplace_back();
         }
         runs.back().push_back(int(k));
+        landed[k] = 1;
         if (cr.age_myr > 2000)
             for (double v : {cr.c.x, cr.c.y, cr.c.z, cr.radius})
                 st.drawn_old.push_back(v);
@@ -1038,6 +1135,9 @@ BakedWorld bake_rocky(Device &device, const RockyDescription &desc, int size, Ro
     // Seas boil away as the world warms past ~340 K (mean): the climate's
     // weight falls with them, gone by ~380 K.
     double sea = -1e9, paleo_sea = -1e9;
+    // Each climate band's water balance: rain against open water's
+    // evaporation, 1 where the rain wins (crater lakes stand there).
+    std::vector<char> band_wet;
     bool rivers_on = false;
     if (d("salt") > 0 && climate < 1) {
         // Evaporite flats: the level an old sea of salt * SALT_SEA_KM stood at,
@@ -1113,6 +1213,12 @@ BakedWorld bake_rocky(Device &device, const RockyDescription &desc, int size, Ro
             }
             gyre = std::clamp((eq / eqw - po / pow_) / 57.0, 0.0, 1.5);
             st.land_ice_km = locked;
+            // Rain's unit is the equator's ~2 m a year; open water evaporates
+            // ~0.9 m a year at Earth's mean (lakes: ~0.6 m cool, ~2 m hot),
+            // rising with heat as the model's demand does.
+            band_wet.assign(std::size_t(CLIMATE_BANDS), 0);
+            for (int b = 0; b < CLIMATE_BANDS; b++)
+                band_wet[std::size_t(b)] = 2000.0 * model.rain[std::size_t(b)] > 900.0 * model.demand[std::size_t(b)];
             for (int b = 0; b < CLIMATE_BANDS; b++) {
                 float *row = &table[std::size_t(b) * TABLE_ROWS * 4];
                 for (int s = 0; s < CLIMATE_STEPS; s++)
@@ -1198,6 +1304,7 @@ BakedWorld bake_rocky(Device &device, const RockyDescription &desc, int size, Ro
     // the mean temperature stays tmean however much water there is.
     const double lapse = lapse_k_per_km(d("atmosphere_bar"));
     double surface_km = 0;
+    std::vector<float> lakes;   // each texel's crater lake surface, km (NO_LAKE: none)
     {
         std::vector<float> h = height.read<float>();
         double sum = 0, solid = 0;
@@ -1209,6 +1316,33 @@ BakedWorld bake_rocky(Device &device, const RockyDescription &desc, int size, Ro
                     solid += a;
                 }
         surface_km = sum / solid;
+
+        // Crater lakes, on a world with water and a climate: in the craters
+        // that landed (drawn or carved) wide enough to hold one, in bands
+        // where rain beats evaporation.
+        lakes.assign(texels, NO_LAKE);
+        if (!band_wet.empty() && d("water_km") > 0) {
+            auto band_of = [&](const Vec3 &v) {
+                const double lat = std::asin(std::clamp(v.y, -1.0, 1.0)) * 180 / PI;
+                return std::size_t(std::clamp(int((lat + 90) / 180 * CLIMATE_BANDS), 0, CLIMATE_BANDS - 1));
+            };
+            const double texel_km = R * PI / 2 / n;
+            std::vector<const Crater *> basins;
+            for (std::size_t k = 0; k < record.size(); k++)
+                if (landed[k] && record[k].radius >= 1.5 * texel_km && band_wet[band_of(record[k].c)])
+                    basins.push_back(&record[k]);
+            lakes = crater_lakes(h, n, R, basins, sea, &st.lakes);
+            double under = 0;
+            for (int f = 0, t = 0; f < 6; f++)
+                for (int j = 0; j < n; j++)
+                    for (int i = 0; i < n; i++, t++)
+                        if (lakes[std::size_t(t)] != NO_LAKE) {
+                            under += cube_texel_solid_angle(i, j, n);
+                            st.lake_texels++;
+                            st.lake_dry_texels += !band_wet[band_of(cube_texel_direction(f, i, j, n))];
+                        }
+            st.lake_share = under / solid;
+        }
     }
     double heat_share = 1;   // the heated ground's mean albedo over the unheated's
     double ice_share = 1;    // the iced world's mean albedo over its bare ground's
@@ -1236,14 +1370,16 @@ BakedWorld bake_rocky(Device &device, const RockyDescription &desc, int size, Ro
                float(d("daily_swing_k")), float(model_on ? st.climate_mean_k : 288.0),
                float(d("boiling_k")), 0, 1, 0};   // crust: set once the scale is known
         Kernel::Layout layout;
-        layout.read_buffers = 7;
+        layout.read_buffers = 8;
         layout.written = 7;
         layout.uniforms = 1;
         Kernel surface(device, "rock_surface", layout);
         Buffer climate_table(device, table.size() * sizeof(float));
         climate_table.upload(table);
+        Buffer lake_buf(device, lakes.size() * sizeof(float));
+        lake_buf.upload(lakes);
         Bindings b;
-        b.read_buffers = {&lattice, &height, &marks, &more, &noise, &climate_buf, &climate_table};
+        b.read_buffers = {&lattice, &height, &marks, &more, &noise, &climate_buf, &climate_table, &lake_buf};
         b.written = {&albedo, &normal, &hcube, &orm, &emission, &detail, &detail2};
         b.uniforms = {{&u, sizeof u}};
         // The mean albedo (rock.albedo) is the ground's before heat: a hot

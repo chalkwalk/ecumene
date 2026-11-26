@@ -68,6 +68,8 @@ struct HistoryInput {
     bool basement = false;               // pass 1: an older epoch of plates first (a plate regime then)
     std::vector<float> crust_256;        // the crust at history_n, km
     std::vector<Carve> carves;           // the big craters, by the clock they land at
+    double crust_formed_myr = -100;      // a lid world's crust (no plates): when it formed, on the history's
+                                         // clock (HISTORY_SPAN_MYR minus its surface age)
     int out_n = 256;
     int history_n = 256;
 };
