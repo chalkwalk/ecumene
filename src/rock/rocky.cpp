@@ -1434,7 +1434,7 @@ BakedWorld bake_rocky(Device &device, const RockyDescription &desc, int size, Ro
                     w_all += w;
                     ice += w * m1[2];
                     const double l = m1[0] + m1[1] + m1[2] + m1[3] + m2[0];
-                    if (out.height[std::size_t(t) * 4] >= float(sea * 1000.0)) {   // land
+                    if (out.height[std::size_t(t) * 4] > float(sea * 1000.0) + 0.5f) {   // land: above the water (the sea, and lakes, stand at their level)
                         land += w * l;
                         soil += w * m1[1];
                         plants += w * (m1[3] + m2[0]);

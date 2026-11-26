@@ -97,8 +97,10 @@ void life_tests(Device &device, const std::string &worlds)
                  plant_luminance(cold), sh.climate_mean_k, sh.plant_share, plant_luminance(hot), sn.plant_share);
     std::fprintf(stderr, "life: cold world: ice %.3f of the world, desert %.3f of the land, land ice %.3f km\n",
                  sc.ice_share, sc.desert_share, sc.land_ice_km);
-    // life_earth: as at this task's BASE (2a5cb4d: 0.369)
-    CHECK(std::abs(se.plant_share - 0.369) < 0.05);
+    // life_earth: 0.50 since the land mask stopped counting the sea's surface
+    // as land by rounding (impacts in time, Task 5; was 0.369 at 2a5cb4d).
+    // Earth's vegetated share of its ice-free land is ~0.6-0.7.
+    CHECK(std::abs(se.plant_share - 0.50) < 0.05);
     // life_regimes
     auto open_plants = [](const BakedWorld &w) {   // plants' share of the land free of ice
         double p = 0, open = 0;
@@ -336,6 +338,7 @@ void impacts_tests(Device &device, const std::string &worlds)
     // striking it leave no crater (Davison & Collins 2007: the ocean floor
     // should still hold more craters than found, so not all of them).
     CHECK(e.young_sea_landed > 0 && e.craters_20km_young_sea <= 0.7 * e.young_sea_landed);
+
 
     // age_monotone_bake: an older Mercury never has fewer.
     int last = -1;
@@ -732,6 +735,10 @@ int main(int argc, char **argv)
         wear_tests(*device, argv[1]);
         lake_tests(*device, argv[1]);
         return test_result("rocky impacts");
+    }
+    if (argc > 2 && std::string(argv[2]) == "life") {   // the quick part, while working on it
+        life_tests(*device, argv[1]);
+        return test_result("rocky life");
     }
     if (argc > 2 && std::string(argv[2]) == "lakes") {   // the quick part, while working on it
         lake_tests(*device, argv[1]);
