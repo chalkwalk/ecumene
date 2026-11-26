@@ -250,6 +250,43 @@ void held_history_tests(Device &device, const std::string &worlds)
     CHECK(land_diff(cool, cool_free, s1.sea_level_km, f1.sea_level_km) < 1e-3);   // the first bake is a plain one
 }
 
+// The review's fixes. snowball_bright: a world the model ices over is bright,
+// as its ice is (~0.7), not scaled down to the bare ground's rock.albedo;
+// Earth's ground keeps rock.albedo and its ice is bright.
+// held_history_keyed: a held history stands in only for the world it was
+// made from; another seed gets its own.
+void review_fix_tests(Device &device, const std::string &worlds)
+{
+    const int n = 64;
+    auto lum = [&](const BakedWorld &w) {
+        double s = 0;
+        for (std::size_t t = 0; t < w.albedo.size() / 4; t++)
+            s += 0.2126 * w.albedo[t * 4] + 0.7152 * w.albedo[t * 4 + 1] + 0.0722 * w.albedo[t * 4 + 2];
+        return s / double(w.albedo.size() / 4);
+    };
+    rock::RockyStats sb, se;
+    const BakedWorld ball = rock::bake_rocky(device, earth_at(worlds, 0.8), n, &sb),
+                     earth = rock::bake_rocky(device, earth_at(worlds, 1.0), n, &se);
+    std::fprintf(stderr, "snowball_bright: albedo snowball %.3f (ice %.2f), Earth %.3f (ice %.2f)\n", lum(ball),
+                 sb.ice_share, lum(earth), se.ice_share);
+    CHECK(sb.ice_share > 0.95 && lum(ball) > 0.55 && lum(ball) < 0.8);
+    // Earth: its bare ground keeps rock.albedo 0.12; its 16% of ice at ~0.7 adds ~0.09.
+    CHECK(lum(earth) > 0.15 && lum(earth) < 0.26);
+
+    rock::History held;
+    rock::RockyStats s1, s2, s3;
+    rock::RockyDescription other = earth_at(worlds, 1.0);
+    other.seed += 17;
+    rock::bake_rocky(device, earth_at(worlds, 1.0), n, &s1, false, &held);
+    const BakedWorld via_held = rock::bake_rocky(device, other, n, &s2, false, &held);
+    const BakedWorld own = rock::bake_rocky(device, other, n, &s3);
+    double worst = 0;
+    for (std::size_t t = 0; t < own.height.size() / 4; t++)
+        worst = std::max(worst, double(std::abs(own.height[t * 4] - via_held.height[t * 4])));
+    std::fprintf(stderr, "held_history_keyed: another seed through a held history differs from its own by %.3f m\n", worst);
+    CHECK(worst < 1e-3);
+}
+
 double cloud_cover(const BakedWorld &w)
 {
     double c = 0;
@@ -289,6 +326,7 @@ void climate_tests(Device &device, const std::string &worlds, const BakedWorld &
 {
     longitude_tests(device, worlds);
     held_history_tests(device, worlds);
+    review_fix_tests(device, worlds);
     storm_tests(device, worlds);
     life_tests(device, worlds);
     const uint64_t h = fnv(moon96.normal, fnv(moon96.height, fnv(moon96.albedo)));
@@ -430,6 +468,7 @@ int main(int argc, char **argv)
     if (argc > 2 && std::string(argv[2]) == "longitude") {   // the quick part, while working on it
         longitude_tests(*device, argv[1]);
         held_history_tests(*device, argv[1]);
+        review_fix_tests(*device, argv[1]);
         return test_result("rocky longitude");
     }
 

@@ -53,7 +53,8 @@ layout(set = 2, binding = 1) uniform Surface {
     float uDailySwing; // day to night at the equator, K
     float uLifeK;      // the world's mean temperature, which its life is tuned to (the model's)
     float uBoilK;      // water's boiling point at the surface; 0: no liquid at this pressure
-    float uPad3, uPad4;
+    float uIceOff;     // 1: the climate's snow and sea ice left off (the bare ground's albedo, for scaling)
+    float uIceTone;    // the snow's and sea ice's brightness against the ground's raw scale (their albedo ~0.7 once scaled)
 };
 
 float lat_of(vec3 d) { return degrees(asin(clamp(d.y, -1.0, 1.0))); }
@@ -249,7 +250,8 @@ vec3 climate_colour(vec3 d, uint i, float grain, float steep)
         float frost = smooth01((263.0 - (T - 0.5 * uDailySwing)) / 6.0) * (1.0 - snow);
         land = mix(land, vec3(0.62, 0.62, 0.60), 0.35 * frost * veg);
     }
-    land = mix(land, vec3(0.95, 0.96, 0.97), snow);
+    snow *= 1.0 - uIceOff;
+    land = mix(land, vec3(0.95, 0.96, 0.97) * uIceTone, snow);
     // Fertile coastal delta marshland: deeper emerald-olive silt flats right at river mouths.
     land = mix(land, star_pigment(vec3(0.055, 0.14, 0.065), false) * (0.85 + 0.3 * grain), 0.55 * delta * (1.0 - snow));
     float rough_land = mix(mix(0.9, 0.8, veg), 0.78, snow);
@@ -272,8 +274,8 @@ vec3 climate_colour(vec3 d, uint i, float grain, float steep)
     // continental slope does not ring the coast with light.
     vec3 open_sea = mix(vec3(0.008, 0.045, 0.16), vec3(0.003, 0.02, 0.095), smooth01((depth - 1.5) / 3.5));
     vec3 ocean = mix(open_sea, shallow, shelf * shelf);
-    float sea_ice = smooth01((268.0 - T_sea) / 8.0);
-    ocean = mix(ocean, vec3(0.90, 0.92, 0.94), sea_ice);
+    float sea_ice = smooth01((268.0 - T_sea) / 8.0) * (1.0 - uIceOff);
+    ocean = mix(ocean, vec3(0.90, 0.92, 0.94) * uIceTone, sea_ice);
     float sea = smooth01(depth / 0.02);
     g_rough = mix(rough_land, mix(0.22, 0.46, sea_ice), sea);
     g_grass = veg * (1.0 - treed) * (1.0 - snow);

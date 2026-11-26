@@ -3,11 +3,13 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdio>
 #include <vector>
 
 #include "check.hpp"
 #include "core/derive.hpp"
 #include "rock/climate.hpp"
+#include "rock/rocky.hpp"
 
 using namespace ecumene;
 using namespace ecumene::rock;
@@ -127,6 +129,18 @@ void sideways()
                  eq_mean(s), pole_mean(s), swing(s, 60), swing(e, 60));
     CHECK(eq_mean(s) < pole_mean(s));
     CHECK(swing(s, 60) > 2.5 * swing(e, 60));
+}
+
+// retrograde_belt: a tilt past 90 swings the seasons as its supplement does,
+// so the rain belt follows the sun as far as it would at 180 - tilt.
+void retrograde_belt()
+{
+    for (double season : {0.0, 0.25, 0.5}) {
+        const rock::Seasons a = rock::seasons(177, season, 30), b = rock::seasons(3, season, 30);
+        std::fprintf(stderr, "retrograde_belt: season %.2f, shift %.2f at 177, %.2f at 3\n", season, a.shift, b.shift);
+        CHECK(std::abs(a.shift - b.shift) < 1e-9);
+    }
+    CHECK(std::abs(rock::seasons(98, 0, 30).shift - rock::seasons(82, 0, 30).shift) < 1e-9);
 }
 
 void retrograde_same()
@@ -265,6 +279,7 @@ int main()
     snowball();
     sideways();
     retrograde_same();
+    retrograde_belt();
     thick_air_flat();
     thin_air_stable();
     slow_day_flatter();

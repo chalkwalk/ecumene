@@ -99,6 +99,12 @@ std::vector<SweepStep> sweep(Device &device, const World &world, const SweepOpti
         base.held_history = std::make_shared<rock::History>();
         if (is_rocky(world))
             bake_world(device, world, o.size, base);   // fills it, at the world file's own values
+        if (base.held_history->height.empty()) {
+            // The world file's own values make no history: nothing to hold,
+            // so a step must not fill it at its own value.
+            std::fprintf(stderr, "sweep: the world file's own values make no history; --hold-history ignored\n");
+            base.held_history.reset();
+        }
     }
     auto bake_at = [&](double v, std::string *note, std::vector<float> *img, int frame = -1) {
         World wd = world;

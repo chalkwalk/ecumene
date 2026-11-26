@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <cstring>
 #include <cstdio>
 #include <cstdlib>
 #include <memory>
@@ -184,6 +185,7 @@ double dot(const Vec3 &a, const Vec3 &b) { return a.x * b.x + a.y * b.y + a.z * 
 // (rock_surface.comp darkens from 500 K, melts from 1150 K locally).
 constexpr double HEAT_FROM_K = 450;
 constexpr double LAVA_CRUST_ALBEDO = 0.035;   // fresh basaltic glass
+constexpr double ICE_LOOK_ALBEDO = 0.7;      // snow ~0.8, sea ice ~0.6 (the model's ice 0.6 mixes in bare patches)
 
 // An albedo cube's mean luminance by solid angle (flow::apply_look's).
 double mean_luminance(const std::vector<float> &rgba, int n)
@@ -449,7 +451,9 @@ Seasons seasons(double obliquity_deg, double season, double hadley_deg)
         s.season = std::cos(2 * PI * season) * std::min(std::sin(e) / std::sin(earth), 2.5);
         // The rain belt follows the sun, about a third of the tilt (Earth's
         // ITCZ: ~8 degrees), held well inside the Hadley cell.
-        s.shift = std::clamp(0.35 * obliquity_deg * std::cos(2 * PI * season), -0.6 * hadley_deg, 0.6 * hadley_deg);
+        // Past 90 the sun climbs as far as at 180 - tilt (the swing above is by sin).
+        const double reach = std::min(std::abs(obliquity_deg), 180 - std::abs(obliquity_deg));
+        s.shift = std::clamp(0.35 * reach * std::cos(2 * PI * season), -0.6 * hadley_deg, 0.6 * hadley_deg);
     }
     return s;
 }
@@ -562,7 +566,19 @@ BakedWorld bake_rocky(Device &device, const RockyDescription &desc, int size, Ro
         in.basement = d("basement_plates") > 0.5;   // pass 1: older plates under today's continents
         in.history_n = HISTORY_N;
         in.out_n = n;
-        const bool reuse = held && held->height.size() == texels;
+        // The key: everything that shapes the terrain but the climate's rain
+        // and belt, which a held sweep freezes on purpose.
+        uint64_t key = 1469598103934665603ull;
+        auto mix_key = [&](double v) {
+            uint64_t b;
+            std::memcpy(&b, &v, sizeof b);
+            key = (key ^ b) * 1099511628211ull;
+        };
+        for (double v : {double(in.seed), in.radius_km, in.gravity, in.water_km, in.continents, d("erosion"),
+                         in.erodibility_contrast, in.ice, double(in.locked), double(in.basement), double(in.history_n),
+                         double(in.out_n)})
+            mix_key(v);
+        const bool reuse = held && held->key == key && held->height.size() == texels;
         if (reuse)
             ;   // the shared history stands in for this one
         else if (n == HISTORY_N)
@@ -575,8 +591,10 @@ BakedWorld bake_rocky(Device &device, const RockyDescription &desc, int size, Ro
             in.crust_256 = h256.read<float>();
         }
         History past = reuse ? *held : run_history(in);
-        if (held && !reuse)
+        if (held && !reuse) {
             *held = past;
+            held->key = key;
+        }
         height.upload(past.height);
         if (keep_state)
             state_map = state_colours(past.state);
@@ -999,6 +1017,7 @@ BakedWorld bake_rocky(Device &device, const RockyDescription &desc, int size, Ro
         surface_km = sum / solid;
     }
     double heat_share = 1;   // the heated ground's mean albedo over the unheated's
+    double ice_share = 1;    // the iced world's mean albedo over its bare ground's
     Cube albedo(device, n, Format::RGBA32F), normal(device, n, Format::RGBA32F), hcube(device, n, Format::RGBA32F),
         orm(device, n, Format::RGBA32F), emission(device, n, Format::RGBA32F), detail(device, n, Format::RGBA32F),
         detail2(device, n, Format::RGBA32F);
@@ -1012,7 +1031,7 @@ BakedWorld bake_rocky(Device &device, const RockyDescription &desc, int size, Ro
             float tilt, season_on, season, belt_shift;
             float tidal_lock, star_temp_k, salt, paleo_sea;
             float model, season_step, daily_swing, life_k;
-            float boil_k, pad3, pad4, pad5;
+            float boil_k, ice_off, ice_tone, pad5;
         } u = {float(R), float(d("iron")), float(d("mare_dark")), float(d("ice")), float(d("dust")), float(d("rust")),
                float(d("sulfur")), float(d("lineae")), float(d("chaos")), float(d("caps")), float(d("tholins")),
                float(rivers_on ? 1 : 0),
@@ -1021,7 +1040,7 @@ BakedWorld bake_rocky(Device &device, const RockyDescription &desc, int size, Ro
                float(d("tidally_locked") > 0.5 ? 1.0 : 0.0), float(d("star_temp_k")), float(d("salt") * (1 - climate)), float(paleo_sea),
                float(model_on ? 1 : 0), float(season_step),
                float(d("daily_swing_k")), float(model_on ? st.climate_mean_k : 288.0),
-               float(d("boiling_k")), 0, 0, 0};   // crust: set once the scale is known
+               float(d("boiling_k")), 0, 1, 0};   // crust: set once the scale is known
         Kernel::Layout layout;
         layout.read_buffers = 7;
         layout.written = 7;
@@ -1045,6 +1064,20 @@ BakedWorld bake_rocky(Device &device, const RockyDescription &desc, int size, Ro
             u.crust = float(LAVA_CRUST_ALBEDO * cold / d("albedo"));   // apply_look scales by albedo / cold
             surface.run_faces(b);
             heat_share = mean_luminance(albedo.read(), n) / std::max(cold, 1e-9);
+        } else if (climate > 0) {
+            // Likewise rock.albedo is the bare ground's: the climate's snow
+            // and sea ice brighten the world from it (a snowball is white,
+            // as the model's own ice albedo has it), not scaled away.
+            // The ground is scaled from the bare pass; the ice is painted so
+            // that, once scaled, it has ice's own albedo.
+            u.ice_off = 1;
+            surface.run_faces(b);
+            const double bare = std::max(mean_luminance(albedo.read(), n), 1e-9);
+            const double scale = d("albedo") / bare;   // apply_look's, for the bare ground
+            u.ice_off = 0;
+            u.ice_tone = float(ICE_LOOK_ALBEDO / 0.95 / scale);
+            surface.run_faces(b);
+            ice_share = mean_luminance(albedo.read(), n) / bare;
         } else {
             surface.run_faces(b);
         }
@@ -1206,7 +1239,7 @@ BakedWorld bake_rocky(Device &device, const RockyDescription &desc, int size, Ro
     // Albedo to the world's mean, normals at true scale, the occlusion's
     // strength: the giants' finish (flow::apply_look).
     flow::GiantLook look;
-    look.bond = d("albedo") * heat_share;
+    look.bond = d("albedo") * heat_share * ice_share;
     look.contrast_floor = 0;
     flow::apply_look(out, look);
 
