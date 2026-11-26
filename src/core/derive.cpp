@@ -470,6 +470,8 @@ std::string derive_report(const World &world)
         const double hadley = hadley_edge_deg(sp.rotation_h, insolation);
         const double eq = surface_k_at(mean_k, hadley, 0), pole = surface_k_at(mean_k, hadley, 1);
         add("%-26s %.0f K (equator %.0f, poles %.0f)", "mean surface temperature", mean_k, eq, pole);
+        if (const double model = rock::model_mean_k(rocky_description(world)); model > 0)
+            add("%-26s %.0f K (with Earth's 30%% land, evenly; the bake's own coasts move it)", "climate model mean", model);
         if (1.57 * hadley < 85)
             add("%-26s %.1f deg; storm tracks near %.0f deg", "Hadley cell edge", hadley, 1.57 * hadley);
         else

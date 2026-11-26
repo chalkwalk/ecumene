@@ -173,9 +173,16 @@ here:
 
 ### Wet worlds
 
-- [ ] Sea level from the water budget
-- [ ] Energy-balance climate: ice, rain, biomes, vegetation colour by star
+- [x] Sea level from the water budget, drawn down by the water in land ice
+- [x] Energy-balance climate: ice, rain, biomes, vegetation colour by star
+      (`src/rock/climate.*`, seasonal, by latitude; DESIGN §6.2); the
+      `2026-11-25-climate` round judges its look
+- [x] Gyres and eddies across longitude: tilted, frayed sea-ice edges
+- [x] Life adapted to its world's climate: forms by regime, cover by summer warmth
+- [x] Clouds' cover from the model's rain; cyclones on warm seas only; comma storms
 - [ ] Clouds from the flow, driven by the climate's winds
+- [ ] A 2-D climate (latitude and longitude), after the user has seen the 1-D one
+- [ ] Runaway and moist greenhouse past ~340 K (with the composition stage)
 - [ ] Earth-like, with Earth itself as a reference world file
 - [ ] Ocean worlds, hycean worlds, eyeball worlds, snowball worlds
 
@@ -222,7 +229,11 @@ plan, ending with the twins' and the drawn sheet's renders and a blind round.
       basins, one remade 1 Gyr ago only the recent few. Craters land through the
       passes and are worn by them (early basins in pass 1, the rest in pass 3's
       impacts agent), so where the world wears, small and old craters go and large
-      early basins linger as subdued rings; with no erosion, all stay
+      early basins linger as subdued rings; with no erosion, all stay. The air
+      filters them (the user, 2026-11-25): thick air stops small impactors and
+      breaks up middling ones (Venus has no craters under ~3 km, and clusters of
+      small ones), thin air (Mars) little; the scenarios showed fresh, water-filled
+      craters on a wet plate world (drawn 39) and none on Mars younger than 4.5 Gyr
 - [ ] 4. Pass 3's framework and Earth's agents: water and soil, ice
 - [ ] 5. Mars: lid tectonics by process, wind, frost, an early wet epoch
 - [ ] 6. Venus: episodic overturn, coronae, hot relaxation, gas weathering

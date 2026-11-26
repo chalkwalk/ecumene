@@ -67,11 +67,25 @@ struct RockyStats {
     double sea_level_km = 0;  // with water: the sea's level, and the share of the world under it
     double ocean_share = 0;
     double river_max = 0;     // the strongest river (flood.y), 0 to 1; 0 with none
+    // The climate model (src/rock/climate.*), with water: its global mean, the
+    // share of the world under ice, the water layer locked in land ice, and the
+    // shares of the land that are desert (soil) and plants (grass and forest).
+    double climate_mean_k = 0, ice_share = 0, land_ice_km = 0, desert_share = 0, plant_share = 0;
+    // Tropical cyclones: how many, the largest eye's radius, and their latitudes (degrees).
+    int cyclones = 0;
+    double cyclone_eye_km = 0;
+    std::vector<double> cyclone_lat;
 };
 
+// The climate model's global mean, K, for this description with Earth's
+// share of land spread evenly (a report's: the bake's own coasts move it);
+// 0 where the model does not run (dry, or tidally locked).
+double model_mean_k(const RockyDescription &d);
+
 // keep_state: fill BakedWorld::state from the history (when it runs).
+// held: a history to share (BakeOptions::held_history); empty, it is filled.
 BakedWorld bake_rocky(Device &device, const RockyDescription &d, int size, RockyStats *stats = nullptr,
-                      bool keep_state = false);
+                      bool keep_state = false, History *held = nullptr);
 
 namespace detail {
 // scipy's spline_filter along one periodic line, in place (for tests).

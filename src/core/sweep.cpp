@@ -2,12 +2,15 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdio>
+#include <memory>
 #include <stdexcept>
 
 #include "core/cube.hpp"
 #include "core/outputs.hpp"
 #include "core/params.hpp"
 #include "core/png.hpp"
+#include "rock/history.hpp"
 
 namespace ecumene {
 
@@ -91,12 +94,35 @@ std::vector<SweepStep> sweep(Device &device, const World &world, const SweepOpti
     std::vector<SweepStep> out;
     std::vector<std::vector<float>> smoothed;
     auto value_of = [&](double v) { return p->kind == ParamKind::Integer ? std::round(v) : v; };
-    auto bake_at = [&](double v, std::string *note, std::vector<float> *img) {
+    BakeOptions base = o.bake;
+    if (o.hold_history) {
+        base.held_history = std::make_shared<rock::History>();
+        if (is_rocky(world))
+            bake_world(device, world, o.size, base);   // fills it, at the world file's own values
+        if (base.held_history->height.empty()) {
+            // The world file's own values make no history: nothing to hold,
+            // so a step must not fill it at its own value.
+            std::fprintf(stderr, "sweep: the world file's own values make no history; --hold-history ignored\n");
+            base.held_history.reset();
+        }
+    }
+    auto bake_at = [&](double v, std::string *note, std::vector<float> *img, int frame = -1) {
         World wd = world;
         wd.numbers[o.key] = v;
-        BakeOptions one = o.bake;
-        one.bake_down = true;   // the look as seen: the air composed over the surface
+        BakeOptions one = base;
+        // The look as seen: the air composed over the surface; a frame keeps
+        // its layers apart, for a renderer to light.
+        one.bake_down = o.frames.empty();
         BakedWorld b = bake_world(device, wd, o.size, one);
+        if (frame >= 0) {
+            char leaf[16];
+            std::snprintf(leaf, sizeof leaf, "%03d", frame);
+            OutputOptions files;
+            files.dir = o.frames + "/" + leaf;
+            files.exr = false;
+            files.faces = false;
+            write_world(wd, b, files);
+        }
         if (note)
             *note = b.note;
         std::vector<float> im = equirect(b, w);
@@ -115,7 +141,7 @@ std::vector<SweepStep> sweep(Device &device, const World &world, const SweepOpti
         SweepStep s;
         s.value = value_of(values[std::size_t(i)]);
         std::vector<float> img;
-        smoothed.push_back(bake_at(s.value, &s.note, &img));
+        smoothed.push_back(bake_at(s.value, &s.note, &img, o.frames.empty() ? -1 : i));
         if (i > 0)
             s.change = difference(smoothed[std::size_t(i)], smoothed[std::size_t(i - 1)]);
         if (!strip.empty())
@@ -136,7 +162,7 @@ std::vector<SweepStep> sweep(Device &device, const World &world, const SweepOpti
         c.push_back(out[i].change);
     std::sort(c.begin(), c.end());
     double median = c.empty() ? 0 : c[c.size() / 2];
-    for (std::size_t i = 1; i < out.size(); i++) {
+    for (std::size_t i = 1; i < out.size() && o.frames.empty(); i++) {
         SweepStep &s = out[i];
         if (!(s.change > 3 * median && s.change > 1.0))
             continue;

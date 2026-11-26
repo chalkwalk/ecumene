@@ -18,6 +18,8 @@ layout(std430, set = 0, binding = 2) readonly buffer Marks { vec4 marks[]; };   
 layout(std430, set = 0, binding = 3) readonly buffer More { vec4 more[]; };        // plume, lines, low, wobble
 layout(std430, set = 0, binding = 4) readonly buffer Flood { vec4 flood[]; };      // x: moisture, y: rivers, z: nitrogen sheet, w: its troughs
 layout(std430, set = 0, binding = 5) readonly buffer Climate { vec4 climate[]; };  // x: K warmer, y: rain's factor, z: monsoon rain (rock_moisture.comp)
+layout(std430, set = 0, binding = 6) readonly buffer ClimateTable { vec4 ctable[]; };
+#include "climate_table.glsl"
 layout(set = 1, binding = 0, rgba32f) uniform writeonly image2D uAlbedo;
 layout(set = 1, binding = 1, rgba32f) uniform writeonly image2D uNormal;
 layout(set = 1, binding = 2, rgba32f) uniform writeonly image2D uHeight;   // metres in r
@@ -46,7 +48,16 @@ layout(set = 2, binding = 1) uniform Surface {
     float uStarTempK;  // host star effective temperature, K (5778 Sun; shifts plant pigments)
     float uSalt;       // evaporite flats, 0..1 (fading as a sea returns)
     float uPaleoSea;   // the dried sea's level, km
+    float uModel;      // 1: the climate model's table sets temperature, rain and ice
+    float uSeasonStep; // the time of year as a step of the table (-1: the year's mean)
+    float uDailySwing; // day to night at the equator, K
+    float uLifeK;      // the world's mean temperature, which its life is tuned to (the model's)
+    float uBoilK;      // water's boiling point at the surface; 0: no liquid at this pressure
+    float uIceOff;     // 1: the climate's snow and sea ice left off (the bare ground's albedo, for scaling)
+    float uIceTone;    // the snow's and sea ice's brightness against the ground's raw scale (their albedo ~0.7 once scaled)
 };
+
+float lat_of(vec3 d) { return degrees(asin(clamp(d.y, -1.0, 1.0))); }
 
 // Mean annual temperature: warm equator, cold poles (40 K apart on Earth;
 // less on a slow-spinning world, whose wide Hadley cells carry the heat
@@ -63,6 +74,8 @@ float temperature(vec3 d, float h)
         float hot_eye = (uTmean > 500.0 ? 0.15 * uTmean : 22.0) * max(mu, 0.0) * max(mu, 0.0);
         return uTmean + day_night * mu + hot_eye - lapse;
     }
+    if (uModel > 0.5)
+        return model_row(lat_of(d), CLIMATE_STEPS).x - lapse;
     float contrast = 40.0 * clamp(sqrt(30.0 / uHadley), 0.5, 1.6) * uTilt;
     return uTmean * (1.0 + contrast / 288.0 * (1.0 / 3.0 - d.y * d.y)) - lapse;
 }
@@ -91,6 +104,14 @@ float g_grass = 0.0, g_forest = 0.0, g_desert_rock = 0.0, g_snow = 0.0, g_sea = 
 float season_dt(vec3 d, uint i)
 {
     float inland = uClimate > 0.0 ? 1.0 - flood[i].x : 1.0;
+    if (uModel > 0.5) {
+        // The band's swing from the model; the interior swings more than the coast.
+        if (uSeasonStep < 0.0)
+            return 0.0;
+        float lat = lat_of(d);
+        float now = model_row(lat, int(uSeasonStep) % CLIMATE_STEPS).x, mean = model_row(lat, CLIMATE_STEPS).x;
+        return (now - mean) * (0.5 + 1.5 * inland);
+    }
     return uSeasonOn * uSeason * d.y * (6.0 + 26.0 * inland);
 }
 
@@ -119,11 +140,15 @@ vec3 climate_colour(vec3 d, uint i, float grain, float steep)
 {
     float h = height[i];
     vec4 cl = climate[i];
-    float T_sea = temperature(d, h) + cl.x;   // the sea's own: smooth
+    float T_sea = temperature(d, h) + cl.x;   // the sea's own: its latitude's, its currents'
+    // The sea's eddies and meanders (a few hundred km, a K or two) fray the
+    // ice edge and the currents' fronts.
+    if (uModel > 0.5)
+        T_sea += 1.8 * fbm(d + vec3(2.3, -4.1, 0.7), 7.0, 5, 0.55);
     float T = T_sea + 2.5 * fbm(d + vec3(7.1), 3.0, 4, 0.5);
     float swing = season_dt(d, i);
     float T_now = T + swing;
-    T_sea += uSeasonOn * uSeason * d.y * 8.0;   // the sea damps the season: a few K
+    T_sea += uModel > 0.5 ? 0.3 * swing : uSeasonOn * uSeason * d.y * 8.0;   // the sea damps the season: a few K
     float lat = degrees(asin(clamp(d.y, -1.0, 1.0)));
     float lat_r = lat - uBeltShift;   // the rain belts, moved with the sun
     // Rain by latitude, as the general circulation lays it out, its belts
@@ -134,6 +159,8 @@ vec3 climate_colour(vec3 d, uint i, float grain, float steep)
     float H = uHadley;
     float storms = 0.6 * (1.0 - smooth01((1.57 * H - 80.0) / 10.0));
     float rain = 0.2 + 0.85 * exp(-pow(lat_r / (0.43 * H), 2.0)) + storms * exp(-pow((abs(lat_r) - 1.57 * H) / (0.47 * H), 2.0));
+    if (uModel > 0.5)
+        rain = model_row(lat_r, CLIMATE_STEPS).z;   // the model's: its belts, widths and total
     if (uTidalLock > 0.5) {
         // Radial circulation: intense sub-stellar convection and a moist
         // twilight convergence ring near the terminator, dry on the frozen night side.
@@ -147,7 +174,10 @@ vec3 climate_colour(vec3 d, uint i, float grain, float steep)
     // Coastal river deltas & fertile alluvial floodplains where warm rivers meet the sea.
     float delta = smooth01((0.35 - above_sea) / 0.30) * smooth01(river / 0.22) * smooth01((T - 270.0) / 8.0);
     float uneven = 1.0 + 0.4 * fbm(d, 4.0, 5, 0.55);
-    float wet = clamp((rain * (0.5 + 0.5 * flood[i].x) * cl.y + monsoon) * uneven + 0.30 * river + 0.55 * delta, 0.0, 1.0);
+    // Against the demand: a hotter world loses its rain faster (the model's
+    // evaporation, over Earth's at this latitude).
+    float demand = uModel > 0.5 ? max(model_row(lat, CLIMATE_STEPS).w, 0.05) : 1.0;
+    float wet = clamp((rain * (0.5 + 0.5 * flood[i].x) * cl.y + monsoon) * uneven / demand + 0.30 * river + 0.55 * delta, 0.0, 1.0);
 
     float s1 = fbm(d + vec3(3.3), 1.8, 5, 0.55), s2 = fbm(d - vec3(5.2), 2.6, 5, 0.55);
     vec3 soil = mix(vec3(0.80, 0.61, 0.36), vec3(0.62, 0.32, 0.14), smooth01(0.3 + 1.6 * s1));   // sand, red earth
@@ -156,10 +186,15 @@ vec3 climate_colour(vec3 d, uint i, float grain, float steep)
     soil = mix(soil, vec3(0.36, 0.32, 0.28), desert_rock);                                        // dark rock
     vec3 tundra_bare = vec3(0.28, 0.27, 0.22);   // cold rocky lichen/peat tundra, not tan desert
     vec3 bare = mix(tundra_bare, soil, smooth01((T - 270.0) / 14.0));
-    vec3 grass = mix(vec3(0.24, 0.25, 0.18), vec3(0.50, 0.44, 0.24), smooth01((T - 272.0) / 14.0));   // tundra; steppe, savanna
+    // Life is tuned to its world: its thresholds read the temperature against
+    // the world's own mean (Earth's within 5 K reads as Earth's).
+    float life_dt = uModel > 0.5 ? clamp(uLifeK - 288.0, -40.0, 30.0) : 0.0;
+    life_dt = sign(life_dt) * max(abs(life_dt) - 5.0, 0.0);
+    float Tl = T - life_dt;
+    vec3 grass = mix(vec3(0.24, 0.25, 0.18), vec3(0.50, 0.44, 0.24), smooth01((Tl - 272.0) / 14.0));   // tundra; steppe, savanna
     grass = mix(grass, vec3(0.20, 0.28, 0.09), smooth01((wet - 0.35) / 0.2));                         // green grassland
-    vec3 forest = mix(vec3(0.035, 0.07, 0.05), vec3(0.045, 0.115, 0.035), smooth01((T - 278.0) / 10.0)); // boreal, temperate
-    forest = mix(forest, vec3(0.02, 0.07, 0.018), smooth01((T - 292.0) / 6.0) * smooth01((wet - 0.7) / 0.2));   // rain forest
+    vec3 forest = mix(vec3(0.035, 0.07, 0.05), vec3(0.045, 0.115, 0.035), smooth01((Tl - 278.0) / 10.0)); // boreal, temperate
+    forest = mix(forest, vec3(0.02, 0.07, 0.018), smooth01((Tl - 292.0) / 6.0) * smooth01((wet - 0.7) / 0.2));   // rain forest
     grass = star_pigment(grass, false);
     forest = star_pigment(forest, true);
     forest *= 0.8 + 0.4 * smooth01(0.5 + fbm(d, 9.0, 3, 0.5));
@@ -169,7 +204,30 @@ vec3 climate_colour(vec3 d, uint i, float grain, float steep)
     forest = mix(forest, vec3(0.13, 0.11, 0.08), dormant * smooth01((T - 272.0) / 8.0));
     float treed = smooth01((wet - 0.45) / 0.25);
     vec3 plants = mix(grass, forest, treed);
-    float veg = smooth01((T - 262.0) / 8.0) * smooth01(wet * 2.6 - 0.25);   // tundra down to ~-11 C
+    float veg = smooth01((Tl - 262.0) / 8.0) * smooth01(wet * 2.6 - 0.25);   // tundra down to ~-11 C
+    if (uModel > 0.5) {
+        // The form follows the regime (the user, 2026-11-25): past ~40 C sparse,
+        // low, waxy and pale; below 0 C low dark mats, no forest; below -20 C
+        // only crusts where the warm season thaws; and none without liquid water.
+        float hot_life = smooth01((uLifeK - 308.0) / 10.0);
+        float cold_life = smooth01((278.0 - uLifeK) / 10.0);
+        float frigid = smooth01((258.0 - uLifeK) / 10.0);
+        treed *= (1.0 - 0.7 * hot_life) * (1.0 - cold_life);
+        plants = mix(grass, forest, treed);
+        plants = mix(plants, star_pigment(vec3(0.40, 0.44, 0.36), false), hot_life);
+        vec3 mats = mix(vec3(0.05, 0.08, 0.035), vec3(0.05, 0.04, 0.03), frigid);   // dark green to black-brown
+        plants = mix(plants, star_pigment(mats, false), cold_life);
+        // Adapted life still needs its water liquid for part of the year,
+        // and covers the ground by how warm the summer is (the band's,
+        // swinging more inland), as the Arctic's does: under 5% at a July
+        // mean of 0-3 C, half by ~6 C, all past ~12 C (CAVM's subzones A-E,
+        // Walker et al. 2005). Earth's Arctic life is cold-adapted already;
+        // no adapting makes a short cold summer longer.
+        float inland = uClimate > 0.0 ? 1.0 - flood[i].x : 1.0;
+        float summer = (model_row(lat, CLIMATE_STEPS + 1).x - model_row(lat, CLIMATE_STEPS).x) * (0.5 + 1.5 * inland);
+        veg *= (1.0 - 0.45 * hot_life) * mix(1.0, 0.5, frigid) * smooth01((T + summer - 273.0) / 12.0);
+        veg *= (uBoilK > 0.0 && uLifeK < uBoilK) ? 1.0 : 0.0;
+    }
     vec3 land = mix(bare, plants, veg) * (0.8 + 0.4 * grain);
     // Exposed alpine bedrock and scree on steep slopes and high mountain ranges
     // (above a noisy treeline), with a crisp transition so cordilleras stand
@@ -183,7 +241,17 @@ vec3 climate_colour(vec3 d, uint i, float grain, float steep)
     snow *= 1.0 - 0.55 * steep * smooth01((T - 252.0) / 14.0);
     // The season's snow, where it is freezing now; trees hide some of it.
     snow = max(snow, uSeasonOn * smooth01((266.0 - T_now) / 5.0) * (1.0 - 0.45 * treed * veg));
-    land = mix(land, vec3(0.95, 0.96, 0.97), snow);
+    if (uModel > 0.5) {
+        // A lasting ice sheet where the model's snow outlasts the melt; its
+        // edge follows the ground's own temperature (height, coast).
+        float sheet = model_row(lat, CLIMATE_STEPS + 1).z;
+        snow = max(snow, sheet * smooth01((272.0 - T) / 6.0));
+        // Frost on the nights of a long day pales what grows.
+        float frost = smooth01((263.0 - (T - 0.5 * uDailySwing)) / 6.0) * (1.0 - snow);
+        land = mix(land, vec3(0.62, 0.62, 0.60), 0.35 * frost * veg);
+    }
+    snow *= 1.0 - uIceOff;
+    land = mix(land, vec3(0.95, 0.96, 0.97) * uIceTone, snow);
     // Fertile coastal delta marshland: deeper emerald-olive silt flats right at river mouths.
     land = mix(land, star_pigment(vec3(0.055, 0.14, 0.065), false) * (0.85 + 0.3 * grain), 0.55 * delta * (1.0 - snow));
     float rough_land = mix(mix(0.9, 0.8, veg), 0.78, snow);
@@ -206,8 +274,8 @@ vec3 climate_colour(vec3 d, uint i, float grain, float steep)
     // continental slope does not ring the coast with light.
     vec3 open_sea = mix(vec3(0.008, 0.045, 0.16), vec3(0.003, 0.02, 0.095), smooth01((depth - 1.5) / 3.5));
     vec3 ocean = mix(open_sea, shallow, shelf * shelf);
-    float sea_ice = smooth01((268.0 - T_sea) / 8.0);
-    ocean = mix(ocean, vec3(0.90, 0.92, 0.94), sea_ice);
+    float sea_ice = smooth01((268.0 - T_sea) / 8.0) * (1.0 - uIceOff);
+    ocean = mix(ocean, vec3(0.90, 0.92, 0.94) * uIceTone, sea_ice);
     float sea = smooth01(depth / 0.02);
     g_rough = mix(rough_land, mix(0.22, 0.46, sea_ice), sea);
     g_grass = veg * (1.0 - treed) * (1.0 - snow);

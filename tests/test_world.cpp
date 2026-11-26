@@ -4,6 +4,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
+#include <cstdlib>
 #include <filesystem>
 #include <string>
 #include <vector>
@@ -536,6 +537,22 @@ void regimes(const std::string &dir)
 
 }   // namespace
 
+// The report gives the climate model's mean (Task 6 of the climate plan): an
+// all-sea run, the bake's land moves it a few K.
+void derive_reports_model(const std::string &dir)
+{
+    const std::string r = derive_report(load_world(dir + "/twins/earth_twin.toml"));
+    const auto at = r.find("climate model mean");
+    CHECK(at != std::string::npos);
+    if (at != std::string::npos) {
+        const double k = std::atof(r.c_str() + r.find_first_of("0123456789", at));
+        std::fprintf(stderr, "world: Earth twin's report, climate model mean %.0f K\n", k);
+        CHECK(std::abs(k - 288) < 6);
+    }
+    // A locked world's day and night are its own: no model line.
+    CHECK(derive_report(load_world(dir + "/twins/mercury_twin.toml")).find("climate model mean") == std::string::npos);
+}
+
 int main(int argc, char **argv)
 {
     basics();
@@ -557,5 +574,7 @@ int main(int argc, char **argv)
         conditions_test(argv[1]);
     if (argc > 1)
         regimes(argv[1]);
+    if (argc > 1)
+        derive_reports_model(argv[1]);
     return test_result("world");
 }

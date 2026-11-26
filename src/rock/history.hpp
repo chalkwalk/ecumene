@@ -57,6 +57,10 @@ struct History {
     std::vector<float> river;      // 0 to 1
     double sea_km = -1e9;          // the level holding the water; -1e9 with none
     RockState state;               // at out_n; its formed_myr is each kind's age before the present, Myr
+    // Which world a held copy stands in for (rock::bake_rocky's `held`): the
+    // input's scalars but the climate's rain, which a held sweep freezes on
+    // purpose. 0: not made yet.
+    uint64_t key = 0;
 };
 
 History run_history(const HistoryInput &in);

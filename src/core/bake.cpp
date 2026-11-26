@@ -314,6 +314,10 @@ rock::RockyDescription rocky_description(const World &world)
     d.values["obliquity_deg"] = sp.obliquity_deg;
     d.values["tidally_locked"] = sp.locked ? 1.0 : 0.0;
     d.values["basement_plates"] = regime_basement(world) == Regime::Plates ? 1.0 : 0.0;
+    const Conditions cond = conditions(world);
+    d.values["daily_swing_k"] = std::isfinite(cond.daily_swing_k) ? cond.daily_swing_k : 0.0;
+    d.values["year_days"] = sp.year_days;
+    d.values["boiling_k"] = cond.boiling_k;
     if (auto it = world.texts.find("star.spectral_type"); it != world.texts.end() && !it->second.empty())
         d.values["star_temp_k"] = star_temperature_k(it->second, world.name);
     return d;
@@ -392,12 +396,20 @@ BakedWorld bake_world(Device &device, const World &world, int size, const BakeOp
         throw std::invalid_argument("face size must be 8 to 8192 texels");
     if (is_rocky(world)) {
         rock::RockyStats stats;
-        BakedWorld out = rock::bake_rocky(device, rocky_description(world), size, &stats, options.state);
+        BakedWorld out = rock::bake_rocky(device, rocky_description(world), size, &stats, options.state,
+                                          options.held_history.get());
         std::fprintf(stderr, "%s: rocky world, %d craters (down to %.1f km) in %d passes, %d bright\n",
                      world.name.c_str(), stats.craters, stats.smallest_km, stats.levels, stats.bright);
         if (stats.ocean_share > 0)
             std::fprintf(stderr, "%s: sea level %.2f km, %.0f%% of the world under water\n", world.name.c_str(),
                          stats.sea_level_km, 100 * stats.ocean_share);
+        if (stats.climate_mean_k > 0) {   // the climate model ran
+            char note[96];
+            std::snprintf(note, sizeof note, "mean %.0f K, ice %.0f%%, land ice %.2f km", stats.climate_mean_k,
+                          100 * stats.ice_share, stats.land_ice_km);
+            out.note = note;
+            std::fprintf(stderr, "%s: climate %s\n", world.name.c_str(), note);
+        }
         // A large world keeps a hydrogen envelope (a sub-Neptune): it hides
         // the ground in step with its share (seen through 1 - e of it), and
         // the world's shape becomes its cloud deck's as it grows.

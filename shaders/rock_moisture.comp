@@ -27,9 +27,71 @@ layout(std430, set = 1, binding = 1) writeonly buffer Climate { vec4 climate[]; 
 layout(set = 2, binding = 1) uniform Moisture {
     float uSea;      // sea level, km
     float uHadley;   // the Hadley cell's edge, degrees of latitude
+    float uGyre;     // the gyres' strength: the model's equator-to-pole contrast over Earth's (0: none)
 };
 
 float h_at(vec3 d) { return height[grid_index(grid_texel(d, size), size)]; }
+
+// How far, in radians of longitude, to the first land along d's latitude:
+// east (dir +1) or west (-1), found in 2-degree steps then narrowed by
+// halving. 4 (more than half round) if there is none.
+vec3 turn(vec3 d, float a) { return vec3(d.x * cos(a) + d.z * sin(a), d.y, -d.x * sin(a) + d.z * cos(a)); }
+
+float land_along(vec3 d, float dir)
+{
+    for (int k = 1; k <= 90; k++) {
+        float hi = float(k) * 0.0349;   // 2 degrees
+        if (h_at(turn(d, dir * hi)) >= uSea) {
+            float lo = hi - 0.0349;
+            for (int m = 0; m < 4; m++) {
+                float mid = 0.5 * (lo + hi);
+                if (h_at(turn(d, dir * mid)) >= uSea)
+                    hi = mid;
+                else
+                    lo = mid;
+            }
+            return hi;
+        }
+    }
+    return 4.0;
+}
+
+// The open sea's temperature off its latitude's mean, K, from the wind-driven
+// gyres (Stommel 1948; Munk 1950). The subtropical gyre carries warm water
+// poleward in a narrow current along the basin's western side (Gulf Stream,
+// Kuroshio) and cold water back along its eastern side (Canary, California).
+// The subpolar gyre turns the other way: its drift warms the eastern side
+// (Norway ice-free at 70 N) and its boundary current chills the western side
+// (Labrador, Oyashio: ice to 50 N). A sea with no coast round its latitude
+// (the Southern Ocean) has no gyre, and its ice edge runs nearly along it.
+// The basin's position f: 0 against its western shore, 1 against its eastern.
+float gyre_at(vec3 d, float a, float H)
+{
+    float dw = land_along(d, -1.0), de = land_along(d, 1.0);
+    if (dw > 3.9 && de > 3.9)
+        return 0.0;
+    float f = dw / (dw + de);
+    float subtropic = smooth01((a - 0.4 * H) / 6.0) * smooth01((1.5 * H - a) / 8.0);
+    float subpolar = smooth01((a - 1.4 * H) / 8.0) * smooth01((2.4 * H - a) / 10.0);
+    float west_current = exp(-f / 0.12), east_side = exp(-(1.0 - f) / 0.25);
+    // Earth's: the Gulf Stream ~+5 K over the zonal mean, the Canary ~-4;
+    // the Norwegian Sea ~+7, the Labrador ~-6 (annual, NOAA OISST).
+    float sub = 5.0 * west_current - 4.0 * east_side;
+    float pol = 6.0 * (2.0 * f - 1.0) - 3.0 * west_current;
+    return subtropic * sub + subpolar * pol;
+}
+
+// Over five latitudes 1.5 degrees apart (a gyre is broad; one row's coast,
+// or a row that misses every coast, must not streak the sea).
+float gyre_k(vec3 d, vec3 north, float a, float H)
+{
+    float s = 0.0;
+    for (int k = -2; k <= 2; k++) {
+        vec3 q = normalize(d + 0.026 * float(k) * north);
+        s += gyre_at(q, abs(degrees(asin(clamp(q.y, -1.0, 1.0)))), H);
+    }
+    return uGyre * s / 5.0;
+}
 float sea_at(vec3 d) { return h_at(d) < uSea ? 1.0 : 0.0; }
 
 // Where the wind comes from, as a tangent direction: east and north parts.
@@ -118,6 +180,8 @@ void main()
     float cold = sub * west_sea * (1.0 - east_sea);
     float gulf = sub * east_sea * (1.0 - west_sea);
     warm += -4.0 * cold + 1.5 * gulf;
+    if (uGyre > 0.0 && land < 0.5)
+        warm += gyre_k(d, north, a, H);
     float factor = (1.0 - 0.65 * cold) * (1.0 + 0.4 * gulf);
     // The monsoon: hot land, warm sea on its equator's side.
     float monsoon = 0.55 * land * equator_sea * smooth01((a - 0.2 * H) / 6.0) * smooth01((1.2 * H - a) / 8.0);

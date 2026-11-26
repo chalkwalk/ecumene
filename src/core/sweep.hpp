@@ -18,6 +18,13 @@ struct SweepOptions {
     bool log = false;           // geometric spacing (from and to must be > 0)
     int size = 128;             // face size of each bake
     std::string strip;          // if set, a PNG with each step's albedo map, one row each
+    // If set, each step's maps (equirects, layers apart, no faces) in
+    // FRAMES/000, 001, ..., for rendering frames; no midpoints are baked.
+    std::string frames;
+    // One terrain for every step: the world file's own history, baked once
+    // (a rocky world's; BakeOptions::held_history). For sweeping the climate:
+    // what changes is what the climate touches now, not 200 Myr of erosion.
+    bool hold_history = false;
     BakeOptions bake;
 };
 

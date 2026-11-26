@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <cstring>
 #include <cstdio>
 #include <cstdlib>
 #include <memory>
@@ -14,6 +15,7 @@
 #include "core/derive.hpp"
 #include "flow/giant.hpp"
 #include "flow/look.hpp"
+#include "rock/climate.hpp"
 #include "rock/history.hpp"
 #include "rock/state.hpp"
 #include "rock/stamps.hpp"
@@ -135,6 +137,9 @@ const std::vector<RockParam> PARAMS = {
     {"tidally_locked", 0, 0, 0, 0, 1, false, false, true, "body.tidally_locked"},
     {"star_temp_k", 5778, 2400, 12000, 2400, 15000, false, false, true, "star.spectral_type (effective K)"},
     {"basement_plates", 0, 0, 0, 0, 1, false, false, true, "the basement's regime is plates (derive's regime then)"},
+    {"daily_swing_k", 10, 0, 0, 0, 1000, false, false, true, "day to night at the equator, K (Conditions)"},
+    {"year_days", 365.25, 0, 0, 1, 1e6, false, false, true, "the year, days (Spin)"},
+    {"boiling_k", 373.15, 0, 0, 0, 1000, false, false, true, "water's boiling point at the surface, K; 0 no liquid (Conditions)"},
 };
 
 // SplitMix64, with a stream for each purpose.
@@ -180,6 +185,7 @@ double dot(const Vec3 &a, const Vec3 &b) { return a.x * b.x + a.y * b.y + a.z * 
 // (rock_surface.comp darkens from 500 K, melts from 1150 K locally).
 constexpr double HEAT_FROM_K = 450;
 constexpr double LAVA_CRUST_ALBEDO = 0.035;   // fresh basaltic glass
+constexpr double ICE_LOOK_ALBEDO = 0.7;      // snow ~0.8, sea ice ~0.6 (the model's ice 0.6 mixes in bare patches)
 
 // An albedo cube's mean luminance by solid angle (flow::apply_look's).
 double mean_luminance(const std::vector<float> &rgba, int n)
@@ -445,12 +451,44 @@ Seasons seasons(double obliquity_deg, double season, double hadley_deg)
         s.season = std::cos(2 * PI * season) * std::min(std::sin(e) / std::sin(earth), 2.5);
         // The rain belt follows the sun, about a third of the tilt (Earth's
         // ITCZ: ~8 degrees), held well inside the Hadley cell.
-        s.shift = std::clamp(0.35 * obliquity_deg * std::cos(2 * PI * season), -0.6 * hadley_deg, 0.6 * hadley_deg);
+        // Past 90 the sun climbs as far as at 180 - tilt (the swing above is by sin).
+        const double reach = std::min(std::abs(obliquity_deg), 180 - std::abs(obliquity_deg));
+        s.shift = std::clamp(0.35 * reach * std::cos(2 * PI * season), -0.6 * hadley_deg, 0.6 * hadley_deg);
     }
     return s;
 }
 
-BakedWorld bake_rocky(Device &device, const RockyDescription &desc, int size, RockyStats *stats, bool keep_state)
+double model_mean_k(const RockyDescription &desc)
+{
+    auto d = [&](const char *k) {
+        auto it = desc.values.find(k);
+        if (it != desc.values.end())
+            return it->second;
+        for (const RockParam &p : PARAMS)
+            if (std::string(p.key) == k)
+                return p.value;
+        throw std::logic_error(std::string("no rocky parameter ") + k);
+    };
+    const double tmean = mean_surface_k(d("insolation"), d("atmosphere_bar"));
+    if (!(climate_weight(d("water_km"), tmean) > 0 && d("tidally_locked") < 0.5))
+        return 0;
+    ClimateInput ci;
+    ci.insolation = d("insolation");
+    ci.obliquity_deg = d("obliquity_deg");
+    ci.rotation_h = d("rotation_h");
+    ci.atmosphere_bar = d("atmosphere_bar");
+    ci.gravity = d("gravity");
+    ci.mean_k = tmean;
+    ci.hadley_deg = hadley_edge_deg(d("rotation_h"), d("insolation"));
+    ci.water_km = d("water_km");
+    ci.daily_swing_k = d("daily_swing_k");
+    ci.year_days = d("year_days");
+    ci.land.assign(CLIMATE_BANDS, 0.3);   // Earth's share, evenly: the land's ice reflects (an all-sea run read 20 K warm)
+    return run_climate(ci).global_mean_k;
+}
+
+BakedWorld bake_rocky(Device &device, const RockyDescription &desc, int size, RockyStats *stats, bool keep_state,
+                      History *held)
 {
     auto d = [&](const char *k) {
         auto it = desc.values.find(k);
@@ -482,6 +520,11 @@ BakedWorld bake_rocky(Device &device, const RockyDescription &desc, int size, Ro
     const double climate = climate_weight(d("water_km"), tmean);
     const double hadley = hadley_edge_deg(d("rotation_h"), d("insolation"));
     const bool history_on = (d("erosion") > 0 && climate > 0) || d("continents") > 0;
+    // The climate model runs on wet worlds that turn (a locked world's day and
+    // night are rock_surface.comp's own).
+    const bool model_on = climate > 0 && d("tidally_locked") < 0.5;
+    constexpr int TABLE_ROWS = CLIMATE_STEPS + 2;   // the steps, then (mean, ice, rain, demand), (warm, cold, sheet, 0)
+    std::vector<float> table(std::size_t(CLIMATE_BANDS) * TABLE_ROWS * 4, 0.0f);
 
     // 1. The crust.
     auto run_crust = [&](int crust_n, Buffer &h_, Buffer &marks_, Buffer &more_, Buffer &noise_) {
@@ -523,7 +566,22 @@ BakedWorld bake_rocky(Device &device, const RockyDescription &desc, int size, Ro
         in.basement = d("basement_plates") > 0.5;   // pass 1: older plates under today's continents
         in.history_n = HISTORY_N;
         in.out_n = n;
-        if (n == HISTORY_N)
+        // The key: everything that shapes the terrain but the climate's rain
+        // and belt, which a held sweep freezes on purpose.
+        uint64_t key = 1469598103934665603ull;
+        auto mix_key = [&](double v) {
+            uint64_t b;
+            std::memcpy(&b, &v, sizeof b);
+            key = (key ^ b) * 1099511628211ull;
+        };
+        for (double v : {double(in.seed), in.radius_km, in.gravity, in.water_km, in.continents, d("erosion"),
+                         in.erodibility_contrast, in.ice, double(in.locked), double(in.basement), double(in.history_n),
+                         double(in.out_n)})
+            mix_key(v);
+        const bool reuse = held && held->key == key && held->height.size() == texels;
+        if (reuse)
+            ;   // the shared history stands in for this one
+        else if (n == HISTORY_N)
             in.crust_256 = height.read<float>();
         else {
             const std::size_t t256 = std::size_t(6) * HISTORY_N * HISTORY_N;
@@ -532,7 +590,11 @@ BakedWorld bake_rocky(Device &device, const RockyDescription &desc, int size, Ro
             run_crust(HISTORY_N, h256, m256, o256, f256);
             in.crust_256 = h256.read<float>();
         }
-        History past = run_history(in);
+        History past = reuse ? *held : run_history(in);
+        if (held && !reuse) {
+            *held = past;
+            held->key = key;
+        }
         height.upload(past.height);
         if (keep_state)
             state_map = state_colours(past.state);
@@ -803,6 +865,78 @@ BakedWorld bake_rocky(Device &device, const RockyDescription &desc, int size, Ro
                 for (int i = 0; i < n; i++, t++)
                     sphere += area[std::size_t(t)] = cube_texel_solid_angle(i, j, n);
         sea = detail::level_holding(h, area, d("water_km"));   // the level that holds the water
+        double gyre = 0;   // the gyres' strength (rock_moisture.comp): the model's alone
+        if (model_on) {
+            // The climate: run on the coasts the water makes, the sea drawn
+            // down by the water locked in land ice, then run on the new coasts.
+            std::vector<int> band(texels);
+            for (int f = 0, t = 0; f < 6; f++)
+                for (int j = 0; j < n; j++)
+                    for (int i = 0; i < n; i++, t++) {
+                        const Vec3 dir = cube_texel_direction(f, i, j, n);
+                        const double lat = std::asin(std::clamp(dir.y, -1.0, 1.0)) * 180 / PI;
+                        band[std::size_t(t)] = std::clamp(int((lat + 90) / 180 * CLIMATE_BANDS), 0, CLIMATE_BANDS - 1);
+                    }
+            auto land_by_band = [&](double level) {
+                std::vector<double> l(CLIMATE_BANDS, 0.0), w(CLIMATE_BANDS, 0.0);
+                for (std::size_t t = 0; t < texels; t++) {
+                    w[std::size_t(band[t])] += area[t];
+                    if (h[t] >= level)
+                        l[std::size_t(band[t])] += area[t];
+                }
+                for (int b = 0; b < CLIMATE_BANDS; b++)
+                    l[std::size_t(b)] = w[std::size_t(b)] > 0 ? l[std::size_t(b)] / w[std::size_t(b)] : 0;
+                return l;
+            };
+            ClimateInput ci;
+            ci.insolation = d("insolation");
+            ci.obliquity_deg = d("obliquity_deg");
+            ci.rotation_h = d("rotation_h");
+            ci.atmosphere_bar = d("atmosphere_bar");
+            ci.gravity = d("gravity");
+            ci.mean_k = tmean;
+            ci.hadley_deg = hadley;
+            ci.water_km = d("water_km");
+            ci.daily_swing_k = d("daily_swing_k");
+            ci.year_days = d("year_days");
+            ci.land = land_by_band(sea);
+            ClimateBands model = run_climate(ci);
+            const double locked = std::min(land_ice_water_km(model, ci.land, R, d("gravity")), d("water_km"));
+            if (locked > 0) {
+                sea = detail::level_holding(h, area, d("water_km") - locked);
+                ci.land = land_by_band(sea);
+                model = run_climate(ci);
+            }
+            st.climate_mean_k = model.global_mean_k;
+            // The gyres run on the equator-to-pole contrast (Earth's ~57 K).
+            double eq = 0, eqw = 0, po = 0, pow_ = 0;
+            for (int b = 0; b < CLIMATE_BANDS; b++) {
+                const double lat = std::abs(band_lat_deg(b)), c = std::cos(lat * PI / 180);
+                if (lat < 10)
+                    eq += c * model.t_mean[std::size_t(b)], eqw += c;
+                if (lat > 80)
+                    po += c * model.t_mean[std::size_t(b)], pow_ += c;
+            }
+            gyre = std::clamp((eq / eqw - po / pow_) / 57.0, 0.0, 1.5);
+            st.land_ice_km = locked;
+            for (int b = 0; b < CLIMATE_BANDS; b++) {
+                float *row = &table[std::size_t(b) * TABLE_ROWS * 4];
+                for (int s = 0; s < CLIMATE_STEPS; s++)
+                    row[s * 4] = model.t_k[std::size_t(b) * CLIMATE_STEPS + std::size_t(s)];
+                // Evaporation's demand against Earth's at the same latitude
+                // (the old fixed curve), so Earth's own wetness is unchanged.
+                const double x = std::sin(band_lat_deg(b) * PI / 180);
+                const double earth_k = 288 + 40 * (1.0 / 3.0 - x * x);
+                float *mean = row + CLIMATE_STEPS * 4, *range = mean + 4;
+                mean[0] = model.t_mean[std::size_t(b)];
+                mean[1] = model.ice[std::size_t(b)];
+                mean[2] = model.rain[std::size_t(b)];
+                mean[3] = float(std::exp(0.065 * (model.t_mean[std::size_t(b)] - earth_k)));
+                range[0] = model.t_warm[std::size_t(b)];
+                range[1] = model.t_cold[std::size_t(b)];
+                range[2] = model.snow_net[std::size_t(b)] > 0 ? 1.0f : 0.0f;
+            }
+        }
         if (std::getenv("ECUMENE_ROCK_DEBUG")) {
             std::vector<float> sorted = h;
             std::sort(sorted.begin(), sorted.end());
@@ -815,8 +949,8 @@ BakedWorld bake_rocky(Device &device, const RockyDescription &desc, int size, Ro
         for (std::size_t t = 0; t < texels; t++)
             ocean[t] = h[t] < sea ? 1.0f : 0.0f;
         struct {
-            float sea, hadley, pad[2];
-        } u = {float(sea), float(hadley), {0, 0}};
+            float sea, hadley, gyre, pad;
+        } u = {float(sea), float(hadley), float(gyre), 0};
         Kernel::Layout layout;
         layout.read_buffers = 1;
         layout.buffers = 2;
@@ -850,6 +984,17 @@ BakedWorld bake_rocky(Device &device, const RockyDescription &desc, int size, Ro
         st.ocean_share = wet / sphere;
     }
 
+    // body.season 0 is the height of the northern summer: the model's warmest
+    // step at 45 N (with the sea's lag), and the year on from it.
+    double season_step = -1;
+    if (model_on && d("season") >= 0) {
+        int warm = 0;
+        const std::size_t b45 = std::size_t((45.0 + 90) / 180 * CLIMATE_BANDS);
+        for (int s = 1; s < CLIMATE_STEPS; s++)
+            if (table[(b45 * TABLE_ROWS + std::size_t(s)) * 4] > table[(b45 * TABLE_ROWS + std::size_t(warm)) * 4])
+                warm = s;
+        season_step = std::fmod(warm + std::fmod(d("season"), 1.0) * CLIMATE_STEPS, double(CLIMATE_STEPS));
+    }
     // The tilt and the season (body.obliquity_deg, body.season).
     const Seasons sky = seasons(d("obliquity_deg"), d("season"), hadley);
 
@@ -872,6 +1017,7 @@ BakedWorld bake_rocky(Device &device, const RockyDescription &desc, int size, Ro
         surface_km = sum / solid;
     }
     double heat_share = 1;   // the heated ground's mean albedo over the unheated's
+    double ice_share = 1;    // the iced world's mean albedo over its bare ground's
     Cube albedo(device, n, Format::RGBA32F), normal(device, n, Format::RGBA32F), hcube(device, n, Format::RGBA32F),
         orm(device, n, Format::RGBA32F), emission(device, n, Format::RGBA32F), detail(device, n, Format::RGBA32F),
         detail2(device, n, Format::RGBA32F);
@@ -884,19 +1030,26 @@ BakedWorld bake_rocky(Device &device, const RockyDescription &desc, int size, Ro
             float heat_on, crust, lapse, surface_km;
             float tilt, season_on, season, belt_shift;
             float tidal_lock, star_temp_k, salt, paleo_sea;
+            float model, season_step, daily_swing, life_k;
+            float boil_k, ice_off, ice_tone, pad5;
         } u = {float(R), float(d("iron")), float(d("mare_dark")), float(d("ice")), float(d("dust")), float(d("rust")),
                float(d("sulfur")), float(d("lineae")), float(d("chaos")), float(d("caps")), float(d("tholins")),
                float(rivers_on ? 1 : 0),
                float(sea), float(climate), float(tmean), float(hadley), 1, 0, float(lapse), float(surface_km),
                float(sky.tilt), float(sky.on), float(sky.season), float(sky.shift),
-               float(d("tidally_locked") > 0.5 ? 1.0 : 0.0), float(d("star_temp_k")), float(d("salt") * (1 - climate)), float(paleo_sea)};   // crust: set once the scale is known
+               float(d("tidally_locked") > 0.5 ? 1.0 : 0.0), float(d("star_temp_k")), float(d("salt") * (1 - climate)), float(paleo_sea),
+               float(model_on ? 1 : 0), float(season_step),
+               float(d("daily_swing_k")), float(model_on ? st.climate_mean_k : 288.0),
+               float(d("boiling_k")), 0, 1, 0};   // crust: set once the scale is known
         Kernel::Layout layout;
-        layout.read_buffers = 6;
+        layout.read_buffers = 7;
         layout.written = 7;
         layout.uniforms = 1;
         Kernel surface(device, "rock_surface", layout);
+        Buffer climate_table(device, table.size() * sizeof(float));
+        climate_table.upload(table);
         Bindings b;
-        b.read_buffers = {&lattice, &height, &marks, &more, &noise, &climate_buf};
+        b.read_buffers = {&lattice, &height, &marks, &more, &noise, &climate_buf, &climate_table};
         b.written = {&albedo, &normal, &hcube, &orm, &emission, &detail, &detail2};
         b.uniforms = {{&u, sizeof u}};
         // The mean albedo (rock.albedo) is the ground's before heat: a hot
@@ -911,6 +1064,20 @@ BakedWorld bake_rocky(Device &device, const RockyDescription &desc, int size, Ro
             u.crust = float(LAVA_CRUST_ALBEDO * cold / d("albedo"));   // apply_look scales by albedo / cold
             surface.run_faces(b);
             heat_share = mean_luminance(albedo.read(), n) / std::max(cold, 1e-9);
+        } else if (climate > 0) {
+            // Likewise rock.albedo is the bare ground's: the climate's snow
+            // and sea ice brighten the world from it (a snowball is white,
+            // as the model's own ice albedo has it), not scaled away.
+            // The ground is scaled from the bare pass; the ice is painted so
+            // that, once scaled, it has ice's own albedo.
+            u.ice_off = 1;
+            surface.run_faces(b);
+            const double bare = std::max(mean_luminance(albedo.read(), n), 1e-9);
+            const double scale = d("albedo") / bare;   // apply_look's, for the bare ground
+            u.ice_off = 0;
+            u.ice_tone = float(ICE_LOOK_ALBEDO / 0.95 / scale);
+            surface.run_faces(b);
+            ice_share = mean_luminance(albedo.read(), n) / bare;
         } else {
             surface.run_faces(b);
         }
@@ -925,6 +1092,28 @@ BakedWorld bake_rocky(Device &device, const RockyDescription &desc, int size, Ro
     out.emission = emission.read();
     out.detail = detail.read();
     out.detail2 = detail2.read();
+    if (model_on) {
+        // The climate's shares, from the detail masks: ice over the world;
+        // desert (soil) and plants (grass and forest) over the land.
+        double w_all = 0, ice = 0, land = 0, soil = 0, plants = 0;
+        for (int f = 0, t = 0; f < 6; f++)
+            for (int j = 0; j < n; j++)
+                for (int i = 0; i < n; i++, t++) {
+                    const double w = cube_texel_solid_angle(i, j, n);
+                    const float *m1 = &out.detail[std::size_t(t) * 4], *m2 = &out.detail2[std::size_t(t) * 4];
+                    w_all += w;
+                    ice += w * m1[2];
+                    const double l = m1[0] + m1[1] + m1[2] + m1[3] + m2[0];
+                    if (out.height[std::size_t(t) * 4] >= float(sea * 1000.0)) {   // land
+                        land += w * l;
+                        soil += w * m1[1];
+                        plants += w * (m1[3] + m2[0]);
+                    }
+                }
+        st.ice_share = ice / w_all;
+        st.desert_share = land > 0 ? soil / land : 0;
+        st.plant_share = land > 0 ? plants / land : 0;
+    }
 
     // Clouds and dust storms.
     if (d("clouds") > 0 || d("dust_storms") > 0) {
@@ -938,7 +1127,12 @@ BakedWorld bake_rocky(Device &device, const RockyDescription &desc, int size, Ro
             int32_t cyclones;
             float pad0;
             float cyclone[4][4];   // xyz center, w signed angular radius (+N CCW, -S CW)
+            float eye[4];          // each cyclone's eye radius, radians
+            float comma[4][4];     // an extratropical storm: centre, signed angular radius (+ north)
+            int32_t commas;
+            float model, pad1, pad2;
         } u = {};
+        u.model = float(model_on ? 1 : 0);
         u.sea = float(sea), u.climate = float(climate), u.hadley = float(hadley), u.shift = float(sky.shift);
         u.monsoon = float(sky.on * std::clamp(sky.season, -1.0, 1.0));
         u.tidal_lock = float(d("tidally_locked") > 0.5 ? 1.0 : 0.0);
@@ -957,38 +1151,66 @@ BakedWorld bake_rocky(Device &device, const RockyDescription &desc, int size, Ro
             u.storm[k][0] = float(c.x), u.storm[k][1] = float(c.y), u.storm[k][2] = float(c.z);
             u.storm[k][3] = float(rng.uniform(0.25, 0.6));
         }
-        // Synoptic cyclones / hurricanes over warm & mid-latitude oceans on spinning wet worlds.
-        if (climate > 0.3 && d("clouds") > 0.15 && d("tidally_locked") < 0.5) {
-            int want = std::clamp(int(std::lround(2.0 + 2.0 * d("clouds"))), 2, 4);
-            for (int tries = 0; tries < 80 && u.cyclones < want; tries++) {
-                double lon = rng.uniform(0.0, 2.0 * PI);
-                double sgn = (u.cyclones & 1) == 0 ? 1.0 : -1.0;
-                double lat = sgn * rng.uniform(14.0, 48.0) * PI / 180.0;
-                Vec3 c{std::cos(lat) * std::cos(lon), std::sin(lat), std::cos(lat) * std::sin(lon)};
-                if (out.height[texel_of(c, n) * 4] > float(sea * 1000.0) + 50.0f)
-                    continue;
+        if (model_on && climate > 0.3 && d("clouds") > 0.15) {
+            // Tropical cyclones (Gray 1968; Emanuel 1986): over sea warmer than
+            // 26.5 C in its warm season, 5 to 20 degrees from the equator,
+            // more with more warm sea; cloud 300 to 600 km in radius, eyes 15 to 30 km.
+            std::vector<Vec3> sites;
+            double warm_km2 = 0;
+            for (int f = 0, t = 0; f < 6; f++)
+                for (int j = 0; j < n; j++)
+                    for (int i = 0; i < n; i++, t++) {
+                        const Vec3 dir = cube_texel_direction(f, i, j, n);
+                        const double lat = std::asin(std::clamp(dir.y, -1.0, 1.0)) * 180 / PI;
+                        if (std::abs(lat) < 5 || std::abs(lat) > 20 || out.height[std::size_t(t) * 4] > float(sea * 1000.0))
+                            continue;
+                        const auto b = std::size_t(std::clamp(int((lat + 90) / 180 * CLIMATE_BANDS), 0, CLIMATE_BANDS - 1));
+                        if (table[(b * TABLE_ROWS + CLIMATE_STEPS + 1) * 4] <= 299.65f)
+                            continue;
+                        sites.push_back(dir);
+                        warm_km2 += cube_texel_solid_angle(i, j, n) * R * R;
+                    }
+            const int want = sites.empty() ? 0 : std::clamp(int(std::lround(warm_km2 / 2.5e7)), 1, 4);
+            for (int tries = 0; tries < 200 && u.cyclones < want; tries++) {
+                const Vec3 c = sites[std::size_t(rng.uniform(0.0, double(sites.size()) - 1e-9))];
                 bool far = true;
-                for (int j = 0; j < u.cyclones; j++) {
-                    Vec3 prev{u.cyclone[j][0], u.cyclone[j][1], u.cyclone[j][2]};
-                    if (angle_between(c, prev) < 0.65)
-                        far = false;
-                }
+                for (int j = 0; j < u.cyclones; j++)
+                    far = far && angle_between(c, Vec3{u.cyclone[j][0], u.cyclone[j][1], u.cyclone[j][2]}) > 2500 / R;
                 if (!far)
                     continue;
-                double rad = rng.uniform(0.14, 0.24);
-                int idx = u.cyclones++;
+                const double radius_km = rng.uniform(300, 600), eye_km = rng.uniform(15, 30);
+                const int idx = u.cyclones++;
                 u.cyclone[idx][0] = float(c.x), u.cyclone[idx][1] = float(c.y), u.cyclone[idx][2] = float(c.z);
-                u.cyclone[idx][3] = float(sgn * rad);
+                u.cyclone[idx][3] = float((c.y >= 0 ? 1 : -1) * radius_km / R);
+                u.eye[idx] = float(eye_km / R);
+                st.cyclone_lat.push_back(std::asin(std::clamp(c.y, -1.0, 1.0)) * 180 / PI);
+                st.cyclone_eye_km = std::max(st.cyclone_eye_km, eye_km);
+            }
+            st.cyclones = u.cyclones;
+            // Extratropical storms: comma clouds in the storm tracks (~1.6 times
+            // the Hadley edge), 800 to 1200 km, either hemisphere.
+            const double track = 1.6 * hadley;
+            if (track < 75) {
+                u.commas = 2 + int(rng.uniform(0.0, 2.999));
+                for (int k = 0; k < u.commas; k++) {
+                    const double hemi = (k & 1) == 0 ? 1.0 : -1.0;
+                    const double lat = hemi * (track + rng.uniform(-5.0, 5.0)) * PI / 180, lon = rng.uniform(0.0, 2 * PI);
+                    const Vec3 c{std::cos(lat) * std::cos(lon), std::sin(lat), std::cos(lat) * std::sin(lon)};
+                    u.comma[k][0] = float(c.x), u.comma[k][1] = float(c.y), u.comma[k][2] = float(c.z);
+                    u.comma[k][3] = float(hemi * rng.uniform(800, 1200) / R);
+                }
             }
         }
         Cube clouds(device, n, Format::RGBA32F);
         Kernel::Layout layout;
-        layout.read_buffers = 4;
+        layout.read_buffers = 5;
         layout.written = 1;
         layout.uniforms = 1;
         Kernel kernel(device, "rock_clouds", layout);
+        Buffer cloud_table(device, table.size() * sizeof(float));
+        cloud_table.upload(table);
         Bindings b;
-        b.read_buffers = {&lattice, &height, &noise, &climate_buf};
+        b.read_buffers = {&lattice, &height, &noise, &climate_buf, &cloud_table};
         b.written = {&clouds};
         b.uniforms = {{&u, sizeof u}};
         kernel.run_faces(b);
@@ -1017,7 +1239,7 @@ BakedWorld bake_rocky(Device &device, const RockyDescription &desc, int size, Ro
     // Albedo to the world's mean, normals at true scale, the occlusion's
     // strength: the giants' finish (flow::apply_look).
     flow::GiantLook look;
-    look.bond = d("albedo") * heat_share;
+    look.bond = d("albedo") * heat_share * ice_share;
     look.contrast_floor = 0;
     flow::apply_look(out, look);
 

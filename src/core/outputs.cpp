@@ -210,7 +210,7 @@ std::vector<std::string> write_world(const World &world, const BakedWorld &b, co
             const std::vector<float> &map = w.*(m.data);
             if (map.empty())
                 continue;
-            for (int f = 0; f < CUBE_FACES; ++f) {
+            for (int f = 0; f < CUBE_FACES && opt.faces; ++f) {
                 std::string stem = world.name + "_" + prefix + m.name + "_" + CUBE_FACE_NAMES[f];
                 std::vector<float> face = face_of(map, w.size, f, opt.warped);
                 files.push_back(path_of(stem + ".png"));
@@ -233,7 +233,7 @@ std::vector<std::string> write_world(const World &world, const BakedWorld &b, co
 
     // Detail tiles, for close range: NAME_detail_MATERIAL_{albedo,normal}.png.
     DetailTiles tiles;
-    if (!b.detail.empty()) {
+    if (!b.detail.empty() && opt.faces) {
         auto r = world.numbers.find("body.radius_km");
         const double radius = r == world.numbers.end() ? 6371.0 : r->second;
         // The mask (NAME_detail) weights the ground's materials; the air, if
