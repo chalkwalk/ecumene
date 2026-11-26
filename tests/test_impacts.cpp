@@ -90,6 +90,39 @@ void air_edges()
     CHECK(std::isfinite(smallest_crater_km(300, 9.81)) && smallest_crater_km(300, 9.81) < 15);
 }
 
+// The flux falls over the system's life: a surface exposed for e in a system
+// of age A gathers N1(4.5 - A + e) - N1(4.5 - A) (the lunar chronology's
+// clock, its present at 4.5 Gyr). A young system is still in its heavy
+// bombardment; an old one has long had the steady tail.
+void young_system()
+{
+    for (double e : {1.0, 3.0, 4.5})
+        CHECK(std::abs(n1_exposed_per_km2(e, 4.5) / n1_per_km2(e) - 1) < 1e-12);
+    const double young = n1_exposed_per_km2(1, 1), recent = n1_exposed_per_km2(1, 4.5), old = n1_exposed_per_km2(1, 10);
+    std::fprintf(stderr, "young_system: 1 Gyr of exposure in a 1 Gyr system %.3g, the last Gyr of a 4.5 Gyr one %.3g, "
+                         "of a 10 Gyr one %.3g\n", young, recent, old);
+    CHECK(young > 100 * recent);
+    CHECK(std::abs(old / (8.38e-4 * 1) - 1) < 0.01);
+    // A sweep of the system's age, each surface as old as its system: never
+    // falling, and most of it in the first Gyr.
+    double last = 0;
+    for (double A = 0.1; A <= 6.01; A += 0.1) {
+        const double n = n1_exposed_per_km2(A, A);
+        CHECK(n >= last);
+        last = n;
+    }
+    CHECK(n1_exposed_per_km2(1, 1) > 0.9 * n1_exposed_per_km2(4.5, 4.5));
+    // Ages and the saturated window, in a young system: within its life.
+    for (double u : {0.0, 0.3, 0.99, 1.0}) {
+        const double a = sample_age_myr(u, 1, 1);
+        CHECK(a >= 0 && a <= 1000 + 1e-6);
+    }
+    CHECK(sample_age_myr(0.5, 1, 1) > 900);   // most of its craters date from its first ~100 Myr
+    const double w = effective_exposure_gyr(1, 1, 1);
+    std::fprintf(stderr, "young_system: a 1 Gyr system's saturated window %.3f Gyr\n", w);
+    CHECK(w > 0 && w < 1);
+}
+
 }   // namespace
 
 int main()
@@ -101,5 +134,6 @@ int main()
     saturated_window();
     air_survival();
     air_edges();
+    young_system();
     return test_result("impacts");
 }

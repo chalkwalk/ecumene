@@ -290,7 +290,7 @@ struct Crater {
 };
 
 struct CraterInputs {
-    double R = 1737, rate = 1, density = 1, slope = 2, largest_km = 1500, exposure_gyr = 4.5, smallest_air_km = 0;
+    double R = 1737, rate = 1, density = 1, slope = 2, largest_km = 1500, exposure_gyr = 4.5, system_gyr = 4.5, smallest_air_km = 0;
     uint32_t seed = 1;
 };
 
@@ -307,8 +307,9 @@ std::vector<Crater> crater_record(const CraterInputs &in, double rmin_drawn, dou
 {
     std::vector<Crater> out;
     const double R = in.R, slope = in.slope, rmax = std::min(in.largest_km, 2.4 * R) / 2;
-    const double exposure = effective_exposure_gyr(in.exposure_gyr, in.rate);
-    const double per1 = std::min(std::max(in.rate, 0.0) * n1_per_km2(in.exposure_gyr), saturation_n1_per_km2()) *
+    const double exposure = effective_exposure_gyr(in.exposure_gyr, in.rate, in.system_gyr);
+    const double per1 = std::min(std::max(in.rate, 0.0) * n1_exposed_per_km2(in.exposure_gyr, in.system_gyr),
+                                 saturation_n1_per_km2()) *
                         std::max(in.density, 0.0);
     const double area = 4 * PI * R * R;
     auto N = [&](double r) { return area * per1 * std::pow(2 * r, -slope); };
@@ -342,7 +343,7 @@ std::vector<Crater> crater_record(const CraterInputs &in, double rmin_drawn, dou
             cr.radius = std::pow(hs + rng.uniform() * (ls - hs), -1 / slope);
             double x = rng.normal(), y = rng.normal(), z = rng.normal();
             cr.c = normalized({x, y, z});
-            cr.age_myr = sample_age_myr(rng.uniform(), exposure);
+            cr.age_myr = sample_age_myr(rng.uniform(), exposure, in.system_gyr);
             const double through = rng.uniform(), parts = rng.uniform();
             cr.id = (j << 32) | (uint64_t(k) << 3);
             cr.luck = through;
@@ -694,7 +695,10 @@ BakedWorld bake_rocky(Device &device, const RockyDescription &desc, int size, Ro
     run_crust(n, height, marks, more, noise);
 
     double pixel = R * PI / 2 / n;
-    double rmin = std::max(2.5 * pixel, 1.0) * (1 + 1.5 * d("dust"));   // dust fills the small ones
+    // Craters are drawn down to about a texel in radius: the real record's
+    // small ones (the Moon has ~130k over 5 km) are its texture at any bake
+    // size; dust fills the small ones.
+    double rmin = std::max(1.2 * pixel, 1.0) * (1 + 1.5 * d("dust"));
     const double age_gyr = d("age_gyr");
     const double surface_gyr = d("surface_age_gyr") >= 0 ? d("surface_age_gyr") : age_gyr;
     st.surface_age_gyr = surface_gyr;
@@ -703,6 +707,7 @@ BakedWorld bake_rocky(Device &device, const RockyDescription &desc, int size, Ro
     cin.R = R, cin.rate = d("impact_rate"), cin.density = d("craters"), cin.slope = d("crater_slope");
     cin.largest_km = d("largest_basin"), cin.seed = desc.seed, cin.smallest_air_km = st.smallest_air_km;
     cin.exposure_gyr = history_on ? age_gyr : surface_gyr;
+    cin.system_gyr = age_gyr;
     std::vector<Crater> record = crater_record(cin, rmin, STATS_CRATER_KM / 2, &st.smallest_km);
     st.record_size = int(record.size());
     // The craters the history's grid can hold (four of its texels across)
@@ -814,16 +819,16 @@ BakedWorld bake_rocky(Device &device, const RockyDescription &desc, int size, Ro
     // the flood happens.
     if (surface_myr.empty())
         surface_myr.assign(texels, float(1000 * surface_gyr));
-    const double exposure_eff = effective_exposure_gyr(cin.exposure_gyr, cin.rate);
+    const double exposure_eff = effective_exposure_gyr(cin.exposure_gyr, cin.rate, cin.system_gyr);
     // rock.flood_time: the share of the record landed before the flood.
     bool floods = d("volcanism") > 0 || d("dichotomy") > 0;
-    const double flood_myr = sample_age_myr(1 - d("flood_time"), exposure_eff), rays_myr = d("rays") * 4500;
+    const double flood_myr = sample_age_myr(1 - d("flood_time"), exposure_eff, cin.system_gyr), rays_myr = d("rays") * 4500;
     const double degrade = d("degradation");
     std::vector<std::vector<int>> runs(1);
     const std::size_t NEVER = std::size_t(-1);
     std::size_t flood_before = NEVER;   // the run the flood comes before (rocky_planet.py: none without lava or lowlands)
     std::vector<int> bright;
-    double wear_sum[3] = {0, 0, 0}, wear_n[3] = {0, 0, 0};   // all, hard rock, soft beds
+    double wear_sum[3] = {0, 0, 0}, wear_n[3] = {0, 0, 0}, soft_sum = 0;   // all, hard rock, soft beds
     std::vector<float> buried;  // where the flood or the plain covered the ground
     std::vector<int> counted;   // the record's survivors over STATS_CRATER_KM, kept by their ground
     for (std::size_t k = 0; k < record.size(); k++) {
@@ -839,7 +844,12 @@ BakedWorld bake_rocky(Device &device, const RockyDescription &desc, int size, Ro
         // rock's hardness and loose cover; and by gardening, today's
         // degradation by age.
         double soft = 0;
-        double worn = degrade * cr.age_myr / 4500;
+        // Gardening: topographic diffusion by the rain of small impacts
+        // (Fassett & Thomson 2014: kappa ~5.5 m2/Myr on the Moon), wearing a
+        // crater as kappa t / D2 -- a 1 km crater on old mare is worn, a 20 km
+        // one barely; `degradation` over the Moon's scales it.
+        constexpr double GARDEN_KM2_MYR = 5.5e-6, GARDEN_FULL = 0.01, DEGRADE_MOON_KNOB = 0.6;
+        double worn = degrade / DEGRADE_MOON_KNOB * GARDEN_KM2_MYR * cr.age_myr / (GARDEN_FULL * 4 * cr.radius * cr.radius);
         if (!lowered.empty()) {
             const Rock kind = Rock(ground.rock[t]);
             const double weathered = smooth01(ground.regolith_km[t] / 0.002);
@@ -848,9 +858,14 @@ BakedWorld bake_rocky(Device &device, const RockyDescription &desc, int size, Ro
         }
         cr.wear = 1 - std::exp(-worn);
         cr.soft = soft;
-        cr.relax = d("ice") >= 0.5 ? smooth01(cr.age_myr / 1000) * smooth01((tmean - 70) / 60) : 0;
+        // An icy crust flows: the big old craters relax (Schenk 2002: Ganymede's
+        // and Callisto's craters shallow past ~30-60 km; palimpsests are the
+        // largest), faster where warmer; small ones keep their shape.
+        cr.relax = d("ice") >= 0.5 ? smooth01(cr.age_myr / 1000) * smooth01((tmean - 70) / 60) *
+                                         smooth01((2 * cr.radius - 40) / 80)
+                                   : 0;
         if (2 * cr.radius >= STATS_CRATER_KM) {
-            wear_sum[0] += cr.wear, wear_n[0]++;
+            wear_sum[0] += cr.wear, wear_n[0]++, soft_sum += cr.soft;
             if (!lowered.empty()) {
                 const Rock kind = Rock(ground.rock[t]);
                 const int c = kind == Rock::Basement || kind == Rock::Metamorphic ? 1 : kind == Rock::Sedimentary ? 2 : 0;
@@ -888,6 +903,7 @@ BakedWorld bake_rocky(Device &device, const RockyDescription &desc, int size, Ro
     if (floods && flood_before == NEVER)
         flood_before = runs.size();
     st.mean_wear = wear_sum[0] / std::max(wear_n[0], 1.0);
+    st.soft_mean = soft_sum / std::max(wear_n[0], 1.0);
     st.wear_hard = wear_sum[1] / std::max(wear_n[1], 1.0);
     st.wear_soft = wear_sum[2] / std::max(wear_n[2], 1.0);
 

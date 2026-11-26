@@ -221,7 +221,7 @@ plan, ending with the twins' and the drawn sheet's renders and a blind round.
 - [ ] 3b. Pass 1 for stagnant and episodic lids, and for worlds with plates then and a
       lid now (Venus, drawn worlds that lost their water): an old plate-made crust under
       the lid's resurfacing (the user, 2026-11-24)
-- [ ] Impacts in time (the user, 2026-11-24): an impact flux that falls over the
+- [x] Impacts in time (the user, 2026-11-24): an impact flux that falls over the
       system's life, a heavy early bombardment decaying roughly exponentially as the
       debris is swept up, then a low near-steady rate (the lunar chronology's shape),
       in place of today's fixed age curve. It sets how many craters a surface has and
@@ -234,6 +234,18 @@ plan, ending with the twins' and the drawn sheet's renders and a blind round.
       breaks up middling ones (Venus has no craters under ~3 km, and clusters of
       small ones), thin air (Mars) little; the scenarios showed fresh, water-filled
       craters on a wet plate world (drawn 39) and none on Mars younger than 4.5 Gyr
+      Built 2026-11-26 (`docs/superpowers/specs/2026-11-25-impacts-in-time-design.md`;
+      its blind round `2026-11-26-impacts` decides). Open:
+      - Earth's young sea floor keeps ~27 big craters (the spec said none; the
+        ocean filters small impactors only, Davison & Collins 2007): the user's call.
+      - Mars has ~23k craters over 20 km (real ~5-6k): its Noachian wet epoch
+        should wear them (item 5).
+      - Maria fill round basins, not the irregular lowlands; small craters read
+        lower in contrast than before; rays only on craters under ~1.1 Gyr.
+      - Crater lakes show only where craters are a few texels wide (wet worlds
+        with big old basins); Earth's are below the bake's scale.
+      - Mars's derived salt flats (`rock.salt`) whiten closed crater floors at
+        every latitude; real chloride deposits are small and few (round 2026-11-26).
 - [ ] 4. Pass 3's framework and Earth's agents: water and soil, ice
 - [ ] 5. Mars: lid tectonics by process, wind, frost, an early wet epoch
 - [ ] 6. Venus: episodic overturn, coronae, hot relaxation, gas weathering

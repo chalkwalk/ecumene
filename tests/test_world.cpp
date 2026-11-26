@@ -4,6 +4,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
+#include <cstring>
 #include <cstdlib>
 #include <filesystem>
 #include <string>
@@ -554,6 +555,24 @@ void derive_impacts(const std::string &dir)
     CHECK(earth.at("craters") == 1);
 }
 
+// derive_reports_impacts: the report says how old the surface is, the smallest
+// crater the air allows, and the craters over 20 km the flux gives it.
+void derive_reports_impacts(const std::string &dir)
+{
+    const std::string r = derive_report(load_world(dir + "/twins/venus_twin.toml"));
+    auto value = [&](const char *label) {
+        const auto at = r.find(label);
+        return at == std::string::npos ? -1.0 : std::atof(r.c_str() + r.find_first_of("0123456789", at + std::strlen(label)));
+    };
+    const double surface = value("surface age"), smallest = value("smallest crater"), over20 = value("craters over 20 km");
+    std::fprintf(stderr, "world: Venus twin's report, surface %.2f Gyr, smallest crater %.2f km, %.0f over 20 km\n",
+                 surface, smallest, over20);
+    CHECK(surface >= 0.3 && surface <= 0.8);
+    CHECK(std::abs(smallest / 3 - 1) < 0.1);
+    CHECK(over20 >= 150 && over20 <= 1500);
+    CHECK(r.find("smallest crater") != std::string::npos && r.find("(air)") != std::string::npos);
+}
+
 void derive_reports_model(const std::string &dir)
 {
     const std::string r = derive_report(load_world(dir + "/twins/earth_twin.toml"));
@@ -593,5 +612,7 @@ int main(int argc, char **argv)
         derive_reports_model(argv[1]);
     if (argc > 1)
         derive_impacts(argv[1]);
+    if (argc > 1)
+        derive_reports_impacts(argv[1]);
     return test_result("world");
 }

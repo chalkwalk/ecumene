@@ -176,7 +176,7 @@ if(BUILD_TESTING)
   target_include_directories(test_rocky PRIVATE tests)
   target_link_libraries(test_rocky PRIVATE ecumene_core ecumene_warnings)
   add_test(NAME rocky COMMAND test_rocky "${CMAKE_SOURCE_DIR}/worlds")
-  set_tests_properties(rocky PROPERTIES SKIP_RETURN_CODE 77)
+  set_tests_properties(rocky PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 3600)   # ~30 min: the twins, sweeps and bakes at 512
 
   add_executable(test_giant tests/test_giant.cpp)
   target_include_directories(test_giant PRIVATE tests)

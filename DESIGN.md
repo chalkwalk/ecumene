@@ -160,7 +160,7 @@ knobs it means to override, and `ecumene derive` shows each one as derived or se
 | From | Drives |
 |---|---|
 | internal heat: size and `body.tidal_heating` over the world's life, size and `body.age_gyr` now | `history.volcanism` and `history.tectonics` defaults; `volcanism`, `flood_time`, `shields`, `rift`, `continents` |
-| `body.age_gyr`, `history.crater_density`, resurfacing, air and water | `craters`, `degradation`, `rays` |
+| `body.age_gyr`, `history.crater_density` (a multiplier), `history.impact_rate`, resurfacing (as an age), tides | `age_gyr`, `surface_age_gyr`, `craters`, `impact_rate`, `degradation`, `rays` (an age); the air's and the sea's filter, and wear, come from the bake |
 | `composition.ice` (default: the ice line, from the airless temperature; tides drive it out) | `ice`, `albedo`; no silicate lava in an icy crust; smoother relief |
 | gravity | `roughness` |
 | air, water, temperature, `composition.atmosphere` | `dust`, `rust` (oxidising gas), `caps`, `clouds`, `dust_storms`, `valleys`, `erosion` |
@@ -220,6 +220,23 @@ erosion, dust and ice.
 - **Craters** follow a power-law size distribution up to saturation, with
   depth-to-diameter ratios, central peaks and rings by size, as
   `rocky_planet.py` and the asteroid generator's `geology.py` already do.
+  **Impacts in time** (2026-11-26, `src/rock/impacts.cpp`; the design is
+  `docs/superpowers/specs/2026-11-25-impacts-in-time-design.md`):
+  - the count comes from the lunar chronology (Neukum et al. 2001) over each
+    surface's exposure, capped at saturation, times `history.impact_rate`; every
+    crater has an age in Myr, and a place holds only craters younger than its
+    ground (young sea floor, a lid's last overturn, a flood's lava);
+  - the air (and the sea, as a column of water) sets the smallest crater (Venus
+    ~3 km) and breaks up those just above it into clusters of shallow pits;
+  - craters about four history pixels across and more are carved into the
+    terrain history at their time, melt-sheet floors and breccia rims, and from
+    then the history's rain, rivers, sediment, sea and belts shape them;
+  - the rest land after it, each worn by its place: the bedrock the history
+    lowered there and the sediment it laid down, over the crater's age, against
+    its depth; plus gardening by age on airless worlds. Soft targets make
+    shallower bowls; an icy crust's old, warm craters relax;
+  - a closed crater holds a lake to its spill point where its band's rain beats
+    open water's evaporation.
 - **Volcanism**: shields, calderas and plume deposits (Io); flood lavas.
 - **Ice shells**: crack networks and chaos terrain (Europa); convection cells in
   nitrogen ice (Pluto's Sputnik Planitia).

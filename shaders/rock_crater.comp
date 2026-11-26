@@ -77,7 +77,7 @@ void main()
     float target = B.y - (cluster ? 2.0 : 0.0), relax = B.z;
     float soft = 1.0 - wear;
     depth *= soft * (1.0 - 0.3 * target) * (1.0 - 0.8 * relax) * (cluster ? 0.5 : 1.0);
-    rim *= soft * (1.0 - 0.45 * age) * (1.0 - 0.4 * target) * (1.0 - relax) * (cluster ? 0.5 : 1.0);   // old rims erode faster than deep bowls
+    rim *= soft * (1.0 - 0.45 * wear) * (1.0 - 0.4 * target) * (1.0 - relax) * (cluster ? 0.5 : 1.0);   // old rims erode faster than deep bowls
 
     // The mean height of the surroundings (x < 3), in a fixed order.
     float sum = 0.0, count = 0.0;

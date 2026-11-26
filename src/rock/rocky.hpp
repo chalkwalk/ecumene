@@ -98,6 +98,7 @@ struct RockyStats {
     // (sedimentary) rock; the drawn craters older than 2 Gyr, as (x, y, z, radius km).
     double mean_wear = 0, wear_hard = 0, wear_soft = 0;
     std::vector<double> drawn_old;
+    double soft_mean = 0;    // the mean target softness of the craters over 20 km drawn after the history
     double lake_share = 0;   // the share of the surface under crater lakes
     int lakes = 0;           // craters holding one
     int lake_texels = 0;     // texels under them

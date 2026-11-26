@@ -63,7 +63,7 @@ uint64_t fnv(const std::vector<float> &v, uint64_t h = 1469598103934665603ull)
 }
 
 // The Moon at 96 before the climate stage (no water: untouched by it).
-constexpr uint64_t CLIMATE_OFF_GOLDEN = 0xc569f4b01db4fad5ull;   // impacts in time, Task 4: soft targets (Task 2: 0xdd39aacf2649051e; was 0x4faec2bed5e31d3a)
+constexpr uint64_t CLIMATE_OFF_GOLDEN = 0x009c26d2cc3f7ee9ull;   // impacts in time, Task 6: gardening by size, craters to a texel (Task 4: 0xc569f4b01db4fad5; Task 2: 0xdd39aacf2649051e; was 0x4faec2bed5e31d3a)
 
 // The mean luminance of the land texels mostly under plants (grass and forest).
 double plant_luminance(const BakedWorld &w)
@@ -320,6 +320,10 @@ void impacts_tests(Device &device, const std::string &worlds)
     CHECK(m.craters_20km > expect / 2 && m.craters_20km < expect * 2);
     CHECK(m.lowland_share > 0.02 && d_low <= d_high / 3);
     CHECK(m.bright > 0);
+    // moon_hard: the Moon's regolith is metres, its breccia lenses thin
+    // beside a 20 km crater's depth: its big craters strike hard targets.
+    std::fprintf(stderr, "moon_hard: mean target softness over 20 km %.2f\n", m.soft_mean);
+    CHECK(m.soft_mean < 0.2);
 
     // venus_count: ~1000 craters, half or so over 20 km; none under ~3 km.
     rock::RockyStats v;
@@ -339,17 +343,38 @@ void impacts_tests(Device &device, const std::string &worlds)
     // should still hold more craters than found, so not all of them).
     CHECK(e.young_sea_landed > 0 && e.craters_20km_young_sea <= 0.7 * e.young_sea_landed);
 
+    // earth_count: a few dozen big worn structures survive (Earth's record:
+    // ~70 known over 20 km, Earth Impact Database), drawn and carved.
+    std::fprintf(stderr, "earth_count: %d drawn + %d carved over 20 km\n", e.craters_20km, e.carved_alive);
+    CHECK(e.craters_20km + e.carved_alive >= 10 && e.craters_20km + e.carved_alive <= 100);
 
-    // age_monotone_bake: an older Mercury never has fewer.
-    int last = -1;
-    for (double age : {1.0, 2.0, 3.0, 4.5}) {
+    // mars_dichotomy: the southern highlands several times as cratered as the
+    // northern plains (Tanaka et al. 2014: the north resurfaced ~3.6 Gyr ago).
+    rock::RockyStats ma;
+    rock::bake_rocky(device, twin(worlds, "mars"), n, &ma);
+    const double low_share = std::clamp(ma.lowland_share, 1e-6, 1 - 1e-6);
+    const double high_d = (ma.craters_20km - ma.craters_20km_lowland) / (1 - low_share),
+                 low_d = ma.craters_20km_lowland / low_share;
+    std::fprintf(stderr, "mars_dichotomy: %d over 20 km, %d on the lowlands (%.2f of the surface); density ratio %.1f\n",
+                 ma.craters_20km, ma.craters_20km_lowland, ma.lowland_share, high_d / std::max(low_d, 1e-9));
+    CHECK(ma.lowland_share > 0.1 && high_d >= 3 * low_d);
+
+    // age_monotone_bake: an older Mercury never has fewer (beyond the draw's
+    // noise), and most of its craters come in its system's first Gyr, the
+    // heavy bombardment (a young system's flux, not the last Gyr of an old one).
+    // The surface is held as old as its system: the flux alone (a young,
+    // hot Mercury is otherwise still resurfacing, and its count is its lava's).
+    int last = -1, first = -1;
+    for (double age : {0.3, 1.0, 2.0, 3.0, 4.5}) {
         rock::RockyStats s;
-        rock::bake_rocky(device, twin(worlds, "mercury", {{"body.age_gyr", age}}), 64, &s);
+        rock::bake_rocky(device, twin(worlds, "mercury", {{"body.age_gyr", age}, {"rock.surface_age_gyr", age}}), 64, &s);
         std::fprintf(stderr, "age_monotone_bake: Mercury at %.1f Gyr: %d over 20 km\n", age, s.craters_20km);
-        CHECK(s.craters_20km >= last);
+        CHECK(s.craters_20km >= 0.9 * last);
+        if (age == 1.0)
+            first = s.craters_20km;
         last = s.craters_20km;
     }
-    CHECK(last > 0);
+    CHECK(last > 0 && first >= 0.8 * last);
 
     // record_bounded: a world 20000 km across keeps its record in hand.
     rock::RockyStats b;
@@ -512,12 +537,28 @@ void wear_tests(Device &device, const std::string &worlds)
     CHECK(wet.mean_wear > dry.mean_wear + 0.3);
 
     rock::RockyStats icy, rocky_;
-    const BakedWorld ice = rock::bake_rocky(device, twin(worlds, "callisto"), 256, &icy);
-    const BakedWorld rock_ = rock::bake_rocky(device, twin(worlds, "callisto", {{"rock.ice", 0}}), 256, &rocky_);
-    const double R = 2410.0, ri = mean_relief_m(ice, icy.drawn_old, R), rr = mean_relief_m(rock_, rocky_.drawn_old, R);
-    std::fprintf(stderr, "ice_relaxes: old craters' relief, icy %.0f m (%zu), rocky %.0f m (%zu)\n", ri,
-                 icy.drawn_old.size() / 4, rr, rocky_.drawn_old.size() / 4);
-    CHECK(icy.drawn_old.size() >= 40 && ri < 0.6 * rr);
+    const BakedWorld ice = rock::bake_rocky(device, twin(worlds, "callisto"), 512, &icy);
+    const BakedWorld rock_ = rock::bake_rocky(device, twin(worlds, "callisto", {{"rock.ice", 0}}), 512, &rocky_);
+    // Relaxation goes by size (Schenk 2002: Ganymede's and Callisto's craters
+    // shallow past ~30-60 km; palimpsests are the big old ones): the large
+    // relax, the small keep their shape.
+    auto sized = [](const std::vector<double> &c, double dmin, double dmax) {
+        std::vector<double> out;
+        for (std::size_t k = 0; k + 3 < c.size(); k += 4)
+            if (2 * c[k + 3] >= dmin && 2 * c[k + 3] < dmax)
+                out.insert(out.end(), c.begin() + long(k), c.begin() + long(k) + 4);
+        return out;
+    };
+    const double R = 2410.0;
+    const auto big_i = sized(icy.drawn_old, 120, 1e9), big_r = sized(rocky_.drawn_old, 120, 1e9);
+    const auto small_i = sized(icy.drawn_old, 0, 60), small_r = sized(rocky_.drawn_old, 0, 60);
+    const double bi = mean_relief_m(ice, big_i, R), br = mean_relief_m(rock_, big_r, R);
+    const double si = mean_relief_m(ice, small_i, R), sr = mean_relief_m(rock_, small_r, R);
+    std::fprintf(stderr, "ice_relaxes: old craters' relief, over 120 km icy %.0f m (%zu), rocky %.0f m (%zu); "
+                         "under 60 km icy %.0f m (%zu), rocky %.0f m (%zu)\n",
+                 bi, big_i.size() / 4, br, big_r.size() / 4, si, small_i.size() / 4, sr, small_r.size() / 4);
+    CHECK(big_i.size() >= 10 && bi < 0.6 * br);
+    CHECK(small_i.size() >= 40 && si > 0.75 * sr);
 }
 
 // Crater lakes (Task 5): a closed crater holds water to its spill point

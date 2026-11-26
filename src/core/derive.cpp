@@ -9,6 +9,7 @@
 #include "core/glow.hpp"
 #include "flow/giant.hpp"
 #include "flow/rings.hpp"
+#include "rock/impacts.hpp"
 #include "rock/rocky.hpp"
 
 namespace ecumene {
@@ -496,6 +497,28 @@ std::string derive_report(const World &world)
         const double g = number(world, "body.gravity", 1.6);
         add("%-26s %.0f km; basins relax toward %.1f km deep", "complex craters from", crater_transition_km(g),
             deepest_crater_km(g));
+        // Impacts in time (rock/impacts.hpp): the surface's age, the smallest
+        // crater the air lets through, and the craters over 20 km the flux
+        // gives it before the world wears them (the bake's own record).
+        const auto rv = rocky_description(world).values;
+        auto knob = [&](const char *k, double fallback) {
+            auto it = rv.find(k);
+            return it == rv.end() ? fallback : it->second;
+        };
+        const double age = knob("age_gyr", 4.5), surface = knob("surface_age_gyr", -1) >= 0 ? knob("surface_age_gyr", -1) : age;
+        const double rate = knob("impact_rate", 1), smallest = rock::smallest_crater_km(air, g);
+        const double body_km = number(world, "body.radius_km", 1737);
+        const double over20 = 4 * M_PI * body_km * body_km *
+                              std::min(rate * rock::n1_exposed_per_km2(knob("continents", 0) > 0 ? age : surface, age), rock::saturation_n1_per_km2()) *
+                              knob("craters", 1) * std::pow(20.0, -knob("crater_slope", 2)) *
+                              rock::air_survival_share(20, smallest);
+        if (knob("continents", 0) > 0)   // plates: each place's own, from the history
+            add("%-26s by place, 0 to %.1f Gyr (the history's: young sea floor, old cratons)", "surface age", age);
+        else
+            add("%-26s ~%.1f Gyr", "surface age", surface);
+        if (smallest > 0)
+            add("%-26s %.2g km (air)", "smallest crater", smallest);
+        add("%-26s ~%.0f before wear", "craters over 20 km", over20);
     }
     if (giant) {
         flow::GiantDescription d = giant_description(world);

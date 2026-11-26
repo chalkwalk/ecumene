@@ -24,23 +24,41 @@ double n1_per_km2(double exposure_gyr)
     return NEUKUM_A * std::expm1(NEUKUM_B * t) + NEUKUM_C * t;
 }
 
-double saturation_n1_per_km2() { return SATURATION_N1; }
-
-double craters_per_km2(double d_km, double exposure_gyr, double rate, double slope)
+namespace {
+// N1 on the lunar clock, T Gyr before its present: unclamped below 0 (the
+// steady tail, for systems older than 4.5 Gyr), clamped above at 4.5.
+double n1_clock(double T)
 {
-    return std::min(std::max(rate, 0.0) * n1_per_km2(exposure_gyr), SATURATION_N1) * std::pow(d_km, -slope);
+    T = std::min(T, CHRONOLOGY_MAX_GYR);
+    return NEUKUM_A * std::expm1(NEUKUM_B * T) + NEUKUM_C * T;
+}
+}   // namespace
+
+double n1_exposed_per_km2(double exposure_gyr, double system_gyr)
+{
+    const double A = std::max(system_gyr, 0.0), e = std::clamp(exposure_gyr, 0.0, A), now = CHRONOLOGY_MAX_GYR - A;
+    return std::max(0.0, n1_clock(now + e) - n1_clock(now));
 }
 
-double sample_age_myr(double u, double exposure_gyr)
+double saturation_n1_per_km2() { return SATURATION_N1; }
+
+double craters_per_km2(double d_km, double exposure_gyr, double rate, double slope, double system_gyr)
 {
-    const double t = std::clamp(exposure_gyr, 0.0, CHRONOLOGY_MAX_GYR), whole = n1_per_km2(t);
+    return std::min(std::max(rate, 0.0) * n1_exposed_per_km2(exposure_gyr, system_gyr), SATURATION_N1) *
+           std::pow(d_km, -slope);
+}
+
+double sample_age_myr(double u, double exposure_gyr, double system_gyr)
+{
+    const double t = std::clamp(exposure_gyr, 0.0, std::max(system_gyr, 0.0)),
+                 whole = n1_exposed_per_km2(t, system_gyr);
     if (whole <= 0)
         return 0;
     const double want = std::clamp(u, 0.0, 1.0) * whole;
     double lo = 0, hi = t;
     for (int i = 0; i < 50; i++) {
         const double mid = 0.5 * (lo + hi);
-        (n1_per_km2(mid) < want ? lo : hi) = mid;
+        (n1_exposed_per_km2(mid, system_gyr) < want ? lo : hi) = mid;
     }
     return 1000 * 0.5 * (lo + hi);
 }
@@ -62,14 +80,14 @@ double air_survival_share(double d_km, double smallest_km)
     return x * x * (3 - 2 * x);
 }
 
-double effective_exposure_gyr(double exposure_gyr, double rate)
+double effective_exposure_gyr(double exposure_gyr, double rate, double system_gyr)
 {
-    if (rate <= 0 || rate * n1_per_km2(exposure_gyr) <= SATURATION_N1)
+    if (rate <= 0 || rate * n1_exposed_per_km2(exposure_gyr, system_gyr) <= SATURATION_N1)
         return exposure_gyr;
-    double lo = 0, hi = std::min(exposure_gyr, CHRONOLOGY_MAX_GYR);
+    double lo = 0, hi = std::min(exposure_gyr, std::max(system_gyr, 0.0));
     for (int i = 0; i < 50; i++) {
         const double mid = 0.5 * (lo + hi);
-        (rate * n1_per_km2(mid) < SATURATION_N1 ? lo : hi) = mid;
+        (rate * n1_exposed_per_km2(mid, system_gyr) < SATURATION_N1 ? lo : hi) = mid;
     }
     return 0.5 * (lo + hi);
 }
