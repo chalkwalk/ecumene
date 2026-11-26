@@ -63,7 +63,7 @@ uint64_t fnv(const std::vector<float> &v, uint64_t h = 1469598103934665603ull)
 }
 
 // The Moon at 96 before the climate stage (no water: untouched by it).
-constexpr uint64_t CLIMATE_OFF_GOLDEN = 0xdd39aacf2649051eull;   // impacts in time, Task 2 (was 0x4faec2bed5e31d3a)
+constexpr uint64_t CLIMATE_OFF_GOLDEN = 0xc569f4b01db4fad5ull;   // impacts in time, Task 4: soft targets (Task 2: 0xdd39aacf2649051e; was 0x4faec2bed5e31d3a)
 
 // The mean luminance of the land texels mostly under plants (grass and forest).
 double plant_luminance(const BakedWorld &w)
