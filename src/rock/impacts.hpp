@@ -20,7 +20,14 @@ double sample_age_myr(double u, double exposure_gyr);
 // `gravity` (m/s2): linear in its column mass, Venus's ~3 km at 92 bar; 0 without air.
 double smallest_crater_km(double bar, double gravity);
 // Impactors whose crater would fall between the smallest and BREAKUP_SPAN
-// times it break up in the air and land as clusters.
-constexpr double BREAKUP_SPAN = 3;
+// times it are slowed and broken up by the air (Venus: 3 to ~30 km, the
+// shortfall below its rollover); the lower part of the span lands as clusters.
+constexpr double BREAKUP_SPAN = 10;
+// The share of craters `d_km` across the air lets through: 0 below the
+// smallest, rising (smooth in log d) to 1 at BREAKUP_SPAN times it.
+double air_survival_share(double d_km, double smallest_km);
+// The exposure a surface's visible craters span: its own, or, once the flux
+// has brought it to equilibrium, only the time since (older craters erased).
+double effective_exposure_gyr(double exposure_gyr, double rate);
 
 }   // namespace ecumene::rock

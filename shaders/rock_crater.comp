@@ -5,7 +5,8 @@
 // level touch no texel in common and the result is the serial one, exactly.
 //
 // A crater of radius r turns from a bowl into a flat floor with a central
-// peak above Dc = 20 km / (g / 1.62); age softens it. Inside, it replaces
+// peak above Dc = 20 km / (g / 1.62); wear (src/rock/rocky.cpp's, by its age
+// and place) softens it. Inside, it replaces
 // what was there, at the mean height of its surroundings.
 #extension GL_GOOGLE_include_directive : require
 #include "cube.glsl"
@@ -15,7 +16,7 @@
 
 const uint THREADS = 64u;
 layout(local_size_x = 64) in;
-layout(std430, set = 0, binding = 0) readonly buffer Craters { vec4 crater[]; };   // 2 a crater: (c, radius km), (age, ...)
+layout(std430, set = 0, binding = 0) readonly buffer Craters { vec4 crater[]; };   // 2 a crater: (c, radius km), (wear, softness, relax, age share)
 layout(std430, set = 0, binding = 1) readonly buffer Order { uint order[]; };      // crater indices, level by level
 layout(std430, set = 0, binding = 2) readonly buffer More { vec4 more[]; };        // .w: wobble
 layout(std430, set = 1, binding = 0) buffer Height { float height[]; };
@@ -25,7 +26,7 @@ layout(set = 2, binding = 1) uniform Params {
     uint uCraters;    // and how many
     float uR;         // world radius, km
     float uDc;        // simple-to-complex diameter, km
-    float uDegrade;   // degradation
+    float uPad0;
     int uN;           // texels a face (a kernel over items has no `size`)
     float uDeepest;   // depths ease toward this, km (Ecumene's own: relaxation)
 };
@@ -52,7 +53,7 @@ void main()
     uint id = order[uFirst + g];
     vec4 A = crater[2u * id], B = crater[2u * id + 1u];
     vec3 c = A.xyz;
-    float radius = A.w, age = B.x;
+    float radius = A.w, age = B.w, wear = B.x;
     float a = radius / uR, reach = 3.5 * a;
 
     // Per-crater geological variation (impact angle, target strength, infill):
@@ -69,7 +70,7 @@ void main()
     float raw = depth;
     depth = uDeepest * tanh(depth / uDeepest);
     float rim = 0.04 * (complex_ ? uDc * pow(D / uDc, 0.4) : D) * (depth / max(raw, 1e-6)) * mix(0.60, 1.40, u_r);
-    float soft = 1.0 - uDegrade * age;
+    float soft = 1.0 - wear;
     depth *= soft;
     rim *= soft * (1.0 - 0.45 * age);   // old rims erode faster than deep bowls
 

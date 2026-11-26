@@ -1,4 +1,5 @@
 #include "rock/rocky.hpp"
+#include "rock/impacts.hpp"
 
 #include <algorithm>
 #include <array>
@@ -75,6 +76,7 @@ constexpr double PI = 3.14159265358979323846;
 constexpr int LATTICE = 64;              // shaders/rock_noise.glsl
 constexpr double CRATER_R0_KM = 10;      // N(>r) is rocky_planet.py's at this smallest crater
 constexpr int MAX_CRATERS = 160000;      // rocky_planet.py's cap
+constexpr double STATS_CRATER_KM = 20;   // the stats count craters at least this wide
 constexpr double CRATER_REACH = 3.5;     // crater radii a crater can change (x < 3 with the rim's wobble)
 constexpr uint32_t CRATER_THREADS = 64;  // shaders/rock_crater.comp
 constexpr uint32_t MAX_GROUPS = 65535;   // workgroups in one dispatch
@@ -89,7 +91,11 @@ const std::vector<RockParam> PARAMS = {
     {"radius_km", 1700, 500, 3500, 200, 8000, true, false, true, "Size. Relief is real kilometres, so small worlds look rougher."},
     {"gravity", 1.6, 0.3, 4, 0.1, 12, true, false, true, "m/s^2. Weaker: larger craters stay simple bowls."},
     {"albedo", 0.12, 0.05, 0.4, 0.03, 0.9, true, false, true, "Mean albedo."},
-    {"craters", 0.8, 0.2, 1, 0, 1, false, false, true, "Crater cover: 1 saturated, an ancient surface; low, a young one."},
+    {"craters", 1, 0.5, 1, 0, 3, false, false, true, "The crater count over the impact flux's (1: as the flux gives)."},
+    {"impact_rate", 1, 0.5, 2, 0, 10, false, false, true, "history.impact_rate: the impact flux over the Moon's."},
+    {"surface_age_gyr", -1, -1, -1, -1, 13, false, false, true,
+     "The surface's age where no history sets it, Gyr (-1: the body's age); craters only younger land on it."},
+    {"age_gyr", 4.5, 4.5, 4.5, 0.01, 13, false, false, true, "body.age_gyr"},
     {"crater_slope", 2, 1.8, 2.2, 1.6, 2.6, false, false, true, "Size distribution, N(>D) ~ D^-this. Higher: more small craters."},
     {"largest_basin", 1500, 300, 2500, 100, 4000, true, false, true, "km across. Capped at a little over the radius."},
     {"degradation", 0.6, 0.3, 0.9, 0, 1, false, false, true, "How far age softens old craters."},
@@ -97,7 +103,7 @@ const std::vector<RockParam> PARAMS = {
     {"volcanism", 0.15, 0, 0.3, 0, 0.6, false, false, true, "Share of the world that lava fills."},
     {"flood_time", 0.6, 0.3, 0.85, 0.1, 0.95, false, false, true, "When, from 0 to 1 of the crater record. Late: lava with few craters on it."},
     {"mare_dark", 0.55, 0.2, 0.7, 0, 0.8, false, false, true, "How much darker lava is than the highlands."},
-    {"rays", 0.05, 0.01, 0.1, 0, 0.5, true, false, true, "Share of the record young enough to have rays and bright floors."},
+    {"rays", 0.24, 0.1, 0.3, 0, 0.5, true, false, true, "Rays and bright floors on craters younger than this share of 4.5 Gyr."},
     {"iron", 0.2, 0, 0.6, 0, 1, false, false, true, "Rock from grey to warm."},
     {"ice", 0, 0, 0, 0, 0.8, false, false, true, "Ice in the crust: craters dig up bright ice through a dark lag."},
     {"dichotomy", 0, 0, 0, 0, 1, false, false, true, "Low smooth plains over one hemisphere, km of drop / 4."},
@@ -273,36 +279,58 @@ double angle_between(const Vec3 &a, const Vec3 &b)
 
 struct Crater {
     Vec3 c;
-    double radius, age, keep_draw;
-    uint64_t id;   // shell << 32 | index in the shell: the same at every bake size
+    double radius = 0;      // km
+    double age_myr = 0;     // before the present
+    double wear = 0;        // 0 fresh to 1 gone
+    uint64_t id = 0;        // shell << 32 | index in the shell (x8, + fragment): the same at every bake size
+    bool cluster = false;   // a fragment of an impactor the air broke up
+    double luck = 0;        // its draw against the air's (and the sea's) filter
 };
 
+struct CraterInputs {
+    double R = 1737, rate = 1, density = 1, slope = 2, largest_km = 1500, exposure_gyr = 4.5, smallest_air_km = 0;
+    uint32_t seed = 1;
+};
+
+constexpr int MAX_RECORD = 400000;   // the CPU record (stats reach 20 km): its smallest rises past this
+
 // The crater record: shells of radius from the largest basin down, each with
-// its own random stream and the count N(>r) gives it, so the craters above
-// any radius do not depend on the smallest one drawn.
-std::vector<Crater> crater_record(double R, double craters, double slope, double largest, double rmin, uint32_t seed,
-                                  double *smallest)
+// its own random stream and the count the flux gives it (impacts.hpp), so the
+// craters above any radius do not depend on the smallest one drawn. Every
+// crater down to `rmin_record` (km, radius); `*smallest_drawn` is raised from
+// `rmin_drawn` until at most MAX_CRATERS lie above it. Ages from the flux over
+// the surface's visible exposure; the air lets through a share by size, and
+// breaks the smaller ones it lets through into clusters.
+std::vector<Crater> crater_record(const CraterInputs &in, double rmin_drawn, double rmin_record, double *smallest_drawn)
 {
     std::vector<Crater> out;
-    double rmax = std::min(largest, 2.4 * R) / 2;
-    auto N = [&](double r) { return craters * 1.2 * (R / r) * (R / r) * std::pow(r / CRATER_R0_KM, 2 - slope); };
+    const double R = in.R, slope = in.slope, rmax = std::min(in.largest_km, 2.4 * R) / 2;
+    const double exposure = effective_exposure_gyr(in.exposure_gyr, in.rate);
+    const double per1 = std::min(std::max(in.rate, 0.0) * n1_per_km2(in.exposure_gyr), saturation_n1_per_km2()) *
+                        std::max(in.density, 0.0);
+    const double area = 4 * PI * R * R;
+    auto N = [&](double r) { return area * per1 * std::pow(2 * r, -slope); };
     auto above = [&](double r) { return std::max(0.0, N(r) - N(rmax)); };
-    if (craters <= 0 || rmin >= rmax)
-        return out;
-    if (above(rmin) > MAX_CRATERS) {   // too many: raise the smallest
+    auto raise = [&](double rmin, double cap) {
+        if (above(rmin) <= cap)
+            return rmin;
         double lo = rmin, hi = rmax;
         for (int i = 0; i < 60; i++) {
             double mid = std::sqrt(lo * hi);
-            (above(mid) > MAX_CRATERS ? lo : hi) = mid;
+            (above(mid) > cap ? lo : hi) = mid;
         }
-        rmin = hi;
-    }
-    *smallest = rmin;
+        return hi;
+    };
+    rmin_drawn = raise(rmin_drawn, MAX_CRATERS);
+    rmin_record = raise(std::min(rmin_record, rmin_drawn), 0.98 * MAX_RECORD);   // room for the draw's scatter
+    *smallest_drawn = rmin_drawn;
+    if (per1 <= 0 || rmin_record >= rmax)
+        return out;
     for (uint64_t j = 0;; j++) {
         double hi = rmax / std::pow(2.0, double(j)), lo = hi / 2;
-        if (hi <= rmin)
+        if (hi <= rmin_record)
             break;
-        Rng rng(stream(seed, CRATER_SHELL, j));
+        Rng rng(stream(in.seed, CRATER_SHELL, j));
         double expect = above(lo) - above(hi);
         double whole = std::floor(expect);
         long count = long(whole) + (rng.uniform() < expect - whole ? 1 : 0);
@@ -312,18 +340,35 @@ std::vector<Crater> crater_record(double R, double craters, double slope, double
             cr.radius = std::pow(hs + rng.uniform() * (ls - hs), -1 / slope);
             double x = rng.normal(), y = rng.normal(), z = rng.normal();
             cr.c = normalized({x, y, z});
-            cr.age = std::pow(rng.uniform(), 0.7);
-            if (cr.radius > 0.25 * R)   // the great basins are all old
-                cr.age = std::max(cr.age, 0.75);
-            cr.keep_draw = rng.uniform();
-            cr.id = (j << 32) | uint64_t(k);
-            if (cr.radius >= rmin)
-                out.push_back(cr);
+            cr.age_myr = sample_age_myr(rng.uniform(), exposure);
+            const double through = rng.uniform(), parts = rng.uniform();
+            cr.id = (j << 32) | (uint64_t(k) << 3);
+            cr.luck = through;
+            if (through >= air_survival_share(2 * cr.radius, in.smallest_air_km) || cr.radius < rmin_record)
+                continue;
+            if (2 * cr.radius < std::sqrt(BREAKUP_SPAN) * in.smallest_air_km) {
+                // Broken up: 3 to 6 pieces, scattered within twice the radius.
+                const int pieces = 3 + int(parts * 4);
+                Rng frag(stream(in.seed, CRATER_SHELL, cr.id | 0x8000000000000000ull));
+                for (int f = 0; f < pieces; f++) {
+                    Crater p = cr;
+                    p.radius = cr.radius / std::sqrt(double(pieces));
+                    const Vec3 off = normalized({frag.normal(), frag.normal(), frag.normal()});
+                    const double reach = 2 * cr.radius / R * frag.uniform();
+                    p.c = normalized({cr.c.x + off.x * reach, cr.c.y + off.y * reach, cr.c.z + off.z * reach});
+                    p.id = cr.id | uint64_t(f + 1);
+                    p.cluster = true;
+                    if (p.radius >= rmin_record)
+                        out.push_back(p);
+                }
+                continue;
+            }
+            out.push_back(cr);
         }
     }
     // Oldest first.
     std::sort(out.begin(), out.end(), [](const Crater &a, const Crater &b) {
-        return a.age != b.age ? a.age > b.age : a.id < b.id;
+        return a.age_myr != b.age_myr ? a.age_myr > b.age_myr : a.id < b.id;
     });
     return out;
 }
@@ -395,9 +440,13 @@ double quantile(std::vector<float> v, double q)
 
 // World.flood: lava rises through the broad lows of the great basins, up to
 // `volcanism` of the world; with `dichotomy`, the lowlands become a plain.
+// `buried`, when given: where the flood or the plain covers the ground (0 to 1).
 void flood(std::vector<float> &h, std::vector<float> &marks, const std::vector<float> &more,
-           const std::vector<float> &noise, int n, double volcanism, double dichotomy)
+           const std::vector<float> &noise, int n, double volcanism, double dichotomy,
+           std::vector<float> *buried = nullptr)
 {
+    if (buried)
+        buried->assign(h.size(), 0.0f);
     const std::size_t texels = h.size();
     double mean = 0, var = 0;
     for (float x : h)
@@ -422,12 +471,16 @@ void flood(std::vector<float> &h, std::vector<float> &marks, const std::vector<f
         double lava = std::max(in * smooth01((low - h[t] + 0.3) / 0.6), in * in * 0.9);
         h[t] = float(h[t] * (1 - lava) + (low + 0.02 * noise[t * 4 + 1]) * lava);
         marks[t * 4] = float(std::max(double(marks[t * 4]), lava));
+        if (buried)
+            (*buried)[t] = float(lava);
     }
     if (dichotomy > 0) {   // lowlands buried under sediment and lava, a nearly flat plain
         std::vector<float> plain = box_faces(h, n, std::max(5, n / 30) | 1);
         for (std::size_t t = 0; t < texels; t++) {
             double w = 0.9 * more[t * 4 + 2];
             h[t] = float(h[t] * (1 - w) + plain[t] * w);
+            if (buried)
+                (*buried)[t] = std::max((*buried)[t], float(w / 0.9));
         }
     }
 }
@@ -550,6 +603,10 @@ BakedWorld bake_rocky(Device &device, const RockyDescription &desc, int size, Ro
     // 1b. The history: plates raise belts, rivers cut and fill over 200 Myr
     // on a grid of 256 a face (whatever the output), then carried to n.
     std::vector<float> state_map;   // the rock state, as a picture (keep_state)
+    // Each texel's surface age (Myr) and, with a history, its height and sea:
+    // the craters it can hold, and which lie under water.
+    std::vector<float> surface_myr, history_h;
+    double history_sea = -1e9;
     if (history_on) {
         constexpr int HISTORY_N = 256;
         HistoryInput in;
@@ -596,6 +653,9 @@ BakedWorld bake_rocky(Device &device, const RockyDescription &desc, int size, Ro
             held->key = key;
         }
         height.upload(past.height);
+        surface_myr = past.state.formed_myr;
+        history_h = past.height;
+        history_sea = past.sea_km;
         if (keep_state)
             state_map = state_colours(past.state);
     }
@@ -605,25 +665,54 @@ BakedWorld bake_rocky(Device &device, const RockyDescription &desc, int size, Ro
     // the flood happens.
     double pixel = R * PI / 2 / n;
     double rmin = std::max(2.5 * pixel, 1.0) * (1 + 1.5 * d("dust"));   // dust fills the small ones
-    std::vector<Crater> record = crater_record(R, d("craters"), d("crater_slope"), d("largest_basin"), rmin, desc.seed,
-                                               &st.smallest_km);
-    double flood_at = 1 - d("flood_time"), rays = d("rays");
+    const double age_gyr = d("age_gyr");
+    const double surface_gyr = d("surface_age_gyr") >= 0 ? d("surface_age_gyr") : age_gyr;
+    if (surface_myr.empty())
+        surface_myr.assign(texels, float(1000 * surface_gyr));
+    st.surface_age_gyr = surface_gyr;
+    st.smallest_air_km = smallest_crater_km(d("atmosphere_bar"), d("gravity"));
+    CraterInputs cin;
+    cin.R = R, cin.rate = d("impact_rate"), cin.density = d("craters"), cin.slope = d("crater_slope");
+    cin.largest_km = d("largest_basin"), cin.seed = desc.seed, cin.smallest_air_km = st.smallest_air_km;
+    cin.exposure_gyr = history_on ? age_gyr : surface_gyr;
+    std::vector<Crater> record = crater_record(cin, rmin, STATS_CRATER_KM / 2, &st.smallest_km);
+    st.record_size = int(record.size());
+    const double exposure_eff = effective_exposure_gyr(cin.exposure_gyr, cin.rate);
+    // rock.flood_time: the share of the record landed before the flood.
     bool floods = d("volcanism") > 0 || d("dichotomy") > 0;
+    const double flood_myr = sample_age_myr(1 - d("flood_time"), exposure_eff), rays_myr = d("rays") * 4500;
+    const double degrade = d("degradation");
     std::vector<std::vector<int>> runs(1);
     const std::size_t NEVER = std::size_t(-1);
     std::size_t flood_before = NEVER;   // the run the flood comes before (rocky_planet.py: none without lava or lowlands)
     std::vector<int> bright;
+    std::vector<float> buried;  // where the flood or the plain covered the ground
+    std::vector<int> counted;   // the record's survivors over STATS_CRATER_KM, kept by their ground
     for (std::size_t k = 0; k < record.size(); k++) {
-        const Crater &cr = record[k];
-        if (floods && flood_before == NEVER && cr.age < flood_at) {
+        Crater &cr = record[k];
+        cr.wear = std::clamp(degrade * cr.age_myr / 4500, 0.0, 1.0);   // Task 4 wears it by place
+        const std::size_t t = texel_of(cr.c, n);
+        if (cr.age_myr >= surface_myr[t])
+            continue;   // older than the ground it would lie on
+        if (!history_h.empty() && double(history_h[t]) < history_sea) {
+            // Under the sea: its water filters impactors as air does (a column
+            // of 10 g bar a km).
+            const double depth = history_sea - double(history_h[t]);
+            if (cr.luck >= air_survival_share(2 * cr.radius,
+                                              smallest_crater_km(d("atmosphere_bar") + 10 * d("gravity") * depth,
+                                                                 d("gravity"))))
+                continue;
+        }
+        if (2 * cr.radius >= STATS_CRATER_KM && cr.wear < 0.75)
+            counted.push_back(int(k));
+        if (cr.radius < st.smallest_km)
+            continue;   // in the record, too small to draw
+        if (floods && flood_before == NEVER && cr.age_myr < flood_myr) {
             flood_before = runs.size();
             runs.emplace_back();
         }
-        double keep = 1 - 0.75 * more_cpu[texel_of(cr.c, n) * 4 + 2];   // fewer on the lowlands
-        if (cr.keep_draw > keep && cr.age < 0.9)
-            continue;
         runs.back().push_back(int(k));
-        if (cr.age < rays && cr.radius < 0.1 * R)
+        if (cr.age_myr < rays_myr && cr.radius < 0.1 * R)
             bright.push_back(int(k));
     }
     if (floods && flood_before == NEVER)
@@ -634,7 +723,7 @@ BakedWorld bake_rocky(Device &device, const RockyDescription &desc, int size, Ro
         const Crater &cr = record[k];
         float *v = &crater_data[k * 8];
         v[0] = float(cr.c.x), v[1] = float(cr.c.y), v[2] = float(cr.c.z), v[3] = float(cr.radius);
-        v[4] = float(cr.age);
+        v[4] = float(cr.wear), v[5] = 0, v[6] = 0, v[7] = float(std::min(cr.age_myr / 4500, 1.0));
     }
     Buffer crater_buf(device, std::max<std::size_t>(16, crater_data.size() * sizeof(float)));
     if (!crater_data.empty())
@@ -663,10 +752,10 @@ BakedWorld bake_rocky(Device &device, const RockyDescription &desc, int size, Ro
     Kernel crater_kernel(device, "rock_crater", cl);
     struct {
         uint32_t first, craters;
-        float R, Dc, degrade;
+        float R, Dc, pad0;
         int32_t n;
         float deepest, pad;
-    } cu = {0, 0, float(R), float(crater_transition_km(d("gravity"))), float(d("degradation")), n,
+    } cu = {0, 0, float(R), float(crater_transition_km(d("gravity"))), 0, n,
             float(deepest_crater_km(d("gravity"))), 0};
     Bindings cb;
     cb.read_buffers = {&crater_buf, &order_buf, &more};
@@ -683,7 +772,7 @@ BakedWorld bake_rocky(Device &device, const RockyDescription &desc, int size, Ro
     report("crust");
     // Each crater's texels (its boxes), to bound the work in one submission.
     std::vector<double> work(record.size(), 0.0);
-    for (std::size_t k = 0; k < record.size(); k++)
+    for (uint32_t k : order)
         for (int f = 0; f < 6; f++) {
             std::array<int, 4> b = cap_box(f, record[k].c, CRATER_REACH * record[k].radius / R, n);
             work[k] += double(std::max(0, b[2] - b[0])) * double(std::max(0, b[3] - b[1]));
@@ -695,7 +784,7 @@ BakedWorld bake_rocky(Device &device, const RockyDescription &desc, int size, Ro
             report("craters");
         if (r == flood_before) {
             std::vector<float> h = height.read<float>(), m = marks.read<float>(), fl = noise.read<float>();
-            flood(h, m, more_cpu, fl, n, d("volcanism"), d("dichotomy"));
+            flood(h, m, more_cpu, fl, n, d("volcanism"), d("dichotomy"), &buried);
             height.upload(h);
             marks.upload(m);
             report("flood");
@@ -716,6 +805,34 @@ BakedWorld bake_rocky(Device &device, const RockyDescription &desc, int size, Ro
         }
     }
 
+    // The survivors: those on ground the flood buried after they formed are gone.
+    if (buried.empty()) {
+        buried.assign(texels, 0.0f);
+        for (std::size_t t = 0; t < texels; t++)
+            buried[t] = more_cpu[t * 4 + 2];
+    }
+    {
+        double low = 0, all = 0;
+        for (int f = 0, t = 0; f < 6; f++)
+            for (int j = 0; j < n; j++)
+                for (int i = 0; i < n; i++, t++) {
+                    const double a = cube_texel_solid_angle(i, j, n);
+                    all += a;
+                    low += a * (buried[std::size_t(t)] > 0.5f);
+                }
+        st.lowland_share = low / all;
+    }
+    for (int k : counted) {
+        const Crater &cr = record[std::size_t(k)];
+        const std::size_t t = texel_of(cr.c, n);
+        const bool lowland = buried[t] > 0.5f;
+        if (floods && lowland && cr.age_myr >= flood_myr)
+            continue;
+        st.craters_20km++;
+        st.craters_20km_lowland += lowland;
+        st.craters_20km_young_sea += !history_h.empty() && surface_myr[t] < 200 && double(history_h[t]) < history_sea;
+    }
+
     // Bright floors and rays.
     st.bright = int(bright.size());
     if (!bright.empty()) {
@@ -725,7 +842,7 @@ BakedWorld bake_rocky(Device &device, const RockyDescription &desc, int size, Ro
             float *v = &data[k * 64];
             double a = cr.radius / R, reach = (cr.radius > 8 ? 11 : 2.5) * a;
             v[0] = float(cr.c.x), v[1] = float(cr.c.y), v[2] = float(cr.c.z), v[3] = float(cr.radius);
-            v[4] = float(1 - cr.age / std::max(rays, 1e-6) * 0.8);
+            v[4] = float(1 - cr.age_myr / std::max(rays_myr, 1e-6) * 0.8);
             v[5] = float(a);
             v[6] = float(std::cos(std::min(reach, PI)));
             Rng rng(stream(desc.seed, RAY_STREAM, cr.id));

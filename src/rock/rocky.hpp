@@ -75,6 +75,14 @@ struct RockyStats {
     int cyclones = 0;
     double cyclone_eye_km = 0;
     std::vector<double> cyclone_lat;
+    // Impacts in time: the craters at least 20 km across that survive (kept by
+    // their surface's age, worn under 0.75), those of them on the lowlands and
+    // on sea floor younger than 200 Myr, the lowlands' share of the sphere, the
+    // surface's age where no history gives one, the smallest crater the air
+    // lets through (km across), and the CPU record's size.
+    int craters_20km = 0, craters_20km_lowland = 0, craters_20km_young_sea = 0;
+    double lowland_share = 0, surface_age_gyr = 0, smallest_air_km = 0;
+    int record_size = 0;
 };
 
 // The climate model's global mean, K, for this description with Earth's

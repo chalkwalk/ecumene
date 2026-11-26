@@ -29,7 +29,8 @@
 | `composition.ice` | number |  | 0 to 1 | Ice in the crust, 0 rock to 1 ice. Default: from how cold the world is without air (the ice line), less with tidal heating. Brightens the crust and softens its relief and craters. |
 | `history.water_lost` | number | km | 0 to 500 | Water lost since the world's early epochs, as a global layer. Unset: from size, gravity, light and age. The early passes run with it: an early wet Mars. *Not yet used.* |
 | `history.air_lost` | number | bar | 0 to 100 | Air lost since the world's early epochs. Unset: from size, gravity, light and age. The early passes run with it: a thicker early air on a small world. *Not yet used.* |
-| `history.crater_density` | number |  | 0 to 1 | Craters the world has met, 0 none to 1 saturated, before resurfacing. Default: from the age. |
+| `history.crater_density` | number |  | 0 to 3 | The crater count over what the impact flux gives (1). Default: 1. |
+| `history.impact_rate` | number |  | 0 to 10 | The impact flux over the Moon's (the lunar chronology's shape, Neukum et al. 2001). Default: 1. |
 | `history.volcanism` | number |  | 0 to 1 | How much the interior has erupted over the world's life. Default: from its size and tidal heating. |
 | `history.tectonics` | number |  | 0 to 1 | Plate tectonics: continents, and craters recycled. Default: a hot interior with water. |
 | `giant.family` | text |  |  | The cloud family: methane, ammonia, water, clear, alkali, silicate, sulfuric or hydrocarbon. Default: from the temperature. |
@@ -99,7 +100,10 @@
 | `giant.ring_spokes` | number |  | 0 to 1 | Dark radial spokes at synchronous orbit, if that lies in the ring. Needs the patched lab. |
 | `giant.ring_stain` | number |  | -1 to 1 | What darkens it: -1 grey carbon, +1 red organics. |
 | `rock.albedo` | number |  | 0.03 to 0.9 | Mean albedo. |
-| `rock.craters` | number |  | 0 to 1 | Crater cover: 1 saturated, an ancient surface; low, a young one. |
+| `rock.craters` | number |  | 0 to 3 | The crater count over the impact flux's (1: as the flux gives). |
+| `rock.impact_rate` | number |  | 0 to 10 | history.impact_rate: the impact flux over the Moon's. |
+| `rock.surface_age_gyr` | number |  | -1 to 13 | The surface's age where no history sets it, Gyr (-1: the body's age); craters only younger land on it. |
+| `rock.age_gyr` | number |  | 0.01 to 13 | body.age_gyr |
 | `rock.crater_slope` | number |  | 1.6 to 2.6 | Size distribution, N(>D) ~ D^-this. Higher: more small craters. |
 | `rock.largest_basin` | number | km | 100 to 4000 | km across. Capped at a little over the radius. |
 | `rock.degradation` | number |  | 0 to 1 | How far age softens old craters. |
@@ -107,7 +111,7 @@
 | `rock.volcanism` | number |  | 0 to 0.6 | Share of the world that lava fills. |
 | `rock.flood_time` | number |  | 0.1 to 0.95 | When, from 0 to 1 of the crater record. Late: lava with few craters on it. |
 | `rock.mare_dark` | number |  | 0 to 0.8 | How much darker lava is than the highlands. |
-| `rock.rays` | number |  | 0 to 0.5 | Share of the record young enough to have rays and bright floors. |
+| `rock.rays` | number |  | 0 to 0.5 | Rays and bright floors on craters younger than this share of 4.5 Gyr. |
 | `rock.iron` | number |  | 0 to 1 | Rock from grey to warm. |
 | `rock.ice` | number |  | 0 to 0.8 | Ice in the crust: craters dig up bright ice through a dark lag. |
 | `rock.dichotomy` | number |  | 0 to 1 | Low smooth plains over one hemisphere, km of drop / 4. |

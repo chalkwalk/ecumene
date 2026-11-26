@@ -52,4 +52,26 @@ double smallest_crater_km(double bar, double gravity)
     return VENUS_SMALLEST_KM * (bar / std::max(gravity, 0.01)) / VENUS_COLUMN;
 }
 
+double air_survival_share(double d_km, double smallest_km)
+{
+    if (smallest_km <= 0)
+        return 1;
+    if (d_km <= smallest_km)
+        return 0;
+    const double x = std::min(std::log(d_km / smallest_km) / std::log(BREAKUP_SPAN), 1.0);
+    return x * x * (3 - 2 * x);
+}
+
+double effective_exposure_gyr(double exposure_gyr, double rate)
+{
+    if (rate <= 0 || rate * n1_per_km2(exposure_gyr) <= SATURATION_N1)
+        return exposure_gyr;
+    double lo = 0, hi = std::min(exposure_gyr, CHRONOLOGY_MAX_GYR);
+    for (int i = 0; i < 50; i++) {
+        const double mid = 0.5 * (lo + hi);
+        (rate * n1_per_km2(mid) < SATURATION_N1 ? lo : hi) = mid;
+    }
+    return 0.5 * (lo + hi);
+}
+
 }   // namespace ecumene::rock

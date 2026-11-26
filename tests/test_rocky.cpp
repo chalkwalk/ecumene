@@ -4,6 +4,7 @@
 // small bake has the large one's terrain, and the maps are well formed.
 
 #include <algorithm>
+#include <chrono>
 #include <cmath>
 #include <map>
 #include <string>
@@ -16,6 +17,7 @@
 #include "core/cube.hpp"
 #include "core/world.hpp"
 #include "rock/history.hpp"
+#include "rock/impacts.hpp"
 #include "rock/rocky.hpp"
 
 using namespace ecumene;
@@ -61,7 +63,7 @@ uint64_t fnv(const std::vector<float> &v, uint64_t h = 1469598103934665603ull)
 }
 
 // The Moon at 96 before the climate stage (no water: untouched by it).
-constexpr uint64_t CLIMATE_OFF_GOLDEN = 0x4faec2bed5e31d3aull;   // at the plan's BASE, f624966
+constexpr uint64_t CLIMATE_OFF_GOLDEN = 0xdd39aacf2649051eull;   // impacts in time, Task 2 (was 0x4faec2bed5e31d3a)
 
 // The mean luminance of the land texels mostly under plants (grass and forest).
 double plant_luminance(const BakedWorld &w)
@@ -287,6 +289,74 @@ void review_fix_tests(Device &device, const std::string &worlds)
     CHECK(worst < 1e-3);
 }
 
+rock::RockyDescription twin(const std::string &worlds, const std::string &name,
+                            const std::map<std::string, double> &set = {})
+{
+    World w = load_world(worlds + "/twins/" + name + "_twin.toml");
+    for (const auto &[k, v] : set)
+        w.numbers[k] = v;
+    return rocky_description(w);
+}
+
+// Impacts in time (Task 2): craters from the lunar flux, kept by the age of
+// the surface they land on, through the air.
+void impacts_tests(Device &device, const std::string &worlds)
+{
+    const int n = 256;
+    // moon_like: the highlands saturated (Head et al. 2010 count ~5200 over
+    // 20 km), the maria a few times fewer, rays on the young.
+    rock::RockyStats m;
+    rock::bake_rocky(device, twin(worlds, "moon"), n, &m);
+    const double area = 4 * M_PI * 1737.0 * 1737.0;
+    const double high = std::max(1 - m.lowland_share, 1e-9) * area, low = std::max(m.lowland_share, 1e-9) * area;
+    const double expect = rock::craters_per_km2(20, 4.5, 1, 2) * high;
+    const double d_high = (m.craters_20km - m.craters_20km_lowland) / high, d_low = m.craters_20km_lowland / low;
+    std::fprintf(stderr,
+                 "moon_like: %d over 20 km (expected ~%.0f on the highlands), lowland share %.2f, density highland "
+                 "%.2e lowland %.2e, bright %d\n",
+                 m.craters_20km, expect, m.lowland_share, d_high, d_low, m.bright);
+    CHECK(m.craters_20km > expect / 2 && m.craters_20km < expect * 2);
+    CHECK(m.lowland_share > 0.02 && d_low <= d_high / 3);
+    CHECK(m.bright > 0);
+
+    // venus_count: ~1000 craters, half or so over 20 km; none under ~3 km.
+    rock::RockyStats v;
+    rock::bake_rocky(device, twin(worlds, "venus"), n, &v);
+    std::fprintf(stderr, "venus_count: %d over 20 km, surface %.2f Gyr, smallest the air allows %.2f km\n",
+                 v.craters_20km, v.surface_age_gyr, v.smallest_air_km);
+    CHECK(v.craters_20km >= 150 && v.craters_20km <= 700);
+    CHECK(std::abs(v.smallest_air_km / 3 - 1) < 0.1);
+
+    // earth_seafloor: no crater on the young sea floor.
+    rock::RockyStats e;
+    rock::bake_rocky(device, twin(worlds, "earth"), n, &e);
+    std::fprintf(stderr, "earth_seafloor: %d over 20 km, %d on sea floor under 200 Myr\n", e.craters_20km,
+                 e.craters_20km_young_sea);
+    // The deep sea filters most impactors (as thick air does) and the rest
+    // land on floor that is soon buried: a few at most.
+    CHECK(e.craters_20km_young_sea <= std::max(2, e.craters_20km / 20));
+
+    // age_monotone_bake: an older Mercury never has fewer.
+    int last = -1;
+    for (double age : {1.0, 2.0, 3.0, 4.5}) {
+        rock::RockyStats s;
+        rock::bake_rocky(device, twin(worlds, "mercury", {{"body.age_gyr", age}}), 64, &s);
+        std::fprintf(stderr, "age_monotone_bake: Mercury at %.1f Gyr: %d over 20 km\n", age, s.craters_20km);
+        CHECK(s.craters_20km >= last);
+        last = s.craters_20km;
+    }
+    CHECK(last > 0);
+
+    // record_bounded: a world 20000 km across keeps its record in hand.
+    rock::RockyStats b;
+    const auto t0 = std::chrono::steady_clock::now();
+    rock::bake_rocky(device, twin(worlds, "mercury", {{"body.radius_km", 20000}, {"body.gravity", 12}, {"rock.surface_age_gyr", 4.5}}), 64, &b);
+    const double secs = std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
+    std::fprintf(stderr, "record_bounded: %d in the record, bake %.1f s\n", b.record_size, secs);
+    CHECK(b.record_size > 0 && b.record_size <= 400000);
+    CHECK(secs < 20);
+}
+
 double cloud_cover(const BakedWorld &w)
 {
     double c = 0;
@@ -465,6 +535,10 @@ int main(int argc, char **argv)
     }
     std::fprintf(stderr, "rocky: on %s (%s)\n", device->name().c_str(), device->driver().c_str());
     const bool only_climate = argc > 2 && std::string(argv[2]) == "climate";
+    if (argc > 2 && std::string(argv[2]) == "impacts") {
+        impacts_tests(*device, argv[1]);
+        return test_result("rocky impacts");
+    }
     if (argc > 2 && std::string(argv[2]) == "longitude") {   // the quick part, while working on it
         longitude_tests(*device, argv[1]);
         held_history_tests(*device, argv[1]);
@@ -576,7 +650,8 @@ int main(int argc, char **argv)
     double s0 = spread(clear), s1 = spread(thin), s2 = spread(mid), s3 = spread(thick);
     std::fprintf(stderr, "rocky: albedo spread under 0, 1, 4, 100 bar: %.4f %.4f %.4f %.4f\n", s0, s1, s2, s3);
     CHECK(s0 > s1 && s1 > s2 && s2 > s3 && s3 < 1e-4);
-    CHECK(thick.height == clear.height);
+    // Thin air leaves the ground as it is; thick air stops small impactors (impacts.hpp), by design.
+    CHECK(thin.height == clear.height);
     // As layers: the surface is the airless one's, the air a layer over it
     // that composes to the baked-down maps.
     BakedWorld layered = at(4, false);

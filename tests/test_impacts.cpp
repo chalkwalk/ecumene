@@ -57,6 +57,27 @@ void age_edges()
     }
 }
 
+// A saturated surface shows only the craters since its record reached
+// equilibrium: the Moon's highlands since ~4.0-4.1 Gyr.
+void saturated_window()
+{
+    const double moon = effective_exposure_gyr(4.5, 1), young = effective_exposure_gyr(1, 1);
+    std::fprintf(stderr, "saturated_window: Moon %.3f Gyr, a 1 Gyr surface %.3f Gyr\n", moon, young);
+    CHECK(moon > 3.9 && moon < 4.2);
+    CHECK(std::abs(young - 1) < 1e-9);
+    CHECK(effective_exposure_gyr(4.5, 0) == 4.5);
+}
+
+// The air's toll: none below the smallest crater, all from 10 times it.
+void air_survival()
+{
+    CHECK(air_survival_share(2.9, 3) == 0);
+    CHECK(air_survival_share(31, 3) == 1);
+    const double mid = air_survival_share(9.5, 3);
+    CHECK(mid > 0.2 && mid < 0.8);
+    CHECK(air_survival_share(0.001, 0) == 1);
+}
+
 void air_edges()
 {
     std::fprintf(stderr, "air_edges: smallest crater Venus %.3g km, Earth %.3g km, Mars %.3g km, 300 bar %.3g km\n",
@@ -77,6 +98,8 @@ int main()
     age_monotone();
     ages_early();
     age_edges();
+    saturated_window();
+    air_survival();
     air_edges();
     return test_result("impacts");
 }

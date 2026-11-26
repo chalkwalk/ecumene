@@ -142,8 +142,10 @@ const std::vector<Param> &world_params()
          "Air lost since the world's early epochs. Unset: from size, gravity, light and age. The early passes "
          "run with it: a thicker early air on a small world.",
          false},
-        {"history.crater_density", K::Number, "", 0, 1,
-         "Craters the world has met, 0 none to 1 saturated, before resurfacing. Default: from the age.", true},
+        {"history.crater_density", K::Number, "", 0, 3,
+         "The crater count over what the impact flux gives (1). Default: 1.", true},
+        {"history.impact_rate", K::Number, "", 0, 10,
+         "The impact flux over the Moon's (the lunar chronology's shape, Neukum et al. 2001). Default: 1.", true},
         {"history.volcanism", K::Number, "", 0, 1,
          "How much the interior has erupted over the world's life. Default: from its size and tidal heating.",
          true},
