@@ -70,9 +70,14 @@ void main()
     float raw = depth;
     depth = uDeepest * tanh(depth / uDeepest);
     float rim = 0.04 * (complex_ ? uDc * pow(D / uDc, 0.4) : D) * (depth / max(raw, 1e-6)) * mix(0.60, 1.40, u_r);
+    // The target and its flow: soft beds and regolith make shallower bowls
+    // with lower rims; an icy crust's old craters relax toward palimpsests;
+    // a broken-up impactor's pieces dig shallow pits.
+    bool cluster = B.y >= 1.5;
+    float target = B.y - (cluster ? 2.0 : 0.0), relax = B.z;
     float soft = 1.0 - wear;
-    depth *= soft;
-    rim *= soft * (1.0 - 0.45 * age);   // old rims erode faster than deep bowls
+    depth *= soft * (1.0 - 0.3 * target) * (1.0 - 0.8 * relax) * (cluster ? 0.5 : 1.0);
+    rim *= soft * (1.0 - 0.45 * age) * (1.0 - 0.4 * target) * (1.0 - relax) * (cluster ? 0.5 : 1.0);   // old rims erode faster than deep bowls
 
     // The mean height of the surroundings (x < 3), in a fixed order.
     float sum = 0.0, count = 0.0;

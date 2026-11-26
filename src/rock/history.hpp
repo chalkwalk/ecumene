@@ -83,6 +83,8 @@ struct History {
     // purpose. 0: not made yet.
     uint64_t key = 0;
     std::vector<Carved> carved;    // each carve's state at the end
+    std::vector<float> lowered_km; // the bedrock worn away over pass 2 (its 200 Myr), km, at out_n
+    std::vector<float> buried_km;  // what was laid down over it in that time, km, at out_n
 };
 
 History run_history(const HistoryInput &in);

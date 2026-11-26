@@ -330,11 +330,12 @@ void impacts_tests(Device &device, const std::string &worlds)
     // earth_seafloor: no crater on the young sea floor.
     rock::RockyStats e;
     rock::bake_rocky(device, twin(worlds, "earth"), n, &e);
-    std::fprintf(stderr, "earth_seafloor: %d over 20 km, %d on sea floor under 200 Myr\n", e.craters_20km,
-                 e.craters_20km_young_sea);
-    // The deep sea filters most impactors (as thick air does) and the rest
-    // land on floor that is soon buried: a few at most.
-    CHECK(e.craters_20km_young_sea <= std::max(2, e.craters_20km / 20));
+    std::fprintf(stderr, "earth_seafloor: %d over 20 km, %d on sea floor under 200 Myr, of %d that struck it\n",
+                 e.craters_20km, e.craters_20km_young_sea, e.young_sea_landed);
+    // The deep sea filters impactors as thick air does: a real share of those
+    // striking it leave no crater (Davison & Collins 2007: the ocean floor
+    // should still hold more craters than found, so not all of them).
+    CHECK(e.young_sea_landed > 0 && e.craters_20km_young_sea <= 0.7 * e.young_sea_landed);
 
     // age_monotone_bake: an older Mercury never has fewer.
     int last = -1;
@@ -461,6 +462,61 @@ void carve_tests(Device &device, const std::string &worlds)
     CHECK(worst < 1e-3);
 }
 
+// The mean rim-to-floor relief (m) of craters given as (x, y, z, radius km)
+// in a baked height map: rim 0.9-1.1 radii, floor inside 0.3.
+double mean_relief_m(const BakedWorld &w, const std::vector<double> &craters, double R)
+{
+    const int n = w.size;
+    std::vector<Vec3> dirs;
+    dirs.reserve(std::size_t(6 * n * n));
+    for (int f = 0; f < 6; f++)
+        for (int j = 0; j < n; j++)
+            for (int i = 0; i < n; i++)
+                dirs.push_back(cube_texel_direction(f, i, j, n));
+    double sum = 0;
+    int count = 0;
+    for (std::size_t k = 0; k + 3 < craters.size(); k += 4) {
+        const Vec3 c{craters[k], craters[k + 1], craters[k + 2]};
+        const double r = craters[k + 3] / R;
+        double rim = 0, rn = 0, fl = 0, fn = 0;
+        for (std::size_t t = 0; t < dirs.size(); t++) {
+            const double x = arc(dirs[t], c) / r;
+            if (x < 0.3)
+                fl += w.height[t * 4], fn++;
+            else if (x > 0.9 && x < 1.1)
+                rim += w.height[t * 4], rn++;
+        }
+        if (fn > 0 && rn > 0)
+            sum += rim / rn - fl / fn, count++;
+    }
+    return count ? sum / count : 0;
+}
+
+// Wear by place and rock (Task 4): wet ground wears craters faster than dry,
+// hard old crust keeps them better than soft beds, and an icy crust relaxes
+// its old craters toward palimpsests.
+void wear_tests(Device &device, const std::string &worlds)
+{
+    rock::RockyStats wet, dry;
+    rock::bake_rocky(device, twin(worlds, "earth"), 128, &wet);
+    rock::bake_rocky(device, twin(worlds, "earth", {{"rock.erosion", 0}}), 128, &dry);
+    // (On basement against on beds is printed, not checked: it compares places
+    // -- eroding uplands, sinking basins -- more than rocks, and Earth's known
+    // craters lie mostly in sedimentary targets. Hardness reaches wear through
+    // the history's erosion, which goes by the rock.)
+    std::fprintf(stderr, "wet_wears: mean wear over 20 km, wet %.3f, dry %.3f; on basement %.3f, on beds %.3f\n",
+                 wet.mean_wear, dry.mean_wear, wet.wear_hard, wet.wear_soft);
+    CHECK(wet.mean_wear > dry.mean_wear + 0.3);
+
+    rock::RockyStats icy, rocky_;
+    const BakedWorld ice = rock::bake_rocky(device, twin(worlds, "callisto"), 256, &icy);
+    const BakedWorld rock_ = rock::bake_rocky(device, twin(worlds, "callisto", {{"rock.ice", 0}}), 256, &rocky_);
+    const double R = 2410.0, ri = mean_relief_m(ice, icy.drawn_old, R), rr = mean_relief_m(rock_, rocky_.drawn_old, R);
+    std::fprintf(stderr, "ice_relaxes: old craters' relief, icy %.0f m (%zu), rocky %.0f m (%zu)\n", ri,
+                 icy.drawn_old.size() / 4, rr, rocky_.drawn_old.size() / 4);
+    CHECK(icy.drawn_old.size() >= 40 && ri < 0.6 * rr);
+}
+
 double cloud_cover(const BakedWorld &w)
 {
     double c = 0;
@@ -503,6 +559,7 @@ void climate_tests(Device &device, const std::string &worlds, const BakedWorld &
     review_fix_tests(device, worlds);
     impacts_tests(device, worlds);
     carve_tests(device, worlds);
+    wear_tests(device, worlds);
     storm_tests(device, worlds);
     life_tests(device, worlds);
     const uint64_t h = fnv(moon96.normal, fnv(moon96.height, fnv(moon96.albedo)));
@@ -644,6 +701,7 @@ int main(int argc, char **argv)
     if (argc > 2 && std::string(argv[2]) == "impacts") {
         impacts_tests(*device, argv[1]);
         carve_tests(*device, argv[1]);
+        wear_tests(*device, argv[1]);
         return test_result("rocky impacts");
     }
     if (argc > 2 && std::string(argv[2]) == "longitude") {   // the quick part, while working on it

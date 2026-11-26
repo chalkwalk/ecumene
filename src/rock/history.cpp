@@ -182,7 +182,8 @@ template <typename Uplift>
 void run(const Grid &g, std::vector<float> &h, std::vector<float> &sediment, std::vector<float> &standing,
          const std::vector<float> &rain, const std::vector<float> &erod, double water_km, double highest_km,
          uint32_t seed, int steps, double dt, double &sea, Uplift uplift_at, RockState &state, double t0_myr,
-         const Tectonics *tec, const std::vector<Carve> *carves = nullptr, std::vector<Carved> *carved = nullptr)
+         const Tectonics *tec, const std::vector<Carve> *carves = nullptr, std::vector<Carved> *carved = nullptr,
+         std::vector<float> *lowered = nullptr, std::vector<float> *buried = nullptr)
 {
     const std::size_t T = h.size();
     std::vector<float> up(T), arc(T, 0), rain_rel(T, 0);
@@ -241,16 +242,22 @@ void run(const Grid &g, std::vector<float> &h, std::vector<float> &sediment, std
         advance(g, h, sediment, up, hard, rain, k, seed * 7919u + uint32_t(s) + 1);   // a new draw each step
         // The bedrock (the surface less its loose cover) lowered by erosion,
         // before the load sink, which lowers the crust, not the rock on it.
-        for (std::size_t t = 0; t < T; t++)
-            wear(state, t,
-                 double(before[t]) - sed_before[t] + double(up[t]) * dt - (double(h[t]) - sediment[t]));
+        for (std::size_t t = 0; t < T; t++) {
+            const double worn = double(before[t]) - sed_before[t] + double(up[t]) * dt - (double(h[t]) - sediment[t]);
+            wear(state, t, worn);
+            if (lowered && worn > 0)
+                (*lowered)[t] += float(worn);
+        }
         // What is laid down sinks under its own weight (Airy, locally): the
         // crust gives way by LOAD_SINK of each deposit, so basins and shelves
         // keep room for more and the sea is not filled.
         for (std::size_t t = 0; t < T; t++) {
             const double laid = double(h[t]) - before[t] - double(up[t]) * dt;
-            if (laid > 0)
+            if (laid > 0) {
                 h[t] = float(double(h[t]) - LOAD_SINK * laid);
+                if (buried)
+                    (*buried)[t] += float(laid);
+            }
         }
         bury(state, sediment, now);
         if (tec)
@@ -441,6 +448,8 @@ History run_history(const HistoryInput &in)
     // Craters older than the run land on its start, worn for their age before
     // it; those in the basement's epoch landed there (on the continents it
     // keeps); the rest land in their step.
+    std::vector<float> lowered(T, 0.0f);   // the bedrock worn away over pass 2, km
+    std::vector<float> buried(T, 0.0f);    // what was laid down over it, km
     const bool basement_ran = in.basement && in.continents > 0;
     const double epoch_from = -(BASEMENT_SPAN_MYR + BASEMENT_GAP_MYR), epoch_to = -BASEMENT_GAP_MYR;
     for (const Carve &cv : in.carves) {
@@ -465,7 +474,7 @@ History run_history(const HistoryInput &in)
     double sea = NO_SEA;
     const double dt = SPAN_MYR / STEPS;
     run(g, h, sediment, standing, rain, erod, in.water_km, highest, in.seed, STEPS, dt, sea, uplift, state, 0.0,
-        in.continents > 0 ? &tec : nullptr, &in.carves, &carved);
+        in.continents > 0 ? &tec : nullptr, &in.carves, &carved, &lowered, &buried);
 
     History out;
     if (in.out_n > n) {
@@ -479,6 +488,8 @@ History run_history(const HistoryInput &in)
             const int next = std::min(m * 2, in.out_n);   // the last step lands on the output's size
             h = upsample_faces(h, m, next);
             sediment = upsample_faces(sediment, m, next);
+            lowered = upsample_faces(lowered, m, next);
+            buried = upsample_faces(buried, m, next);
             last = upsample_faces(last, m, next);
             keep = upsample_faces(keep, m, next);
             state = resample_state(state, m, next);
@@ -504,6 +515,8 @@ History run_history(const HistoryInput &in)
     } else if (in.out_n < n) {
         h = downsample_faces(h, n, in.out_n);
         sediment = downsample_faces(sediment, n, in.out_n);
+        lowered = downsample_faces(lowered, n, in.out_n);
+        buried = downsample_faces(buried, n, in.out_n);
         state = resample_state(state, n, in.out_n);
     }
     const Grid og = make_grid(in.out_n, in.radius_km);
@@ -514,6 +527,8 @@ History run_history(const HistoryInput &in)
             if (cv.index == cd.index)
                 cd.end_relief_km = crater_relief(og, h, cv);
     out.carved = std::move(carved);
+    out.lowered_km = std::move(lowered);
+    out.buried_km = std::move(buried);
     out.height = std::move(h);
     out.sediment = std::move(sediment);
     for (float &f : state.formed_myr)

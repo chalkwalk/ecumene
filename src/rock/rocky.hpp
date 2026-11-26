@@ -89,9 +89,15 @@ struct RockyStats {
     // surface's age where no history gives one, the smallest crater the air
     // lets through (km across), and the CPU record's size.
     int craters_20km = 0, craters_20km_lowland = 0, craters_20km_young_sea = 0;
+    int young_sea_landed = 0;   // craters over 20 km that struck sea floor under 200 Myr, before the water filtered them
     double lowland_share = 0, surface_age_gyr = 0, smallest_air_km = 0;
     int record_size = 0;
     int carved_alive = 0;   // craters carved into the history, over 20 km, keeping over a quarter of their relief
+    // Wear (Task 4): the mean over the record's craters over 20 km on their own
+    // ground, and over those on hard (basement, metamorphic) and soft
+    // (sedimentary) rock; the drawn craters older than 2 Gyr, as (x, y, z, radius km).
+    double mean_wear = 0, wear_hard = 0, wear_soft = 0;
+    std::vector<double> drawn_old;
 };
 
 // The climate model's global mean, K, for this description with Earth's

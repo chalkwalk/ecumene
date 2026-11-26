@@ -285,6 +285,8 @@ struct Crater {
     uint64_t id = 0;        // shell << 32 | index in the shell (x8, + fragment): the same at every bake size
     bool cluster = false;   // a fragment of an impactor the air broke up
     double luck = 0;        // its draw against the air's (and the sea's) filter
+    double soft = 0;        // its target: 1 soft beds or regolith, 0 hard rock
+    double relax = 0;       // an icy crust's flow, 0 to 1 (old, warm craters toward palimpsests)
 };
 
 struct CraterInputs {
@@ -616,13 +618,14 @@ BakedWorld bake_rocky(Device &device, const RockyDescription &desc, int size, Ro
     // are carved into it and shaped by it, not drawn after.
     std::vector<char> carved_in(record.size(), 0);
     std::vector<Carve> carves;
+    const double crater_Dc = crater_transition_km(d("gravity")), crater_deep = deepest_crater_km(d("gravity"));
+    auto depth_of = [&](double radius) {   // the crater kernel's depth law, fresh
+        const double D = 2 * radius;
+        const double raw = 0.2 * (D > crater_Dc ? crater_Dc * std::pow(D / crater_Dc, 0.3) : D);
+        return crater_deep * std::tanh(raw / crater_deep);
+    };
     {
-        const double hpx = R * PI / 2 / 256, Dc = crater_transition_km(d("gravity")), deep = deepest_crater_km(d("gravity"));
-        auto depth_of = [&](double radius) {
-            const double D = 2 * radius;
-            const double raw = 0.2 * (D > Dc ? Dc * std::pow(D / Dc, 0.3) : D);
-            return deep * std::tanh(raw / deep);
-        };
+        const double hpx = R * PI / 2 / 256;
         if (history_on && desc.test_carves.empty()) {
             for (std::size_t k = 0; k < record.size(); k++)
                 if (2 * record[k].radius >= 4 * hpx) {
@@ -642,7 +645,8 @@ BakedWorld bake_rocky(Device &device, const RockyDescription &desc, int size, Ro
     std::vector<float> state_map;   // the rock state, as a picture (keep_state)
     // Each texel's surface age (Myr) and, with a history, its height and sea:
     // the craters it can hold, and which lie under water.
-    std::vector<float> surface_myr, history_h;
+    std::vector<float> surface_myr, history_h, lowered, laid;
+    RockState ground;   // the history's rock at the end, at n
     double history_sea = -1e9;
     if (history_on) {
         constexpr int HISTORY_N = 256;
@@ -698,6 +702,9 @@ BakedWorld bake_rocky(Device &device, const RockyDescription &desc, int size, Ro
         surface_myr = past.state.formed_myr;
         history_h = past.height;
         history_sea = past.sea_km;
+        lowered = past.lowered_km;
+        laid = past.buried_km;
+        ground = past.state;
         for (const Carved &cd : past.carved)
             if (cd.index < record.size() && 2 * record[cd.index].radius >= STATS_CRATER_KM &&
                 cd.end_relief_km > 0.25 * cd.fresh_depth_km)
@@ -720,20 +727,47 @@ BakedWorld bake_rocky(Device &device, const RockyDescription &desc, int size, Ro
     const std::size_t NEVER = std::size_t(-1);
     std::size_t flood_before = NEVER;   // the run the flood comes before (rocky_planet.py: none without lava or lowlands)
     std::vector<int> bright;
+    double wear_sum[3] = {0, 0, 0}, wear_n[3] = {0, 0, 0};   // all, hard rock, soft beds
     std::vector<float> buried;  // where the flood or the plain covered the ground
     std::vector<int> counted;   // the record's survivors over STATS_CRATER_KM, kept by their ground
     for (std::size_t k = 0; k < record.size(); k++) {
         Crater &cr = record[k];
         if (carved_in[k])
             continue;   // in the history: its shape is the terrain's now
-        cr.wear = std::clamp(degrade * cr.age_myr / 4500, 0.0, 1.0);   // Task 4 wears it by place
         const std::size_t t = texel_of(cr.c, n);
         if (cr.age_myr >= surface_myr[t])
             continue;   // older than the ground it would lie on
+        // Worn by its place: the bedrock lowering the history measured there
+        // and what it laid down (per Myr, extrapolated over the crater's age),
+        // against its depth -- the history's erosion already went by the
+        // rock's hardness and loose cover; and by gardening, today's
+        // degradation by age.
+        double soft = 0;
+        double worn = degrade * cr.age_myr / 4500;
+        if (!lowered.empty()) {
+            const Rock kind = Rock(ground.rock[t]);
+            const double weathered = smooth01(ground.regolith_km[t] / 0.002);
+            worn += (double(lowered[t]) + laid[t]) / HISTORY_SPAN_MYR * cr.age_myr / depth_of(cr.radius);
+            soft = std::max(kind == Rock::Sedimentary ? 1.0 : 0.0, weathered);
+        }
+        cr.wear = 1 - std::exp(-worn);
+        cr.soft = soft;
+        cr.relax = d("ice") >= 0.5 ? smooth01(cr.age_myr / 1000) * smooth01((tmean - 70) / 60) : 0;
+        if (2 * cr.radius >= STATS_CRATER_KM) {
+            wear_sum[0] += cr.wear, wear_n[0]++;
+            if (!lowered.empty()) {
+                const Rock kind = Rock(ground.rock[t]);
+                const int c = kind == Rock::Basement || kind == Rock::Metamorphic ? 1 : kind == Rock::Sedimentary ? 2 : 0;
+                if (c)
+                    wear_sum[c] += cr.wear, wear_n[c]++;
+            }
+        }
         if (!history_h.empty() && double(history_h[t]) < history_sea) {
             // Under the sea: its water filters impactors as air does (a column
             // of 10 g bar a km).
             const double depth = history_sea - double(history_h[t]);
+            const bool young_big = surface_myr[t] < 200 && 2 * cr.radius >= STATS_CRATER_KM && cr.wear < 0.75;
+            st.young_sea_landed += young_big;
             if (cr.luck >= air_survival_share(2 * cr.radius,
                                               smallest_crater_km(d("atmosphere_bar") + 10 * d("gravity") * depth,
                                                                  d("gravity"))))
@@ -748,18 +782,25 @@ BakedWorld bake_rocky(Device &device, const RockyDescription &desc, int size, Ro
             runs.emplace_back();
         }
         runs.back().push_back(int(k));
+        if (cr.age_myr > 2000)
+            for (double v : {cr.c.x, cr.c.y, cr.c.z, cr.radius})
+                st.drawn_old.push_back(v);
         if (cr.age_myr < rays_myr && cr.radius < 0.1 * R)
             bright.push_back(int(k));
     }
     if (floods && flood_before == NEVER)
         flood_before = runs.size();
+    st.mean_wear = wear_sum[0] / std::max(wear_n[0], 1.0);
+    st.wear_hard = wear_sum[1] / std::max(wear_n[1], 1.0);
+    st.wear_soft = wear_sum[2] / std::max(wear_n[2], 1.0);
 
     std::vector<float> crater_data(record.size() * 8, 0.0f);
     for (std::size_t k = 0; k < record.size(); k++) {
         const Crater &cr = record[k];
         float *v = &crater_data[k * 8];
         v[0] = float(cr.c.x), v[1] = float(cr.c.y), v[2] = float(cr.c.z), v[3] = float(cr.radius);
-        v[4] = float(cr.wear), v[5] = 0, v[6] = 0, v[7] = float(std::min(cr.age_myr / 4500, 1.0));
+        v[4] = float(cr.wear), v[5] = float(cr.soft + (cr.cluster ? 2 : 0)), v[6] = float(cr.relax),
+        v[7] = float(std::min(cr.age_myr / 4500, 1.0));
     }
     Buffer crater_buf(device, std::max<std::size_t>(16, crater_data.size() * sizeof(float)));
     if (!crater_data.empty())
