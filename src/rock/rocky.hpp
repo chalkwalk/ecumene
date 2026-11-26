@@ -23,6 +23,7 @@
 #include <vector>
 
 #include "core/bake.hpp"
+#include "core/cube.hpp"
 #include "core/gpu.hpp"
 
 namespace ecumene::rock {
@@ -56,6 +57,13 @@ struct RockyDescription {
     uint32_t seed = 1;
     std::map<std::string, double> values;
     bool serial = false;   // tests: one crater a GPU pass, as rocky_planet.py stamps them
+    // Tests: craters to carve into the history in place of the record's own
+    // big ones (centre, radius km, the history's clock in Myr).
+    struct TestCarve {
+        Vec3 c;
+        double radius_km = 0, clock_myr = 0;
+    };
+    std::vector<TestCarve> test_carves;
 };
 
 // What a bake did, for logs and tests.
@@ -83,6 +91,7 @@ struct RockyStats {
     int craters_20km = 0, craters_20km_lowland = 0, craters_20km_young_sea = 0;
     double lowland_share = 0, surface_age_gyr = 0, smallest_air_km = 0;
     int record_size = 0;
+    int carved_alive = 0;   // craters carved into the history, over 20 km, keeping over a quarter of their relief
 };
 
 // The climate model's global mean, K, for this description with Earth's

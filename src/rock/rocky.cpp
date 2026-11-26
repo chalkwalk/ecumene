@@ -600,6 +600,43 @@ BakedWorld bake_rocky(Device &device, const RockyDescription &desc, int size, Ro
     };
     run_crust(n, height, marks, more, noise);
 
+    double pixel = R * PI / 2 / n;
+    double rmin = std::max(2.5 * pixel, 1.0) * (1 + 1.5 * d("dust"));   // dust fills the small ones
+    const double age_gyr = d("age_gyr");
+    const double surface_gyr = d("surface_age_gyr") >= 0 ? d("surface_age_gyr") : age_gyr;
+    st.surface_age_gyr = surface_gyr;
+    st.smallest_air_km = smallest_crater_km(d("atmosphere_bar"), d("gravity"));
+    CraterInputs cin;
+    cin.R = R, cin.rate = d("impact_rate"), cin.density = d("craters"), cin.slope = d("crater_slope");
+    cin.largest_km = d("largest_basin"), cin.seed = desc.seed, cin.smallest_air_km = st.smallest_air_km;
+    cin.exposure_gyr = history_on ? age_gyr : surface_gyr;
+    std::vector<Crater> record = crater_record(cin, rmin, STATS_CRATER_KM / 2, &st.smallest_km);
+    st.record_size = int(record.size());
+    // The craters the history's grid can hold (four of its texels across)
+    // are carved into it and shaped by it, not drawn after.
+    std::vector<char> carved_in(record.size(), 0);
+    std::vector<Carve> carves;
+    {
+        const double hpx = R * PI / 2 / 256, Dc = crater_transition_km(d("gravity")), deep = deepest_crater_km(d("gravity"));
+        auto depth_of = [&](double radius) {
+            const double D = 2 * radius;
+            const double raw = 0.2 * (D > Dc ? Dc * std::pow(D / Dc, 0.3) : D);
+            return deep * std::tanh(raw / deep);
+        };
+        if (history_on && desc.test_carves.empty()) {
+            for (std::size_t k = 0; k < record.size(); k++)
+                if (2 * record[k].radius >= 4 * hpx) {
+                    carved_in[k] = 1;
+                    carves.push_back({record[k].c, record[k].radius, depth_of(record[k].radius),
+                                      HISTORY_SPAN_MYR - record[k].age_myr, uint32_t(k)});
+                }
+        }
+        for (std::size_t k = 0; k < desc.test_carves.size(); k++) {
+            const auto &tc = desc.test_carves[k];
+            carves.push_back({tc.c, tc.radius_km, depth_of(tc.radius_km), tc.clock_myr, uint32_t(record.size() + k)});
+        }
+    }
+
     // 1b. The history: plates raise belts, rivers cut and fill over 200 Myr
     // on a grid of 256 a face (whatever the output), then carried to n.
     std::vector<float> state_map;   // the rock state, as a picture (keep_state)
@@ -623,6 +660,7 @@ BakedWorld bake_rocky(Device &device, const RockyDescription &desc, int size, Ro
         in.basement = d("basement_plates") > 0.5;   // pass 1: older plates under today's continents
         in.history_n = HISTORY_N;
         in.out_n = n;
+        in.carves = carves;
         // The key: everything that shapes the terrain but the climate's rain
         // and belt, which a held sweep freezes on purpose.
         uint64_t key = 1469598103934665603ull;
@@ -633,8 +671,12 @@ BakedWorld bake_rocky(Device &device, const RockyDescription &desc, int size, Ro
         };
         for (double v : {double(in.seed), in.radius_km, in.gravity, in.water_km, in.continents, d("erosion"),
                          in.erodibility_contrast, in.ice, double(in.locked), double(in.basement), double(in.history_n),
-                         double(in.out_n)})
+                         double(in.out_n), d("age_gyr"), d("impact_rate"), d("craters"), d("crater_slope"),
+                         d("largest_basin")})
             mix_key(v);
+        for (const Carve &cv : carves)   // the test's own carves too
+            for (double v : {cv.c.x, cv.c.y, cv.c.z, cv.radius_km, cv.clock_myr})
+                mix_key(v);
         const bool reuse = held && held->key == key && held->height.size() == texels;
         if (reuse)
             ;   // the shared history stands in for this one
@@ -656,6 +698,10 @@ BakedWorld bake_rocky(Device &device, const RockyDescription &desc, int size, Ro
         surface_myr = past.state.formed_myr;
         history_h = past.height;
         history_sea = past.sea_km;
+        for (const Carved &cd : past.carved)
+            if (cd.index < record.size() && 2 * record[cd.index].radius >= STATS_CRATER_KM &&
+                cd.end_relief_km > 0.25 * cd.fresh_depth_km)
+                st.carved_alive++;
         if (keep_state)
             state_map = state_colours(past.state);
     }
@@ -663,20 +709,8 @@ BakedWorld bake_rocky(Device &device, const RockyDescription &desc, int size, Ro
 
     // 2-4. Old craters, the lava, young craters: runs of craters between which
     // the flood happens.
-    double pixel = R * PI / 2 / n;
-    double rmin = std::max(2.5 * pixel, 1.0) * (1 + 1.5 * d("dust"));   // dust fills the small ones
-    const double age_gyr = d("age_gyr");
-    const double surface_gyr = d("surface_age_gyr") >= 0 ? d("surface_age_gyr") : age_gyr;
     if (surface_myr.empty())
         surface_myr.assign(texels, float(1000 * surface_gyr));
-    st.surface_age_gyr = surface_gyr;
-    st.smallest_air_km = smallest_crater_km(d("atmosphere_bar"), d("gravity"));
-    CraterInputs cin;
-    cin.R = R, cin.rate = d("impact_rate"), cin.density = d("craters"), cin.slope = d("crater_slope");
-    cin.largest_km = d("largest_basin"), cin.seed = desc.seed, cin.smallest_air_km = st.smallest_air_km;
-    cin.exposure_gyr = history_on ? age_gyr : surface_gyr;
-    std::vector<Crater> record = crater_record(cin, rmin, STATS_CRATER_KM / 2, &st.smallest_km);
-    st.record_size = int(record.size());
     const double exposure_eff = effective_exposure_gyr(cin.exposure_gyr, cin.rate);
     // rock.flood_time: the share of the record landed before the flood.
     bool floods = d("volcanism") > 0 || d("dichotomy") > 0;
@@ -690,6 +724,8 @@ BakedWorld bake_rocky(Device &device, const RockyDescription &desc, int size, Ro
     std::vector<int> counted;   // the record's survivors over STATS_CRATER_KM, kept by their ground
     for (std::size_t k = 0; k < record.size(); k++) {
         Crater &cr = record[k];
+        if (carved_in[k])
+            continue;   // in the history: its shape is the terrain's now
         cr.wear = std::clamp(degrade * cr.age_myr / 4500, 0.0, 1.0);   // Task 4 wears it by place
         const std::size_t t = texel_of(cr.c, n);
         if (cr.age_myr >= surface_myr[t])

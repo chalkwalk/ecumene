@@ -26,6 +26,7 @@ struct Basement {
 };
 
 // `land`: pass 2's continental field at in.history_n.
-Basement run_basement(const HistoryInput &in, const std::vector<float> &land);
+// `carved`: the carves landing in its epoch (HistoryInput::carves), as they land.
+Basement run_basement(const HistoryInput &in, const std::vector<float> &land, std::vector<Carved> *carved = nullptr);
 
 }   // namespace ecumene::rock
