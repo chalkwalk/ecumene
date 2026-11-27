@@ -235,9 +235,7 @@ plan, ending with the twins' and the drawn sheet's renders and a blind round.
       small ones), thin air (Mars) little; the scenarios showed fresh, water-filled
       craters on a wet plate world (drawn 39) and none on Mars younger than 4.5 Gyr
       Built 2026-11-26 (`docs/superpowers/specs/2026-11-25-impacts-in-time-design.md`;
-      its blind round `2026-11-26-impacts` decides). Open:
-      - Earth's young sea floor keeps ~27 big craters (the spec said none; the
-        ocean filters small impactors only, Davison & Collins 2007): the user's call.
+      its blind round `2026-11-26-impacts` decided: physics dictates). Open:
       - Mars has ~23k craters over 20 km (real ~5-6k): its Noachian wet epoch
         should wear them (item 5).
       - Maria fill round basins, not the irregular lowlands; small craters read
