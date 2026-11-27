@@ -372,4 +372,88 @@ void contraction_scarps(const Grid &g, const RockState &state, double contractio
     }
 }
 
+void make_tessera(const Grid &g, std::vector<float> &h, RockState &state, double tessera, uint32_t seed,
+                  double life_myr, std::vector<Fracture> *out)
+{
+    if (tessera <= 0)
+        return;
+    constexpr double LIFT_KM = 1.5, FOLD_SPACING_KM = 30, FOLD_LINE_KM = 250;
+    constexpr int FOLDS_MAX = 6000;
+    const std::size_t T = g.dir.size();
+    // The highest share, by area.
+    std::vector<uint32_t> order(T);
+    for (uint32_t t = 0; t < T; t++)
+        order[t] = t;
+    std::sort(order.begin(), order.end(), [&](uint32_t a, uint32_t b) { return h[a] > h[b] || (h[a] == h[b] && a < b); });
+    double world = 0;
+    for (double a : g.area_km2)
+        world += a;
+    std::vector<float> mask(T, 0.0f);
+    double taken = 0;
+    for (uint32_t t : order) {
+        if (taken >= tessera * world)
+            break;
+        mask[t] = 1;
+        taken += g.area_km2[t];
+    }
+    // A soft edge one texel wide outside the mask.
+    std::vector<float> soft = mask;
+    for (std::size_t t = 0; t < T; t++)
+        if (mask[t] == 0)
+            for (int k = 0; k < 8; k++)
+                if (mask[g.nb[t * 8 + std::size_t(k)]] > 0)
+                    soft[t] = 0.4f;
+    const float formed = float(HISTORY_SPAN_MYR - 2 * life_myr);
+    for (std::size_t t = 0; t < T; t++) {
+        h[t] = float(h[t] + LIFT_KM * soft[t]);
+        if (mask[t] > 0) {
+            state.rock[t] = uint8_t(Rock::Metamorphic);
+            state.formed_myr[t] = std::min(state.formed_myr[t], formed);
+        } else   // the rest remade at the overturn: its lava plains
+            rework(state, t, Rock::Basalt, HISTORY_SPAN_MYR - life_myr);
+    }
+    // Two crossing fold sets, each line clipped to the tessera.
+    Stream rng{uint64_t(seed ^ CRACK_SEED ^ 0x74657373u) * 0x9FB21C651E98DF25ull + 11};
+    const double R = g.radius_km, total = 2 * taken / FOLD_SPACING_KM;
+    const int lines = std::min(FOLDS_MAX, int(total / FOLD_LINE_KM));
+    const double set_a = M_PI * rng.uniform();
+    std::vector<uint32_t> inside;
+    for (uint32_t t = 0; t < T; t++)
+        if (mask[t] > 0)
+            inside.push_back(t);
+    if (inside.empty())
+        return;
+    for (int k = 0; k < lines; k++) {
+        const Vec3 c = g.dir[inside[std::size_t(rng.uniform() * double(inside.size())) % inside.size()]];
+        Vec3 north = {-c.x * c.y, 1 - c.y * c.y, -c.z * c.y};
+        if (dot(north, north) < 1e-6)
+            north = {1, 0, 0};
+        north = unit(north);
+        const Vec3 east{north.y * c.z - north.z * c.y, north.z * c.x - north.x * c.z, north.x * c.y - north.y * c.x};
+        const double phi = set_a + (k % 2 ? M_PI / 2 + 0.35 * (rng.uniform() - 0.5) : 0) + 0.15 * rng.normal();
+        const Vec3 dir = azimuth(north, east, phi);
+        Fracture f;
+        f.kind = Fracture::Kind::Fold;
+        f.width_km = 8;
+        f.throw_km = 0.3 + 0.3 * rng.uniform();
+        f.age_myr = 2 * life_myr * (0.9 + 0.1 * rng.uniform());
+        const double half = FOLD_LINE_KM * (0.5 + rng.uniform()) / 2 / R;
+        for (double r = -half; r <= half; r += PATH_STEP_RAD) {
+            const Vec3 p = toward(c, dir, r);
+            const FacePoint fp = cube_face_point(p);
+            const int n = g.n, i = std::clamp(int((fp.a * 0.5 + 0.5) * n), 0, n - 1),
+                      j = std::clamp(int((fp.b * 0.5 + 0.5) * n), 0, n - 1);
+            if (mask[(std::size_t(fp.face) * std::size_t(n) + std::size_t(j)) * std::size_t(n) + std::size_t(i)] <= 0) {
+                if (f.path.size() >= 2)
+                    out->push_back(f);
+                f.path.clear();
+                continue;
+            }
+            f.path.push_back(p);
+        }
+        if (f.path.size() >= 2)
+            out->push_back(std::move(f));
+    }
+}
+
 }   // namespace ecumene::rock

@@ -678,6 +678,13 @@ void lid_tests(Device &device, const std::string &worlds)
         std::fprintf(stderr, "lid_history_runs: %s history %d\n", name, int(st.history_ran));
         CHECK(st.history_ran);
     }
+    // venus_tessera: an overturned lid's old crust stands above plains of nearly one age.
+    rock::RockyStats v;
+    rock::bake_rocky(device, twin(worlds, "venus"), 128, &v);
+    std::fprintf(stderr, "venus_tessera: old unflooded share %.3f, plains' ages over %.2f Gyr\n", v.tessera_share,
+                 v.plains_age_spread_gyr);
+    CHECK(v.tessera_share >= 0.05 && v.tessera_share <= 0.15);
+    CHECK(v.plains_age_spread_gyr < 0.3);
 }
 
 void climate_tests(Device &device, const std::string &worlds, const BakedWorld &moon96)

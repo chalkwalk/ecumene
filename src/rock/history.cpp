@@ -495,11 +495,15 @@ History run_history(const HistoryInput &in)
         std::fill(state.formed_myr.begin(), state.formed_myr.end(), float(in.crust_formed_myr));
     std::vector<Carved> carved;   // each carve as it landed; its end relief below
     // A lid world's plumes: pass 1 grows them from the lid's start, the quiet
-    // gap adds what grew in it, pass 2 grows the rest.
+    // gap adds what grew in it, pass 2 grows the rest. On a world with plates
+    // then and a lid now, pass 1 is the plates' (3a's basement, at the plate
+    // strength it had), and the lid and its plumes begin with pass 2.
+    const bool plates_then = in.lid && in.basement_continents > 0;
+    const double lid_from = plates_then ? 0.0 : LID_FROM_MYR;
     const std::vector<Plume> plumes =
-        in.lid ? make_plumes(in.seed, in.plumes, in.radius_km, in.gravity, LID_FROM_MYR) : std::vector<Plume>{};
+        in.lid ? make_plumes(in.seed, in.plumes, in.radius_km, in.gravity, lid_from) : std::vector<Plume>{};
     const PlumeField field = plume_field(g, plumes);
-    const bool lid_basement = !plumes.empty();
+    const bool plumes_on = !plumes.empty(), lid_basement = plumes_on && !plates_then;
     if (lid_basement) {
         const Basement b = run_lid_basement(in, plumes, &carved);
         for (std::size_t t = 0; t < T; t++)
@@ -509,11 +513,30 @@ History run_history(const HistoryInput &in)
         for (std::size_t t = 0; t < T; t++)
             h[t] += float(gap[t] * BASEMENT_GAP_MYR);
     }
+    if (plates_then) {
+        HistoryInput then = in;
+        then.continents = in.basement_continents;
+        const Plates old = make_plates(g, in.seed, in.basement_continents);
+        const Basement b = run_basement(then, old.land, &carved);
+        for (std::size_t t = 0; t < T; t++) {
+            h[t] += b.relief_km[t];
+            if (old.land[t] > 0.5f) {
+                state.rock[t] = b.state.rock[t];
+                state.below[t] = b.state.below[t];
+                state.top_km[t] = b.state.top_km[t];
+                state.formed_myr[t] = b.state.formed_myr[t];
+                state.regolith_km[t] = b.state.regolith_km[t];
+            }
+        }
+    }
     std::vector<Fracture> fractures;
-    if (lid_basement) {
+    const double life = SPAN_MYR - in.crust_formed_myr;   // the lid's age, Myr
+    if (in.lid && in.tessera > 0)   // the overturn: the old crust crumpled, its heights left standing
+        make_tessera(g, h, state, in.tessera, in.seed, life, &fractures);
+    if (plumes_on) {
         // The load cracks the lid, and opens a canyon on its flank before
         // pass 2 (which wears it where it rains). Dated over the lid's life.
-        const double te = elastic_lid_km(in.heat, in.gravity, in.radius_km), life = SPAN_MYR - in.crust_formed_myr;
+        const double te = elastic_lid_km(in.heat, in.gravity, in.radius_km);
         load_fractures(g, plumes, te, in.gravity, life, in.seed, &fractures);
         open_canyon(g, h, plumes, in.rift, te, in.seed, life, &fractures);
     }
@@ -541,7 +564,7 @@ History run_history(const HistoryInput &in)
     // keeps); the rest land in their step.
     std::vector<float> lowered(T, 0.0f);   // the bedrock worn away over pass 2, km
     std::vector<float> buried(T, 0.0f);    // what was laid down over it, km
-    const bool basement_ran = (in.basement && in.continents > 0) || lid_basement;
+    const bool basement_ran = (in.basement && in.continents > 0) || lid_basement || plates_then;
     const double epoch_from = -(BASEMENT_SPAN_MYR + BASEMENT_GAP_MYR), epoch_to = -BASEMENT_GAP_MYR;
     std::vector<float> carved_delta(T, 0.0f);
     bool any_carved = false;
@@ -561,7 +584,7 @@ History run_history(const HistoryInput &in)
         if (active <= 0) {   // no plates: no belts to lift, only a lid's plumes
             if (arc)
                 arc->assign(T, 0.0f);
-            return lid_basement ? plume_uplift(field, t, SPAN_MYR / STEPS) : std::vector<float>(T, 0.0f);
+            return plumes_on ? plume_uplift(field, t, SPAN_MYR / STEPS) : std::vector<float>(T, 0.0f);
         }
         std::vector<float> u = tectonic_uplift(plates, windows, g, t, arc);
         for (float &v : u)
@@ -576,8 +599,8 @@ History run_history(const HistoryInput &in)
     const double dt = SPAN_MYR / STEPS;
     run(g, h, sediment, standing, rain, erod, in.water_km, highest, in.seed, STEPS, dt, sea, uplift, state, 0.0,
         in.continents > 0 ? &tec : nullptr, &in.carves, &carved, &lowered, &buried);
-    if (lid_basement)
-        erupt(field, state, LID_FROM_MYR, SPAN_MYR);   // the volcanoes' lava, young
+    if (plumes_on)
+        erupt(field, state, lid_from, SPAN_MYR);   // the volcanoes' lava, young
     if (in.lid && in.contraction_km > 0)   // the cooled lid shrinks: scarps over the old ground
         contraction_scarps(g, state, in.contraction_km, in.radius_km, elastic_lid_km(in.heat, in.gravity, in.radius_km),
                            in.seed, SPAN_MYR - in.crust_formed_myr, &fractures);

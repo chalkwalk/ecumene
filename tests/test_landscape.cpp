@@ -1879,6 +1879,39 @@ void scarps_spread()
     CHECK(faces == 6 && span > 120);
 }
 
+// Task 5: tessera under an overturned lid.
+void tessera_stands()
+{
+    const Grid g = make_grid(64, 6052);
+    std::vector<float> h = erodibility(64, 3, 0.8);   // a rolling old crust, of no matter which
+    for (float &v : h)
+        v = float(std::log(v));
+    RockState st = old_crust(g, HISTORY_SPAN_MYR - 600);
+    std::vector<Fracture> fr;
+    make_tessera(g, h, st, 0.08, 3, 600, &fr);
+    std::vector<float> rest;
+    double share = 0, area = 0, low = 1e9;
+    for (std::size_t t = 0; t < g.dir.size(); t++) {
+        area += g.area_km2[t];
+        const bool tess = st.rock[t] == uint8_t(Rock::Metamorphic) && HISTORY_SPAN_MYR - st.formed_myr[t] > 600;
+        if (tess)
+            share += g.area_km2[t], low = std::min(low, double(h[t]));
+        else
+            rest.push_back(h[t]);
+    }
+    share /= area;
+    std::sort(rest.begin(), rest.end());
+    const double p80 = rest.empty() ? 0 : rest[rest.size() * 8 / 10];
+    int folds = 0;
+    for (const Fracture &f : fr)
+        folds += f.kind == Fracture::Kind::Fold;
+    std::fprintf(stderr, "tessera_stands: share %.3f, its lowest %.2f km against the rest's 80th percentile %.2f; %d folds\n",
+                 share, low, p80, folds);
+    CHECK(share >= 0.05 && share <= 0.15);
+    CHECK(low > p80);
+    CHECK(folds > 0);
+}
+
 }   // namespace
 
 int main(int argc, char **argv)
@@ -1891,7 +1924,7 @@ int main(int argc, char **argv)
         {"hardness", hardness}, {"boundary_normals", boundary_normals}, {"fbm_isotropy", fbm_isotropy},
         {"review_fixes_grid", review_fixes_grid}, {"basement_off", basement_off}, {"basement_icy", basement_icy},
         {"basement_any_n", basement_any_n}, {"basement_relief", basement_relief}, {"basement_dry_land", basement_dry_land},
-        {"carve_dated", carve_dated}, {"relief_at_history", relief_at_history}, {"bulge_grows", bulge_grows}, {"volcano_young", volcano_young}, {"small_world_bulge", small_world_bulge}, {"plume_on_corner", plume_on_corner}, {"no_plume_no_bulge", no_plume_no_bulge}, {"grabens_radial", grabens_radial}, {"canyon_opens", canyon_opens}, {"no_rift_without_plume", no_rift_without_plume}, {"fractures_deterministic", fractures_deterministic}, {"scarps_monotone", scarps_monotone}, {"scarps_on_old_crust", scarps_on_old_crust}, {"scarps_spread", scarps_spread}, {"floor_depth", floor_depth}, {"floor_no_ridge", floor_no_ridge}, {"floor_all_ocean", floor_all_ocean}, {"floor_margin", floor_margin}};
+        {"carve_dated", carve_dated}, {"relief_at_history", relief_at_history}, {"bulge_grows", bulge_grows}, {"volcano_young", volcano_young}, {"small_world_bulge", small_world_bulge}, {"plume_on_corner", plume_on_corner}, {"no_plume_no_bulge", no_plume_no_bulge}, {"grabens_radial", grabens_radial}, {"canyon_opens", canyon_opens}, {"no_rift_without_plume", no_rift_without_plume}, {"fractures_deterministic", fractures_deterministic}, {"scarps_monotone", scarps_monotone}, {"scarps_on_old_crust", scarps_on_old_crust}, {"scarps_spread", scarps_spread}, {"tessera_stands", tessera_stands}, {"floor_depth", floor_depth}, {"floor_no_ridge", floor_no_ridge}, {"floor_all_ocean", floor_all_ocean}, {"floor_margin", floor_margin}};
     // With arguments, only the tests whose names start with one of them.
     for (const auto &[name, fn] : all) {
         bool run = argc < 2;

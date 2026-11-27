@@ -92,7 +92,9 @@ struct RockyStats {
     int young_sea_landed = 0;   // craters over 20 km that struck sea floor under 200 Myr, before the water filtered them
     double lowland_share = 0, surface_age_gyr = 0, smallest_air_km = 0;
     int record_size = 0;
-    bool history_ran = false;   // the terrain history ran (plates, rain, or a lid's own processes)
+    bool history_ran = false;
+    double tessera_share = 0;          // old (over 1 Gyr), unflooded ground's share
+    double plains_age_spread_gyr = 0;  // the rest's surface ages, 10th to 90th percentile   // the terrain history ran (plates, rain, or a lid's own processes)
     int carved_alive = 0;   // craters carved into the history, over 20 km, keeping over a quarter of their relief
     // Wear (Task 4): the mean over the record's craters over 20 km on their own
     // ground, and over those on hard (basement, metamorphic) and soft

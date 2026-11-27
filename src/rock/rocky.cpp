@@ -871,7 +871,10 @@ BakedWorld bake_rocky(Device &device, const RockyDescription &desc, int size, Ro
     const double exposure_eff = effective_exposure_gyr(cin.exposure_gyr, cin.rate, cin.system_gyr);
     // rock.flood_time: the share of the record landed before the flood.
     bool floods = d("volcanism") > 0 || d("dichotomy") > 0;
-    const double flood_myr = sample_age_myr(1 - d("flood_time"), exposure_eff, cin.system_gyr), rays_myr = d("rays") * 4500;
+    // On an overturned lid the flood is the overturn: as old as the surface.
+    const double flood_myr = d("tessera") > 0 ? 0.98 * 1000 * surface_gyr
+                                              : sample_age_myr(1 - d("flood_time"), exposure_eff, cin.system_gyr),
+                 rays_myr = d("rays") * 4500;
     const double degrade = d("degradation");
     std::vector<std::vector<int>> runs(1);
     const std::size_t NEVER = std::size_t(-1);
@@ -1060,6 +1063,22 @@ BakedWorld bake_rocky(Device &device, const RockyDescription &desc, int size, Ro
                     low += a * (buried[std::size_t(t)] > 0.5f);
                 }
         st.lowland_share = low / all;
+        // An overturned lid's old ground left standing, and the rest's ages
+        // (the flood's where it flooded).
+        double old = 0;
+        std::vector<float> ages;
+        for (int f = 0, t = 0; f < 6; f++)
+            for (int j = 0; j < n; j++)
+                for (int i = 0; i < n; i++, t++) {
+                    const bool flooded = floods && buried[std::size_t(t)] > 0.5f;
+                    const double age = flooded ? flood_myr : double(surface_myr[std::size_t(t)]);
+                    if (age > 1000)
+                        old += cube_texel_solid_angle(i, j, n);
+                    else
+                        ages.push_back(float(age));
+                }
+        st.tessera_share = old / all;
+        st.plains_age_spread_gyr = (quantile(ages, 0.9) - quantile(ages, 0.1)) / 1000;
     }
     for (int k : counted) {
         const Crater &cr = record[std::size_t(k)];

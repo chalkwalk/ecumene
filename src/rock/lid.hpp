@@ -83,4 +83,12 @@ void open_canyon(const Grid &g, std::vector<float> &h, const std::vector<Plume> 
 void contraction_scarps(const Grid &g, const RockState &state, double contraction_km, double radius_km, double te_km,
                         uint32_t seed, double life_myr, std::vector<Fracture> *out);
 
+// An overturned lid's old crust crumpled into tessera (Venus ~8 %): its
+// highest `tessera` share lifted ~1.5 km to stand above the plains the
+// overturn floods, its rock kept as old metamorphosed crust (formed twice the
+// lid's age ago, `life_myr`), the rest remade as basalt at the overturn (the
+// lid's age), and two crossing fold sets recorded for the bake.
+void make_tessera(const Grid &g, std::vector<float> &h, RockState &state, double tessera, uint32_t seed,
+                  double life_myr, std::vector<Fracture> *out);
+
 }   // namespace ecumene::rock
