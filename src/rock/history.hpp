@@ -94,6 +94,7 @@ struct HistoryInput {
     double contraction_km = 0;           // radius lost as the lid cooled
     double tessera = 0;                  // an overturned lid's old crust left standing, share
     double basement_continents = 0;      // the plate strength in pass 1, on a world with plates then and a lid now
+    double heat = 0.5;                   // the world's heat now (Earth = 1): the lid's thickness
     int out_n = 256;
     int history_n = 256;
 };

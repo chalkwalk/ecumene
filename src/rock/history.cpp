@@ -509,6 +509,14 @@ History run_history(const HistoryInput &in)
         for (std::size_t t = 0; t < T; t++)
             h[t] += float(gap[t] * BASEMENT_GAP_MYR);
     }
+    std::vector<Fracture> fractures;
+    if (lid_basement) {
+        // The load cracks the lid, and opens a canyon on its flank before
+        // pass 2 (which wears it where it rains). Dated over the lid's life.
+        const double te = elastic_lid_km(in.heat, in.gravity, in.radius_km), life = SPAN_MYR - in.crust_formed_myr;
+        load_fractures(g, plumes, te, in.gravity, life, in.seed, &fractures);
+        open_canyon(g, h, plumes, in.rift, te, in.seed, life, &fractures);
+    }
     if (in.basement && in.continents > 0) {
         // Pass 1 first: its relief before the crust's standing height is
         // taken, so isostasy holds up the old belts' broad roots; its rock
@@ -630,6 +638,7 @@ History run_history(const HistoryInput &in)
     out.river = rivers(og, h, rain_field(og, in.rain_strength, in.hadley_deg, in.locked), out.sea_km, in.seed + 1);
     for (const Plume &p : plumes)
         out.vents.insert(out.vents.end(), p.vents.begin(), p.vents.end());
+    out.fractures = std::move(fractures);
     out.carved = std::move(carved);
     out.lowered_km = std::move(lowered);
     out.buried_km = std::move(buried);

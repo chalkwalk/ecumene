@@ -157,4 +157,157 @@ void erupt(const PlumeField &f, RockState &state, double from_myr, double to_myr
             lay_down(state, t, Rock::Basalt, f.volcano[t], last);
 }
 
+namespace {
+
+// A point `r` radians from c toward the tangent direction u.
+Vec3 toward(const Vec3 &c, const Vec3 &u, double r)
+{
+    return unit({c.x * std::cos(r) + u.x * std::sin(r), c.y * std::cos(r) + u.y * std::sin(r),
+                 c.z * std::cos(r) + u.z * std::sin(r)});
+}
+
+// Two tangent directions at c.
+void tangents(const Vec3 &c, Vec3 &e1, Vec3 &e2)
+{
+    const Vec3 a = std::abs(c.y) < 0.9 ? Vec3{0, 1, 0} : Vec3{1, 0, 0};
+    const double d = dot(a, c);
+    e1 = unit({a.x - d * c.x, a.y - d * c.y, a.z - d * c.z});
+    e2 = {c.y * e1.z - c.z * e1.y, c.z * e1.x - c.x * e1.z, c.x * e1.y - c.y * e1.x};
+}
+
+Vec3 azimuth(const Vec3 &e1, const Vec3 &e2, double phi)
+{
+    return {e1.x * std::cos(phi) + e2.x * std::sin(phi), e1.y * std::cos(phi) + e2.y * std::sin(phi),
+            e1.z * std::cos(phi) + e2.z * std::sin(phi)};
+}
+
+constexpr double PATH_STEP_RAD = 0.012;
+constexpr uint32_t CRACK_SEED = 0x6372616Bu;   // "crak"
+
+}   // namespace
+
+double elastic_lid_km(double heat, double gravity, double radius_km)
+{
+    (void)gravity, (void)radius_km;
+    return std::clamp(20 + 160 * (1 - heat), 20.0, 200.0);
+}
+
+void load_fractures(const Grid &g, const std::vector<Plume> &p, double te_km, double gravity, double life_myr,
+                    uint32_t seed, std::vector<Fracture> *out)
+{
+    (void)gravity;
+    Stream rng{uint64_t(seed ^ CRACK_SEED) * 0x9E3779B97F4A7C15ull + 7};
+    const double R = g.radius_km;
+    // A graben's width from the faulted layer's depth (its faults dip ~60 deg).
+    const double width = std::clamp(0.04 * te_km, 1.5, 8.0);
+    for (const Plume &pl : p) {
+        Vec3 e1, e2;
+        tangents(pl.c, e1, e2);
+        const double W = pl.width_rad;
+        const int radial = int(std::lround(60 * pl.vigour)), ring = int(std::lround(15 * pl.vigour));
+        for (int k = 0; k < radial; k++) {
+            Fracture f;
+            f.kind = Fracture::Kind::Graben;
+            f.width_km = width * (0.7 + 0.6 * rng.uniform());
+            f.throw_km = (0.15 + 0.6 * rng.uniform()) * std::min(pl.swell_km / 8, 1.5);
+            f.age_myr = life_myr * (0.6 + 0.35 * rng.uniform());   // while the swell grew
+            double phi = 2 * M_PI * rng.uniform();
+            const double r0 = W * (0.5 + 0.4 * rng.uniform()), r1 = W * (1.3 + 0.7 * rng.uniform());
+            for (double r = r0; r <= r1; r += PATH_STEP_RAD) {
+                f.path.push_back(toward(pl.c, azimuth(e1, e2, phi), r));
+                phi += 0.15 * PATH_STEP_RAD / std::max(std::sin(r), 0.05) * rng.normal();   // a little wander
+            }
+            if (f.path.size() >= 2)
+                out->push_back(std::move(f));
+        }
+        for (int k = 0; k < ring; k++) {
+            Fracture f;
+            f.kind = Fracture::Kind::Graben;
+            f.width_km = width * (0.7 + 0.6 * rng.uniform());
+            f.throw_km = (0.1 + 0.4 * rng.uniform()) * std::min(pl.swell_km / 8, 1.5);
+            f.age_myr = life_myr * (0.55 + 0.35 * rng.uniform());
+            const double r = W * (2.1 + 0.5 * rng.uniform());
+            const double phi0 = 2 * M_PI * rng.uniform(), span = (0.3 + 0.7 * rng.uniform()) * 600 / (R * std::sin(r));
+            const double phase = 2 * M_PI * rng.uniform();   // a slow wobble, not a jitter
+            for (double phi = phi0; phi <= phi0 + span; phi += PATH_STEP_RAD / std::max(std::sin(r), 0.05))
+                f.path.push_back(toward(pl.c, azimuth(e1, e2, phi), r + 0.03 * W * std::sin(phase + 3 * phi)));
+            if (f.path.size() >= 2)
+                out->push_back(std::move(f));
+        }
+    }
+}
+
+void open_canyon(const Grid &g, std::vector<float> &h, const std::vector<Plume> &p, double rift, double te_km,
+                 uint32_t seed, double life_myr, std::vector<Fracture> *out)
+{
+    if (rift <= 0 || p.empty())
+        return;
+    const Plume &pl = p[0];
+    // Extension on the flank grows with the swell's height; a low one cracks
+    // in grabens alone.
+    const double ext = smooth01((pl.swell_km - 3) / 4);
+    if (ext <= 0)
+        return;
+    Stream rng{uint64_t(seed ^ CRACK_SEED ^ 0x63616E79u) * 0xD1B54A32D192ED03ull + 3};
+    const double R = g.radius_km, W = pl.width_rad;
+    const double depth = (2 + 5 * rift) * ext;
+    Vec3 e1, e2;
+    tangents(pl.c, e1, e2);
+    double phi = 2 * M_PI * rng.uniform();
+    const double r0 = 0.35 * W, length = W * (0.6 + 1.2 * rift);
+    Fracture main;
+    main.kind = Fracture::Kind::Graben;
+    main.age_myr = 0.75 * life_myr;
+    main.throw_km = 0.5;
+    std::vector<double> half;   // the trough's half-width along it, km
+    for (double r = r0; r <= r0 + length; r += PATH_STEP_RAD) {
+        const double u = (r - r0) / length;
+        main.path.push_back(toward(pl.c, azimuth(e1, e2, phi), r));
+        half.push_back((50 + 70 * std::sin(M_PI * u)) * (0.85 + 0.3 * rng.uniform()));
+        phi += 0.25 * PATH_STEP_RAD / std::max(std::sin(r), 0.05) * rng.normal();
+    }
+    if (main.path.size() < 2)
+        return;
+    double mean_half = 0;
+    for (double v : half)
+        mean_half += v;
+    main.width_km = 2 * mean_half / double(half.size());
+    // Cut: a flat floor, steep walls, shallowing to its ends.
+    const double reach = 1.3 * 130 / R;
+    for (std::size_t t = 0; t < g.dir.size(); t++) {
+        double cut = 0;
+        for (std::size_t k = 0; k < main.path.size(); k++) {
+            const double d = angle(g.dir[t], main.path[k]);
+            if (d > reach)
+                continue;
+            const double u = double(k) / double(main.path.size() - 1);
+            const double x = d * R / half[k];
+            const double wall = smooth01((1.2 - x) / 0.5);
+            cut = std::max(cut, depth * wall * std::pow(std::sin(M_PI * std::clamp(0.05 + 0.9 * u, 0.0, 1.0)), 0.5));
+        }
+        h[t] = float(h[t] - cut);
+    }
+    out->push_back(main);
+    // Side canyons: short grabens off its walls.
+    const int sides = 2 + int(rng.uniform() * 4);
+    for (int k = 0; k < sides; k++) {
+        const std::size_t at = std::size_t(rng.uniform() * double(main.path.size() - 1));
+        const Vec3 a = main.path[at], b = main.path[std::min(at + 1, main.path.size() - 1)];
+        Vec3 along = unit({b.x - a.x, b.y - a.y, b.z - a.z});
+        Vec3 side = {a.y * along.z - a.z * along.y, a.z * along.x - a.x * along.z, a.x * along.y - a.y * along.x};
+        if (rng.uniform() < 0.5)
+            side = {-side.x, -side.y, -side.z};
+        Fracture f;
+        f.kind = Fracture::Kind::Graben;
+        f.width_km = std::clamp(0.3 * half[at], 8.0, 20.0);
+        f.throw_km = 0.4 * depth;
+        f.age_myr = main.age_myr * (0.9 + 0.1 * rng.uniform());
+        const double len = (150 + 250 * rng.uniform()) / R;
+        for (double r = half[at] / R; r <= half[at] / R + len; r += PATH_STEP_RAD)
+            f.path.push_back(toward(a, side, r));
+        if (f.path.size() >= 2)
+            out->push_back(std::move(f));
+    }
+}
+
 }   // namespace ecumene::rock

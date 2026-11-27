@@ -55,4 +55,23 @@ void erupt(const PlumeField &f, RockState &state, double from_myr, double to_myr
 // in.history_n. `carved` as run_basement's.
 Basement run_lid_basement(const HistoryInput &in, const std::vector<Plume> &p, std::vector<Carved> *carved);
 
+// The lid's elastic thickness, km, from the world's heat now (Earth = 1 at
+// its size): Mars's ~100 at Tharsis (McGovern et al. 2004: 70-150), thinner
+// on a hot world (Venus ~35), thicker on a cold one.
+double elastic_lid_km(double heat, double gravity, double radius_km);
+
+// The cracks the plumes' load opens in the lid, for a lid `life_myr` old
+// (dated over it by how far the swells had grown): grabens radial to each
+// load on its flanks (out to twice its width), concentric ones beyond, where
+// the bent lid's stress turns (Banerdt et al. 1992; Phillips et al. 2001).
+void load_fractures(const Grid &g, const std::vector<Plume> &p, double te_km, double gravity, double life_myr,
+                    uint32_t seed, std::vector<Fracture> *out);
+
+// A canyon on the greatest plume's flank, where its radial extension opens
+// the grabens further and the floor collapses: cut into `h` (several km at
+// Mars's swell and rift 1), recorded with its side canyons. None at rift 0 or
+// on a swell too low to crack so far.
+void open_canyon(const Grid &g, std::vector<float> &h, const std::vector<Plume> &p, double rift, double te_km,
+                 uint32_t seed, double life_myr, std::vector<Fracture> *out);
+
 }   // namespace ecumene::rock

@@ -152,6 +152,7 @@ const std::vector<RockParam> PARAMS = {
     {"star_temp_k", 5778, 2400, 12000, 2400, 15000, false, false, true, "star.spectral_type (effective K)"},
     {"basement_plates", 0, 0, 0, 0, 1, false, false, true, "the basement's regime is plates (derive's regime then)"},
     {"basement_continents", 0, 0, 0, 0, 1.5, false, false, true, "the basement's plate strength (derive's tectonics then)"},
+    {"heat", 0.5, 0, 0, 0, 10, false, false, true, "the world's heat now, Earth = 1 (derive's heat_now): the lid's thickness"},
     {"daily_swing_k", 10, 0, 0, 0, 1000, false, false, true, "day to night at the equator, K (Conditions)"},
     {"year_days", 365.25, 0, 0, 1, 1e6, false, false, true, "the year, days (Spin)"},
     {"boiling_k", 373.15, 0, 0, 0, 1000, false, false, true, "water's boiling point at the surface, K; 0 no liquid (Conditions)"},
@@ -799,6 +800,7 @@ BakedWorld bake_rocky(Device &device, const RockyDescription &desc, int size, Ro
         in.contraction_km = d("contraction");
         in.tessera = d("tessera");
         in.basement_continents = d("basement_continents");
+        in.heat = d("heat");
         in.history_n = HISTORY_N;
         in.out_n = n;
         in.carves = carves;
@@ -815,7 +817,7 @@ BakedWorld bake_rocky(Device &device, const RockyDescription &desc, int size, Ro
                          in.erodibility_contrast, in.ice, double(in.locked), double(in.basement), double(in.history_n),
                          double(in.out_n), d("age_gyr"), d("impact_rate"), d("craters"), d("crater_slope"),
                          d("largest_basin"), in.crust_formed_myr, double(in.lid), in.plumes, in.rift,
-                         in.contraction_km, in.tessera, in.basement_continents})
+                         in.contraction_km, in.tessera, in.basement_continents, in.heat})
             mix_key(v);
         for (const Carve &cv : carves)   // the test's own carves too
             for (double v : {cv.c.x, cv.c.y, cv.c.z, cv.radius_km, cv.clock_myr})

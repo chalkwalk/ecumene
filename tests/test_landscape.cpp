@@ -1669,6 +1669,129 @@ void no_plume_no_bulge()
     CHECK(make_plumes(4, 0, 3390, 3.71, LID_FROM_MYR).empty());
 }
 
+// Task 3: the load cracks the lid.
+
+// The direction of travel from a to b, in the tangent plane at a.
+Vec3 heading(const Vec3 &a, const Vec3 &b)
+{
+    const double d = a.x * b.x + a.y * b.y + a.z * b.z;
+    Vec3 v{b.x - d * a.x, b.y - d * a.y, b.z - d * a.z};
+    const double l = std::sqrt(v.x * v.x + v.y * v.y + v.z * v.z);
+    return {v.x / l, v.y / l, v.z / l};
+}
+
+void grabens_radial()
+{
+    const Grid g = make_grid(64, 3390);
+    Plume p;
+    p.c = Vec3{0, 0, 1};
+    p.swell_km = 8, p.width_rad = 0.6, p.vigour = 1;
+    std::vector<Fracture> fr;
+    load_fractures(g, {p}, 100, 3.71, 4300, 4, &fr);
+    int inner = 0, radial = 0, outer_concentric = 0;
+    for (const Fracture &f : fr) {
+        if (f.kind != Fracture::Kind::Graben)
+            continue;
+        int segs = 0, conc = 0;
+        for (std::size_t k = 0; k + 1 < f.path.size(); k++) {
+            const Vec3 &a = f.path[k];
+            const double r = angle(a, p.c);
+            const Vec3 along = heading(a, f.path[k + 1]), out = heading(a, Vec3{-p.c.x, -p.c.y, -p.c.z});
+            const double c = std::abs(along.x * out.x + along.y * out.y + along.z * out.z);   // |cos| to the radial
+            if (r < 2 * p.width_rad) {
+                inner++;
+                radial += c > std::cos(20 * M_PI / 180);
+            } else {
+                segs++;
+                conc += c < std::sin(20 * M_PI / 180);
+            }
+        }
+        outer_concentric += segs > 0 && conc > segs / 2;
+    }
+    std::fprintf(stderr, "grabens_radial: %zu fractures; %d of %d inner segments radial; %d concentric grabens outside\n",
+                 fr.size(), radial, inner, outer_concentric);
+    CHECK(inner > 0 && radial >= 0.7 * inner);
+    CHECK(outer_concentric >= 1);
+}
+
+// The canyon: the widest graben the history recorded.
+const Fracture *canyon_of(const History &hs)
+{
+    const Fracture *best = nullptr;
+    for (const Fracture &f : hs.fractures)
+        if (f.width_km > 20 && (!best || f.width_km > best->width_km))
+            best = &f;
+    return best;
+}
+
+void canyon_opens()
+{
+    for (double rift : {1.0, 0.0}) {
+        HistoryInput in = mars_lid(128, 5);
+        in.rift = rift;
+        const Grid g = make_grid(128, in.radius_km);
+        const History hs = run_history(in);
+        const Fracture *c = canyon_of(hs);
+        std::fprintf(stderr, "canyon_opens: rift %.0f, canyon %s\n", rift, c ? "yes" : "no");
+        if (rift == 0) {
+            CHECK(c == nullptr);
+            continue;
+        }
+        CHECK(c != nullptr);
+        if (!c)
+            continue;
+        // Along it, the floor against the ground 200 km to either side.
+        double below = 0;
+        int n = 0;
+        for (std::size_t k = 1; k + 1 < c->path.size(); k++) {
+            const Vec3 &a = c->path[k];
+            const Vec3 along = heading(a, c->path[k + 1]);
+            const Vec3 side{a.y * along.z - a.z * along.y, a.z * along.x - a.x * along.z, a.x * along.y - a.y * along.x};
+            auto at = [&](const Vec3 &v) {
+                std::size_t best = 0;
+                for (std::size_t t = 0; t < g.dir.size(); t++)
+                    if (angle(g.dir[t], v) < angle(g.dir[best], v))
+                        best = t;
+                return double(hs.height[best]);
+            };
+            const double s = 200 / in.radius_km;
+            auto off = [&](double sign) {
+                return Vec3{a.x * std::cos(s) + sign * side.x * std::sin(s), a.y * std::cos(s) + sign * side.y * std::sin(s),
+                            a.z * std::cos(s) + sign * side.z * std::sin(s)};
+            };
+            below += (at(off(1)) + at(off(-1))) / 2 - at(a);
+            n++;
+        }
+        below /= std::max(n, 1);
+        std::fprintf(stderr, "canyon_opens: floor %.2f km below the ground beside it\n", below);
+        CHECK(below > 2);
+    }
+}
+
+void no_rift_without_plume()
+{
+    HistoryInput in = mars_lid(64, 0);
+    in.rift = 1;
+    in.contraction_km = 0;
+    const History hs = run_history(in);
+    CHECK(canyon_of(hs) == nullptr);
+}
+
+void fractures_deterministic()
+{
+    HistoryInput in = mars_lid(64, 5);
+    in.rift = 1;
+    const History a = run_history(in), b = run_history(in);
+    bool same = a.fractures.size() == b.fractures.size() && !a.fractures.empty();
+    for (std::size_t k = 0; same && k < a.fractures.size(); k++) {
+        same = a.fractures[k].path.size() == b.fractures[k].path.size() && a.fractures[k].age_myr == b.fractures[k].age_myr;
+        for (std::size_t j = 0; same && j < a.fractures[k].path.size(); j++)
+            same = a.fractures[k].path[j].x == b.fractures[k].path[j].x && a.fractures[k].path[j].z == b.fractures[k].path[j].z;
+    }
+    std::fprintf(stderr, "fractures_deterministic: %zu fractures, same %d\n", a.fractures.size(), int(same));
+    CHECK(same);
+}
+
 }   // namespace
 
 int main(int argc, char **argv)
@@ -1681,7 +1804,7 @@ int main(int argc, char **argv)
         {"hardness", hardness}, {"boundary_normals", boundary_normals}, {"fbm_isotropy", fbm_isotropy},
         {"review_fixes_grid", review_fixes_grid}, {"basement_off", basement_off}, {"basement_icy", basement_icy},
         {"basement_any_n", basement_any_n}, {"basement_relief", basement_relief}, {"basement_dry_land", basement_dry_land},
-        {"carve_dated", carve_dated}, {"relief_at_history", relief_at_history}, {"bulge_grows", bulge_grows}, {"volcano_young", volcano_young}, {"small_world_bulge", small_world_bulge}, {"plume_on_corner", plume_on_corner}, {"no_plume_no_bulge", no_plume_no_bulge}, {"floor_depth", floor_depth}, {"floor_no_ridge", floor_no_ridge}, {"floor_all_ocean", floor_all_ocean}, {"floor_margin", floor_margin}};
+        {"carve_dated", carve_dated}, {"relief_at_history", relief_at_history}, {"bulge_grows", bulge_grows}, {"volcano_young", volcano_young}, {"small_world_bulge", small_world_bulge}, {"plume_on_corner", plume_on_corner}, {"no_plume_no_bulge", no_plume_no_bulge}, {"grabens_radial", grabens_radial}, {"canyon_opens", canyon_opens}, {"no_rift_without_plume", no_rift_without_plume}, {"fractures_deterministic", fractures_deterministic}, {"floor_depth", floor_depth}, {"floor_no_ridge", floor_no_ridge}, {"floor_all_ocean", floor_all_ocean}, {"floor_margin", floor_margin}};
     // With arguments, only the tests whose names start with one of them.
     for (const auto &[name, fn] : all) {
         bool run = argc < 2;
