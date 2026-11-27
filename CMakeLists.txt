@@ -94,6 +94,7 @@ add_library(ecumene_core STATIC
   src/rock/state.cpp
   src/rock/stamps.cpp
   src/rock/climate.cpp
+  src/rock/impacts.cpp
   "${ECUMENE_SHADER_CPP}")
 target_include_directories(ecumene_core PUBLIC src)
 # Lifted from fluid_advect as it was, so tests can hold it to fluid_advect bit for bit.
@@ -125,6 +126,10 @@ if(BUILD_TESTING)
   target_include_directories(test_climate PRIVATE tests)
   target_link_libraries(test_climate PRIVATE ecumene_core ecumene_warnings)
   add_test(NAME climate COMMAND test_climate)
+  add_executable(test_impacts tests/test_impacts.cpp)
+  target_include_directories(test_impacts PRIVATE tests)
+  target_link_libraries(test_impacts PRIVATE ecumene_core ecumene_warnings)
+  add_test(NAME impacts COMMAND test_impacts)
 
   # tools/sheet.py, tools/diversity.py and globe.py's lighting (no GPU needed).
   find_package(Python3 COMPONENTS Interpreter)
@@ -171,7 +176,7 @@ if(BUILD_TESTING)
   target_include_directories(test_rocky PRIVATE tests)
   target_link_libraries(test_rocky PRIVATE ecumene_core ecumene_warnings)
   add_test(NAME rocky COMMAND test_rocky "${CMAKE_SOURCE_DIR}/worlds")
-  set_tests_properties(rocky PROPERTIES SKIP_RETURN_CODE 77)
+  set_tests_properties(rocky PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 3600)   # ~30 min: the twins, sweeps and bakes at 512
 
   add_executable(test_giant tests/test_giant.cpp)
   target_include_directories(test_giant PRIVATE tests)

@@ -23,6 +23,7 @@
 #include <vector>
 
 #include "core/bake.hpp"
+#include "core/cube.hpp"
 #include "core/gpu.hpp"
 
 namespace ecumene::rock {
@@ -56,6 +57,13 @@ struct RockyDescription {
     uint32_t seed = 1;
     std::map<std::string, double> values;
     bool serial = false;   // tests: one crater a GPU pass, as rocky_planet.py stamps them
+    // Tests: craters to carve into the history in place of the record's own
+    // big ones (centre, radius km, the history's clock in Myr).
+    struct TestCarve {
+        Vec3 c;
+        double radius_km = 0, clock_myr = 0;
+    };
+    std::vector<TestCarve> test_carves;
 };
 
 // What a bake did, for logs and tests.
@@ -75,6 +83,26 @@ struct RockyStats {
     int cyclones = 0;
     double cyclone_eye_km = 0;
     std::vector<double> cyclone_lat;
+    // Impacts in time: the craters at least 20 km across that survive (kept by
+    // their surface's age, worn under 0.75), those of them on the lowlands and
+    // on sea floor younger than 200 Myr, the lowlands' share of the sphere, the
+    // surface's age where no history gives one, the smallest crater the air
+    // lets through (km across), and the CPU record's size.
+    int craters_20km = 0, craters_20km_lowland = 0, craters_20km_young_sea = 0;
+    int young_sea_landed = 0;   // craters over 20 km that struck sea floor under 200 Myr, before the water filtered them
+    double lowland_share = 0, surface_age_gyr = 0, smallest_air_km = 0;
+    int record_size = 0;
+    int carved_alive = 0;   // craters carved into the history, over 20 km, keeping over a quarter of their relief
+    // Wear (Task 4): the mean over the record's craters over 20 km on their own
+    // ground, and over those on hard (basement, metamorphic) and soft
+    // (sedimentary) rock; the drawn craters older than 2 Gyr, as (x, y, z, radius km).
+    double mean_wear = 0, wear_hard = 0, wear_soft = 0;
+    std::vector<double> drawn_old;
+    double soft_mean = 0;    // the mean target softness of the craters over 20 km drawn after the history
+    double lake_share = 0;   // the share of the surface under crater lakes
+    int lakes = 0;           // craters holding one
+    int lake_texels = 0;     // texels under them
+    int lake_dry_texels = 0; // of those, in a band where evaporation beats rain (a wide lake's edge only)
 };
 
 // The climate model's global mean, K, for this description with Earth's
@@ -93,6 +121,10 @@ void prefilter(double *v, int n, int stride);
 // The level, km, that holds water_km of water spread over the whole world
 // (area: each height's share of the sphere): the sea's, or an old sea's.
 double level_holding(const std::vector<float> &h, const std::vector<double> &area, double water_km);
+// One crater's lake on a height grid of n a face (km): each texel's lake
+// surface, or -1e30 where it holds none (for tests).
+std::vector<float> crater_lake(const std::vector<float> &h, int n, double R, const Vec3 &c, double radius_km,
+                               double sea_km);
 }
 
 }   // namespace ecumene::rock

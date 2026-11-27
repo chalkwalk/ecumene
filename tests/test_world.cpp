@@ -4,6 +4,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
+#include <cstring>
 #include <cstdlib>
 #include <filesystem>
 #include <string>
@@ -159,15 +160,18 @@ void heat_and_age()
     CHECK(moon.at("volcanism") >= 0.05 && moon.at("volcanism") <= 0.25);
     CHECK(std::abs(moon.at("degradation") - 0.6) < 0.05);
     auto earth = K(EARTH);   // earth_like
-    CHECK(earth.at("continents") > 0.9 && earth.at("craters") < 0.05);
+    // Craters come from the flux by surface age now: plates and resurfacing
+    // set the surface's age, not the count's multiplier.
+    CHECK(earth.at("continents") > 0.9 && earth.at("craters") == 1);
     auto venus = K(VENUS);   // venus_like
-    CHECK(venus.at("craters") >= 0.01 && venus.at("craters") <= 0.3);
+    CHECK(venus.at("surface_age_gyr") >= 0.3 && venus.at("surface_age_gyr") <= 0.8);
     CHECK(venus.at("volcanism") > 0.4 && venus.at("continents") < 0.1 && venus.at("shields") >= 3);
     auto io = K(IO);   // io_like
-    CHECK(io.at("craters") < 0.05 && io.at("volcanism") + io.at("sulfur") > 0.4 && io.at("ice") == 0);   // lava, or sulfur over it (step 4)
+    CHECK(io.at("surface_age_gyr") < 0.05 && io.at("volcanism") + io.at("sulfur") > 0.4 && io.at("ice") == 0);   // lava, or sulfur over it (step 4)
     // older_more_craters, tidal_resurfaces
-    CHECK(K("[body]\nradius_km = 1737\ngravity = 1.62\nage_gyr = 1\n").at("craters") < moon.at("craters"));
-    CHECK(K("[body]\nradius_km = 1737\ngravity = 1.62\ntidal_heating = 1\n").at("craters") < moon.at("craters"));
+    CHECK(K("[body]\nradius_km = 1737\ngravity = 1.62\nage_gyr = 1\n").at("surface_age_gyr") < moon.at("surface_age_gyr"));
+    CHECK(K("[body]\nradius_km = 1737\ngravity = 1.62\ntidal_heating = 1\n").at("surface_age_gyr") <
+          moon.at("surface_age_gyr"));
     // explicit_history_key_wins
     CHECK(K(EARTH + "[history]\ntectonics = 0\n").at("continents") == 0);
     // plates_bar_a_tharsis: a lid that moves carries a plume's volcanoes
@@ -539,6 +543,36 @@ void regimes(const std::string &dir)
 
 // The report gives the climate model's mean (Task 6 of the climate plan): an
 // all-sea run, the bake's land moves it a few K.
+// derive_impacts: the surface's age stands in for the old crater density.
+void derive_impacts(const std::string &dir)
+{
+    auto k = [&](const char *name) { return derive_rock_knobs(load_world(dir + "/twins/" + name + "_twin.toml")); };
+    const auto venus = k("venus"), moon = k("moon"), earth = k("earth");
+    std::fprintf(stderr, "world: surface ages, Venus %.2f, Moon %.2f Gyr; Earth's crater multiplier %.2f\n",
+                 venus.at("surface_age_gyr"), moon.at("surface_age_gyr"), earth.at("craters"));
+    CHECK(venus.at("surface_age_gyr") >= 0.3 && venus.at("surface_age_gyr") <= 0.8);
+    CHECK(std::abs(moon.at("surface_age_gyr") - 4.5) < 1e-9);
+    CHECK(earth.at("craters") == 1);
+}
+
+// derive_reports_impacts: the report says how old the surface is, the smallest
+// crater the air allows, and the craters over 20 km the flux gives it.
+void derive_reports_impacts(const std::string &dir)
+{
+    const std::string r = derive_report(load_world(dir + "/twins/venus_twin.toml"));
+    auto value = [&](const char *label) {
+        const auto at = r.find(label);
+        return at == std::string::npos ? -1.0 : std::atof(r.c_str() + r.find_first_of("0123456789", at + std::strlen(label)));
+    };
+    const double surface = value("surface age"), smallest = value("smallest crater"), over20 = value("craters over 20 km");
+    std::fprintf(stderr, "world: Venus twin's report, surface %.2f Gyr, smallest crater %.2f km, %.0f over 20 km\n",
+                 surface, smallest, over20);
+    CHECK(surface >= 0.3 && surface <= 0.8);
+    CHECK(std::abs(smallest / 3 - 1) < 0.1);
+    CHECK(over20 >= 150 && over20 <= 1500);
+    CHECK(r.find("smallest crater") != std::string::npos && r.find("(air)") != std::string::npos);
+}
+
 void derive_reports_model(const std::string &dir)
 {
     const std::string r = derive_report(load_world(dir + "/twins/earth_twin.toml"));
@@ -576,5 +610,9 @@ int main(int argc, char **argv)
         regimes(argv[1]);
     if (argc > 1)
         derive_reports_model(argv[1]);
+    if (argc > 1)
+        derive_impacts(argv[1]);
+    if (argc > 1)
+        derive_reports_impacts(argv[1]);
     return test_result("world");
 }

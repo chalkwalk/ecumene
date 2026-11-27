@@ -4,6 +4,7 @@
 // small bake has the large one's terrain, and the maps are well formed.
 
 #include <algorithm>
+#include <chrono>
 #include <cmath>
 #include <map>
 #include <string>
@@ -16,6 +17,7 @@
 #include "core/cube.hpp"
 #include "core/world.hpp"
 #include "rock/history.hpp"
+#include "rock/impacts.hpp"
 #include "rock/rocky.hpp"
 
 using namespace ecumene;
@@ -61,7 +63,7 @@ uint64_t fnv(const std::vector<float> &v, uint64_t h = 1469598103934665603ull)
 }
 
 // The Moon at 96 before the climate stage (no water: untouched by it).
-constexpr uint64_t CLIMATE_OFF_GOLDEN = 0x4faec2bed5e31d3aull;   // at the plan's BASE, f624966
+constexpr uint64_t CLIMATE_OFF_GOLDEN = 0x009c26d2cc3f7ee9ull;   // impacts in time, Task 6: gardening by size, craters to a texel (Task 4: 0xc569f4b01db4fad5; Task 2: 0xdd39aacf2649051e; was 0x4faec2bed5e31d3a)
 
 // The mean luminance of the land texels mostly under plants (grass and forest).
 double plant_luminance(const BakedWorld &w)
@@ -95,8 +97,10 @@ void life_tests(Device &device, const std::string &worlds)
                  plant_luminance(cold), sh.climate_mean_k, sh.plant_share, plant_luminance(hot), sn.plant_share);
     std::fprintf(stderr, "life: cold world: ice %.3f of the world, desert %.3f of the land, land ice %.3f km\n",
                  sc.ice_share, sc.desert_share, sc.land_ice_km);
-    // life_earth: as at this task's BASE (2a5cb4d: 0.369)
-    CHECK(std::abs(se.plant_share - 0.369) < 0.05);
+    // life_earth: 0.50 since the land mask stopped counting the sea's surface
+    // as land by rounding (impacts in time, Task 5; was 0.369 at 2a5cb4d).
+    // Earth's vegetated share of its ice-free land is ~0.6-0.7.
+    CHECK(std::abs(se.plant_share - 0.50) < 0.05);
     // life_regimes
     auto open_plants = [](const BakedWorld &w) {   // plants' share of the land free of ice
         double p = 0, open = 0;
@@ -287,6 +291,348 @@ void review_fix_tests(Device &device, const std::string &worlds)
     CHECK(worst < 1e-3);
 }
 
+rock::RockyDescription twin(const std::string &worlds, const std::string &name,
+                            const std::map<std::string, double> &set = {})
+{
+    World w = load_world(worlds + "/twins/" + name + "_twin.toml");
+    for (const auto &[k, v] : set)
+        w.numbers[k] = v;
+    return rocky_description(w);
+}
+
+// Impacts in time (Task 2): craters from the lunar flux, kept by the age of
+// the surface they land on, through the air.
+void impacts_tests(Device &device, const std::string &worlds)
+{
+    const int n = 256;
+    // moon_like: the highlands saturated (Head et al. 2010 count ~5200 over
+    // 20 km), the maria a few times fewer, rays on the young.
+    rock::RockyStats m;
+    rock::bake_rocky(device, twin(worlds, "moon"), n, &m);
+    const double area = 4 * M_PI * 1737.0 * 1737.0;
+    const double high = std::max(1 - m.lowland_share, 1e-9) * area, low = std::max(m.lowland_share, 1e-9) * area;
+    const double expect = rock::craters_per_km2(20, 4.5, 1, 2) * high;
+    const double d_high = (m.craters_20km - m.craters_20km_lowland) / high, d_low = m.craters_20km_lowland / low;
+    std::fprintf(stderr,
+                 "moon_like: %d over 20 km (expected ~%.0f on the highlands), lowland share %.2f, density highland "
+                 "%.2e lowland %.2e, bright %d\n",
+                 m.craters_20km, expect, m.lowland_share, d_high, d_low, m.bright);
+    CHECK(m.craters_20km > expect / 2 && m.craters_20km < expect * 2);
+    CHECK(m.lowland_share > 0.02 && d_low <= d_high / 3);
+    CHECK(m.bright > 0);
+    // moon_hard: the Moon's regolith is metres, its breccia lenses thin
+    // beside a 20 km crater's depth: its big craters strike hard targets.
+    std::fprintf(stderr, "moon_hard: mean target softness over 20 km %.2f\n", m.soft_mean);
+    CHECK(m.soft_mean < 0.2);
+
+    // venus_count: ~1000 craters, half or so over 20 km; none under ~3 km.
+    rock::RockyStats v;
+    rock::bake_rocky(device, twin(worlds, "venus"), n, &v);
+    std::fprintf(stderr, "venus_count: %d over 20 km, surface %.2f Gyr, smallest the air allows %.2f km\n",
+                 v.craters_20km, v.surface_age_gyr, v.smallest_air_km);
+    CHECK(v.craters_20km >= 150 && v.craters_20km <= 700);
+    CHECK(std::abs(v.smallest_air_km / 3 - 1) < 0.1);
+
+    // earth_seafloor: no crater on the young sea floor.
+    rock::RockyStats e;
+    rock::bake_rocky(device, twin(worlds, "earth"), n, &e);
+    std::fprintf(stderr, "earth_seafloor: %d over 20 km, %d on sea floor under 200 Myr, of %d that struck it\n",
+                 e.craters_20km, e.craters_20km_young_sea, e.young_sea_landed);
+    // The deep sea filters impactors as thick air does: a real share of those
+    // striking it leave no crater (Davison & Collins 2007: the ocean floor
+    // should still hold more craters than found, so not all of them).
+    CHECK(e.young_sea_landed > 0 && e.craters_20km_young_sea <= 0.7 * e.young_sea_landed);
+
+    // earth_count: a few dozen big worn structures survive (Earth's record:
+    // ~70 known over 20 km, Earth Impact Database), drawn and carved.
+    std::fprintf(stderr, "earth_count: %d drawn + %d carved over 20 km\n", e.craters_20km, e.carved_alive);
+    CHECK(e.craters_20km + e.carved_alive >= 10 && e.craters_20km + e.carved_alive <= 100);
+
+    // mars_dichotomy: the southern highlands several times as cratered as the
+    // northern plains (Tanaka et al. 2014: the north resurfaced ~3.6 Gyr ago).
+    rock::RockyStats ma;
+    rock::bake_rocky(device, twin(worlds, "mars"), n, &ma);
+    const double low_share = std::clamp(ma.lowland_share, 1e-6, 1 - 1e-6);
+    const double high_d = (ma.craters_20km - ma.craters_20km_lowland) / (1 - low_share),
+                 low_d = ma.craters_20km_lowland / low_share;
+    std::fprintf(stderr, "mars_dichotomy: %d over 20 km, %d on the lowlands (%.2f of the surface); density ratio %.1f\n",
+                 ma.craters_20km, ma.craters_20km_lowland, ma.lowland_share, high_d / std::max(low_d, 1e-9));
+    CHECK(ma.lowland_share > 0.1 && high_d >= 3 * low_d);
+
+    // age_monotone_bake: an older Mercury never has fewer (beyond the draw's
+    // noise), and most of its craters come in its system's first Gyr, the
+    // heavy bombardment (a young system's flux, not the last Gyr of an old one).
+    // The surface is held as old as its system: the flux alone (a young,
+    // hot Mercury is otherwise still resurfacing, and its count is its lava's).
+    int last = -1, first = -1;
+    for (double age : {0.3, 1.0, 2.0, 3.0, 4.5}) {
+        rock::RockyStats s;
+        rock::bake_rocky(device, twin(worlds, "mercury", {{"body.age_gyr", age}, {"rock.surface_age_gyr", age}}), 64, &s);
+        std::fprintf(stderr, "age_monotone_bake: Mercury at %.1f Gyr: %d over 20 km\n", age, s.craters_20km);
+        CHECK(s.craters_20km >= 0.9 * last);
+        if (age == 1.0)
+            first = s.craters_20km;
+        last = s.craters_20km;
+    }
+    CHECK(last > 0 && first >= 0.8 * last);
+
+    // record_bounded: a world 20000 km across keeps its record in hand.
+    rock::RockyStats b;
+    const auto t0 = std::chrono::steady_clock::now();
+    rock::bake_rocky(device, twin(worlds, "mercury", {{"body.radius_km", 20000}, {"body.gravity", 12}, {"rock.surface_age_gyr", 4.5}}), 64, &b);
+    const double secs = std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
+    std::fprintf(stderr, "record_bounded: %d in the record, bake %.1f s\n", b.record_size, secs);
+    CHECK(b.record_size > 0 && b.record_size <= 400000);
+    CHECK(secs < 20);
+}
+
+// The angle between two unit directions.
+double arc(const Vec3 &a, const Vec3 &b) { return std::acos(std::clamp(a.x * b.x + a.y * b.y + a.z * b.z, -1.0, 1.0)); }
+
+// The most inland point of a history's land: the land texel farthest from the sea.
+Vec3 most_inland(const rock::History &h, int n)
+{
+    std::vector<Vec3> land, sea;
+    for (int f = 0, t = 0; f < 6; f++)
+        for (int j = 0; j < n; j++)
+            for (int i = 0; i < n; i++, t++) {
+                const bool wet = double(h.height[std::size_t(t)]) < h.sea_km;
+                if (wet && t % 7 == 0)
+                    sea.push_back(cube_texel_direction(f, i, j, n));
+                else if (!wet && t % 23 == 0)
+                    land.push_back(cube_texel_direction(f, i, j, n));
+            }
+    Vec3 best{0, 1, 0};
+    double far = -1;
+    for (const Vec3 &l : land) {
+        double near = 10;
+        for (const Vec3 &w : sea)
+            near = std::min(near, arc(l, w));
+        if (near > far)
+            far = near, best = l;
+    }
+    return best;
+}
+
+// The big craters carved into the history (Task 3): an old basin on a wet
+// plate world fills with sediment and its rim is breached by a river; with no
+// erosion it stays fresh. A held history re-runs when the impacts change.
+void carve_tests(Device &device, const std::string &worlds)
+{
+    const int n = 128;
+    rock::History first;
+    rock::bake_rocky(device, twin(worlds, "earth"), n, nullptr, false, &first);
+    const Vec3 c = most_inland(first, n);
+    const double r_km = 300, R = 6371, r = r_km / R;
+    auto carved = [&](const std::map<std::string, double> &set, double clock, rock::History &h) {
+        rock::RockyDescription d = twin(worlds, "earth", set);
+        d.test_carves.push_back({c, r_km, clock});
+        rock::bake_rocky(device, d, n, nullptr, false, &h);
+    };
+    // A basin 150 Myr old (in pass 2) fills and is breached; one 700 Myr old
+    // (the basement's epoch) is worn nearly flat on a wet world, as Earth's are.
+    rock::History wet, dry;
+    carved({}, 50, wet);
+    double in = 0, in_n = 0, ring = 0, ring_n = 0;
+    int crossings = 0;
+    for (int f = 0, t = 0; f < 6; f++)
+        for (int j = 0; j < n; j++)
+            for (int i = 0; i < n; i++, t++) {
+                const double a = arc(cube_texel_direction(f, i, j, n), c) / r;
+                const auto u = std::size_t(t);
+                // Fill: loose sediment, or sedimentary rock at the surface (sediment past 0.3 km is rock).
+                const double fill = wet.sediment[u] + (wet.state.rock[u] == uint8_t(rock::Rock::Sedimentary) ? 0.3 : 0);
+                if (a < 0.8)
+                    in += fill, in_n++;
+                else if (a > 1.5 && a < 2.5)
+                    ring += fill, ring_n++;
+                if (a > 0.9 && a < 1.1 && wet.river[u] > 0.3f)
+                    crossings++;
+            }
+    double sed_max = 0, sedrock_in = 0, sedrock_ring = 0, h_in = 0, h_ring = 0;
+    for (int f = 0, t = 0; f < 6; f++)
+        for (int j = 0; j < n; j++)
+            for (int i = 0; i < n; i++, t++) {
+                const auto u = std::size_t(t);
+                const double a = arc(cube_texel_direction(f, i, j, n), c) / r;
+                sed_max = std::max(sed_max, double(wet.sediment[u]));
+                const bool sr = wet.state.rock[u] == uint8_t(rock::Rock::Sedimentary);
+                if (a < 0.8)
+                    sedrock_in += sr, h_in += wet.height[u];
+                else if (a > 1.5 && a < 2.5)
+                    sedrock_ring += sr, h_ring += wet.height[u];
+            }
+    std::fprintf(stderr, "basin probe: sediment max %.4f km; sedimentary rock inside %.2f, around %.2f; height inside %.2f, around %.2f km; sea %.2f\n",
+                 sed_max, sedrock_in / std::max(in_n, 1.0), sedrock_ring / std::max(ring_n, 1.0), h_in / std::max(in_n, 1.0),
+                 h_ring / std::max(ring_n, 1.0), wet.sea_km);
+    const double s_in = in / std::max(in_n, 1.0), s_ring = ring / std::max(ring_n, 1.0);
+    std::fprintf(stderr, "basin_fill: sediment inside %.4f km, around %.4f km; basin_breached: %d river texels on the rim\n",
+                 s_in, s_ring, crossings);
+    CHECK(s_in > 2 * s_ring);
+    CHECK(crossings > 0);
+    carved({{"rock.erosion", 0}}, -500, dry);
+    CHECK(dry.carved.size() == 1);
+    if (dry.carved.size() == 1) {
+        std::fprintf(stderr, "basin_fresh_dry: relief %.2f of %.2f km\n", dry.carved[0].end_relief_km,
+                     dry.carved[0].fresh_depth_km);
+        CHECK(dry.carved[0].end_relief_km > 0.9 * dry.carved[0].fresh_depth_km);
+    }
+
+    // held_key_impacts: the history holds the big craters, so it re-runs for another age.
+    rock::History held;
+    rock::bake_rocky(device, twin(worlds, "earth", {{"body.age_gyr", 4.5}}), n, nullptr, false, &held);
+    const BakedWorld via = rock::bake_rocky(device, twin(worlds, "earth", {{"body.age_gyr", 2.0}}), n, nullptr, false, &held);
+    const BakedWorld own = rock::bake_rocky(device, twin(worlds, "earth", {{"body.age_gyr", 2.0}}), n);
+    double worst = 0;
+    for (std::size_t t = 0; t < own.height.size() / 4; t++)
+        worst = std::max(worst, double(std::abs(own.height[t * 4] - via.height[t * 4])));
+    std::fprintf(stderr, "held_key_impacts: at 2 Gyr through a 4.5 Gyr held history, %.3f m from its own\n", worst);
+    CHECK(worst < 1e-3);
+
+    // held_carves_by_id: a held history over a sweep of the air keeps its
+    // carves (thick air removes only smaller craters, shifting the record);
+    // its carved basins are found by their craters' ids, not their places in
+    // the record, so the same ones survive.
+    const std::map<std::string, double> wet_mars = {
+        {"star.insolation", 0.95}, {"composition.atmosphere_bar", 1.0}, {"composition.water", 0.5},
+        {"composition.ice", 0}};   // held: the crust's ice would follow the star otherwise
+    std::map<std::string, double> thick = wet_mars;
+    thick["composition.atmosphere_bar"] = 60;
+    thick["star.insolation"] = 0.15;   // wet and ice-free under it (~358 K), as the held history was
+    rock::History mh;
+    rock::RockyStats thin_s, thick_s;
+    rock::bake_rocky(device, twin(worlds, "mars", wet_mars), 128, &thin_s, false, &mh);
+    rock::bake_rocky(device, twin(worlds, "mars", thick), 128, &thick_s, false, &mh);
+    std::fprintf(stderr, "held_carves_by_id: carved basins alive, 1 bar %d, 60 bar through the held history %d; "
+                         "record %d then %d\n", thin_s.carved_alive, thick_s.carved_alive, thin_s.record_size,
+                 thick_s.record_size);
+    CHECK(thin_s.record_size != thick_s.record_size);   // the air did shift the record
+    CHECK(thin_s.carved_alive > 0 && thick_s.carved_alive == thin_s.carved_alive);
+}
+
+// The mean rim-to-floor relief (m) of craters given as (x, y, z, radius km)
+// in a baked height map: rim 0.9-1.1 radii, floor inside 0.3.
+double mean_relief_m(const BakedWorld &w, const std::vector<double> &craters, double R)
+{
+    const int n = w.size;
+    std::vector<Vec3> dirs;
+    dirs.reserve(std::size_t(6 * n * n));
+    for (int f = 0; f < 6; f++)
+        for (int j = 0; j < n; j++)
+            for (int i = 0; i < n; i++)
+                dirs.push_back(cube_texel_direction(f, i, j, n));
+    double sum = 0;
+    int count = 0;
+    for (std::size_t k = 0; k + 3 < craters.size(); k += 4) {
+        const Vec3 c{craters[k], craters[k + 1], craters[k + 2]};
+        const double r = craters[k + 3] / R;
+        double rim = 0, rn = 0, fl = 0, fn = 0;
+        for (std::size_t t = 0; t < dirs.size(); t++) {
+            const double x = arc(dirs[t], c) / r;
+            if (x < 0.3)
+                fl += w.height[t * 4], fn++;
+            else if (x > 0.9 && x < 1.1)
+                rim += w.height[t * 4], rn++;
+        }
+        if (fn > 0 && rn > 0)
+            sum += rim / rn - fl / fn, count++;
+    }
+    return count ? sum / count : 0;
+}
+
+// Wear by place and rock (Task 4): wet ground wears craters faster than dry,
+// hard old crust keeps them better than soft beds, and an icy crust relaxes
+// its old craters toward palimpsests.
+void wear_tests(Device &device, const std::string &worlds)
+{
+    rock::RockyStats wet, dry;
+    rock::bake_rocky(device, twin(worlds, "earth"), 128, &wet);
+    rock::bake_rocky(device, twin(worlds, "earth", {{"rock.erosion", 0}}), 128, &dry);
+    // (On basement against on beds is printed, not checked: it compares places
+    // -- eroding uplands, sinking basins -- more than rocks, and Earth's known
+    // craters lie mostly in sedimentary targets. Hardness reaches wear through
+    // the history's erosion, which goes by the rock.)
+    std::fprintf(stderr, "wet_wears: mean wear over 20 km, wet %.3f, dry %.3f; on basement %.3f, on beds %.3f\n",
+                 wet.mean_wear, dry.mean_wear, wet.wear_hard, wet.wear_soft);
+    CHECK(wet.mean_wear > dry.mean_wear + 0.3);
+
+    rock::RockyStats icy, rocky_;
+    const BakedWorld ice = rock::bake_rocky(device, twin(worlds, "callisto"), 512, &icy);
+    const BakedWorld rock_ = rock::bake_rocky(device, twin(worlds, "callisto", {{"rock.ice", 0}}), 512, &rocky_);
+    // Relaxation goes by size (Schenk 2002: Ganymede's and Callisto's craters
+    // shallow past ~30-60 km; palimpsests are the big old ones): the large
+    // relax, the small keep their shape.
+    auto sized = [](const std::vector<double> &c, double dmin, double dmax) {
+        std::vector<double> out;
+        for (std::size_t k = 0; k + 3 < c.size(); k += 4)
+            if (2 * c[k + 3] >= dmin && 2 * c[k + 3] < dmax)
+                out.insert(out.end(), c.begin() + long(k), c.begin() + long(k) + 4);
+        return out;
+    };
+    const double R = 2410.0;
+    const auto big_i = sized(icy.drawn_old, 120, 1e9), big_r = sized(rocky_.drawn_old, 120, 1e9);
+    const auto small_i = sized(icy.drawn_old, 0, 60), small_r = sized(rocky_.drawn_old, 0, 60);
+    const double bi = mean_relief_m(ice, big_i, R), br = mean_relief_m(rock_, big_r, R);
+    const double si = mean_relief_m(ice, small_i, R), sr = mean_relief_m(rock_, small_r, R);
+    std::fprintf(stderr, "ice_relaxes: old craters' relief, over 120 km icy %.0f m (%zu), rocky %.0f m (%zu); "
+                         "under 60 km icy %.0f m (%zu), rocky %.0f m (%zu)\n",
+                 bi, big_i.size() / 4, br, big_r.size() / 4, si, small_i.size() / 4, sr, small_r.size() / 4);
+    CHECK(big_i.size() >= 10 && bi < 0.6 * br);
+    CHECK(small_i.size() >= 40 && si > 0.75 * sr);
+}
+
+// Crater lakes (Task 5): a closed crater holds water to its spill point
+// where its band's rain exceeds open water's evaporation; none on an airless,
+// dry world, and fewer on a hotter one. On a wet Mars (Earth's air, water and
+// sun): Earth's own craters are mostly too small to hold a lake a texel wide.
+void lake_tests(Device &device, const std::string &worlds)
+{
+    // lake_within_rim: a crater inside a higher ring (an older basin's wall)
+    // holds its own lake, up to its rim, not the ring's.
+    {
+        const int ln = 64;
+        const double LR = 1000, r = 200;
+        const Vec3 c{1, 0, 0};
+        std::vector<float> h(std::size_t(6) * ln * ln);
+        for (int f = 0, t = 0; f < 6; f++)
+            for (int j = 0; j < ln; j++)
+                for (int i = 0; i < ln; i++, t++) {
+                    const Vec3 d = cube_texel_direction(f, i, j, ln);
+                    const double x = std::acos(std::clamp(d.x, -1.0, 1.0)) * LR / r;   // radii from the centre
+                    h[std::size_t(t)] = float(x < 0.8 ? -1.0 : x < 1.1 ? 0.2 : x < 1.2 ? 0.0 : x < 1.45 ? 1.0 : 0.0);
+                }
+        const std::vector<float> lake = rock::detail::crater_lake(h, ln, LR, c, r, -10);
+        double top = -1e9;
+        int wet = 0;
+        for (float l : lake)
+            if (l > -1e29f)
+                top = std::max(top, double(l)), wet++;
+        std::fprintf(stderr, "lake_within_rim: %d texels, surface %.3f km (rim 0.2, ring 1.0)\n", wet, top);
+        CHECK(wet > 0);
+        CHECK(top <= 0.2 + 1e-4);
+    }
+    const std::map<std::string, double> wet_mars = {
+        {"star.insolation", 0.95}, {"composition.atmosphere_bar", 1.0}, {"composition.water", 0.5},
+        {"composition.ice", 0}};   // held: the crust's ice would follow the star otherwise
+    std::map<std::string, double> hot_mars = wet_mars;
+    hot_mars["star.insolation"] = 1.4;
+    rock::RockyStats wet, hot, moon;
+    rock::bake_rocky(device, twin(worlds, "mars", wet_mars), 256, &wet);
+    rock::bake_rocky(device, twin(worlds, "mars", hot_mars), 256, &hot);
+    rock::bake_rocky(device, twin(worlds, "moon"), 256, &moon);
+    std::fprintf(stderr, "crater_lakes_wet_only: lake share wet mars %.2e (%d lakes, %d of %d texels in dry bands), "
+                         "hot %.2e (%d, %d of %d), moon %.2e\n",
+                 wet.lake_share, wet.lakes, wet.lake_dry_texels, wet.lake_texels, hot.lake_share, hot.lakes,
+                 hot.lake_dry_texels, hot.lake_texels,
+                 moon.lake_share);
+    CHECK(wet.lakes > 0 && wet.lake_share > 0);
+    // A lake's water balance is its crater's (by its centre's band); a wide
+    // lake may reach over a band's edge, no further.
+    CHECK(wet.lake_dry_texels <= 0.2 * wet.lake_texels && hot.lake_dry_texels <= 0.2 * hot.lake_texels);
+    CHECK(hot.lake_share < wet.lake_share);
+    CHECK(moon.lakes == 0 && moon.lake_share == 0);
+}
+
 double cloud_cover(const BakedWorld &w)
 {
     double c = 0;
@@ -327,6 +673,10 @@ void climate_tests(Device &device, const std::string &worlds, const BakedWorld &
     longitude_tests(device, worlds);
     held_history_tests(device, worlds);
     review_fix_tests(device, worlds);
+    impacts_tests(device, worlds);
+    carve_tests(device, worlds);
+    wear_tests(device, worlds);
+    lake_tests(device, worlds);
     storm_tests(device, worlds);
     life_tests(device, worlds);
     const uint64_t h = fnv(moon96.normal, fnv(moon96.height, fnv(moon96.albedo)));
@@ -465,6 +815,25 @@ int main(int argc, char **argv)
     }
     std::fprintf(stderr, "rocky: on %s (%s)\n", device->name().c_str(), device->driver().c_str());
     const bool only_climate = argc > 2 && std::string(argv[2]) == "climate";
+    if (argc > 2 && std::string(argv[2]) == "impacts") {
+        impacts_tests(*device, argv[1]);
+        carve_tests(*device, argv[1]);
+        wear_tests(*device, argv[1]);
+        lake_tests(*device, argv[1]);
+        return test_result("rocky impacts");
+    }
+    if (argc > 2 && std::string(argv[2]) == "carves") {   // the quick part, while working on it
+        carve_tests(*device, argv[1]);
+        return test_result("rocky carves");
+    }
+    if (argc > 2 && std::string(argv[2]) == "life") {   // the quick part, while working on it
+        life_tests(*device, argv[1]);
+        return test_result("rocky life");
+    }
+    if (argc > 2 && std::string(argv[2]) == "lakes") {   // the quick part, while working on it
+        lake_tests(*device, argv[1]);
+        return test_result("rocky lakes");
+    }
     if (argc > 2 && std::string(argv[2]) == "longitude") {   // the quick part, while working on it
         longitude_tests(*device, argv[1]);
         held_history_tests(*device, argv[1]);
@@ -576,7 +945,8 @@ int main(int argc, char **argv)
     double s0 = spread(clear), s1 = spread(thin), s2 = spread(mid), s3 = spread(thick);
     std::fprintf(stderr, "rocky: albedo spread under 0, 1, 4, 100 bar: %.4f %.4f %.4f %.4f\n", s0, s1, s2, s3);
     CHECK(s0 > s1 && s1 > s2 && s2 > s3 && s3 < 1e-4);
-    CHECK(thick.height == clear.height);
+    // Thin air leaves the ground as it is; thick air stops small impactors (impacts.hpp), by design.
+    CHECK(thin.height == clear.height);
     // As layers: the surface is the airless one's, the air a layer over it
     // that composes to the baked-down maps.
     BakedWorld layered = at(4, false);

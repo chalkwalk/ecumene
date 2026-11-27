@@ -9,6 +9,7 @@
 #include "core/glow.hpp"
 #include "flow/giant.hpp"
 #include "flow/rings.hpp"
+#include "rock/impacts.hpp"
 #include "rock/rocky.hpp"
 
 namespace ecumene {
@@ -57,15 +58,17 @@ constexpr double PLATES_FROM = 0.6, PLATES_SPAN = 0.4, PLATES_WATER_KM = 0.1;
 constexpr double ERUPT_FROM = 0.1, ERUPT_SPAN = 0.6;
 constexpr double LAVA_MAX = 0.6;                     // the lava share at full volcanism (Venus)
 constexpr double LAVA_ICE = 0.4;                     // ice in the crust that stops silicate lava (Callisto)
-// Craters: the record fills over ~1.5 Gyr (the late bombardment); a
-// world resurfaced now (Venus, Io) loses it.
-constexpr double CRATER_FILL_GYR = 1.5;
+// Craters: a world remade by its heat now (Venus, Io) has a young surface:
+// Venus's last overturn ~0.5 Gyr ago (McKinnon et al. 1997: 0.3-0.8 Gyr), and
+// tides younger (Europa ~0.06 Gyr, Zahnle et al. 2003; Io's none).
 constexpr double RESURFACE_FROM = 0.5, RESURFACE_SPAN = 0.5;
-constexpr double AIR_WEARS = 0.4, AIR_WEARS_BAR = 0.005;   // thin air wears craters (Mars ~0.6 of the Moon's)
-constexpr double WATER_WEARS = 0.5, WATER_WEARS_KM = 0.5;
+constexpr double LID_OVERTURN_GYR = 0.5, TIDES_YOUNGER = 0.1;
 constexpr double DEGRADE_MOON = 0.6;                 // at 4.5 Gyr, airless rock (the old default)
-constexpr double RAYS_MOON = 0.05, RAYS_AIR_BAR = 0.001;
-constexpr double FLOOD_EARLY = 0.6, FLOOD_SPAN = 0.3; // late floods on a world still hot (Venus 0.9)
+// Rays fade in ~1.1 Gyr on the Moon (Hawke et al. 2004: Copernican craters): 0.24 of 4.5 Gyr.
+constexpr double RAYS_MOON = 0.24, RAYS_AIR_BAR = 0.001;
+// The share of the crater record landed before the flood: the Moon's maria
+// ~3.7 Gyr old (0.85 of its record before), late floods on a world still hot.
+constexpr double FLOOD_EARLY = 0.85, FLOOD_SPAN = 0.1;
 constexpr int SHIELDS_MAX = 6;
 constexpr double PLATES_REGIME = 0.15;   // plate strength from which an epoch is a plate regime
 constexpr double EPISODIC_HEAT = 0.75, EPISODIC_K = 450;   // hot inside and stiff, dry and hot at the top (Venus)
@@ -197,13 +200,18 @@ std::map<std::string, double> derive_rock_knobs(const World &world)
     const double erupted = world.numbers.count("history.volcanism")
                                ? physical(world, "history.volcanism")
                                : smooth01((heat_past(world) - ERUPT_FROM) / ERUPT_SPAN);
-    const double met = world.numbers.count("history.crater_density") ? physical(world, "history.crater_density")
-                                                                       : 1 - std::exp(-age / CRATER_FILL_GYR);
-    const double resurfaced =
-        std::max(plates, smooth01((now + TIDAL_HEAT * tidal - RESURFACE_FROM) / RESURFACE_SPAN));
+    // Craters come from the impact flux over each surface's age (src/rock/impacts.*):
+    // the count's multiplier is the world file's own, else 1; a lid world
+    // remade by its heat has a young surface (Venus's ~0.5 Gyr overturn), tides
+    // keep one younger still (Europa's ~0.05 Gyr, Io's none). Plates set their
+    // surfaces' ages in the history; air, water and wear do the rest there.
+    k["craters"] = world.numbers.count("history.crater_density") ? physical(world, "history.crater_density") : 1;
+    k["impact_rate"] = world.numbers.count("history.impact_rate") ? physical(world, "history.impact_rate") : 1;
+    k["age_gyr"] = age;
+    const double remade = smooth01((now + TIDAL_HEAT * tidal - RESURFACE_FROM) / RESURFACE_SPAN);
+    const double young = LID_OVERTURN_GYR * std::exp(-tidal / TIDES_YOUNGER);
+    k["surface_age_gyr"] = std::min(age, age + (young - age) * remade);
     const double no_lava_ice = 1 - smooth01(ice / LAVA_ICE);
-    k["craters"] = met * (1 - resurfaced) * (1 - AIR_WEARS * smooth01(bar / AIR_WEARS_BAR)) *
-                   (1 - WATER_WEARS * smooth01(water / WATER_WEARS_KM));
     k["degradation"] = std::clamp(DEGRADE_MOON * std::pow(age / HEAT_AGE_GYR, 0.3) + 0.2 * ice +
                                       0.2 * smooth01(bar / 0.01), 0.0, 1.0);
     k["rays"] = std::min(0.5, RAYS_MOON * std::sqrt(HEAT_AGE_GYR / age) * (1 + ice) * (1 - smooth01(bar / RAYS_AIR_BAR)));
@@ -489,6 +497,28 @@ std::string derive_report(const World &world)
         const double g = number(world, "body.gravity", 1.6);
         add("%-26s %.0f km; basins relax toward %.1f km deep", "complex craters from", crater_transition_km(g),
             deepest_crater_km(g));
+        // Impacts in time (rock/impacts.hpp): the surface's age, the smallest
+        // crater the air lets through, and the craters over 20 km the flux
+        // gives it before the world wears them (the bake's own record).
+        const auto rv = rocky_description(world).values;
+        auto knob = [&](const char *k, double fallback) {
+            auto it = rv.find(k);
+            return it == rv.end() ? fallback : it->second;
+        };
+        const double age = knob("age_gyr", 4.5), surface = knob("surface_age_gyr", -1) >= 0 ? knob("surface_age_gyr", -1) : age;
+        const double rate = knob("impact_rate", 1), smallest = rock::smallest_crater_km(air, g);
+        const double body_km = number(world, "body.radius_km", 1737);
+        const double over20 = 4 * M_PI * body_km * body_km *
+                              std::min(rate * rock::n1_exposed_per_km2(knob("continents", 0) > 0 ? age : surface, age), rock::saturation_n1_per_km2()) *
+                              knob("craters", 1) * std::pow(20.0, -knob("crater_slope", 2)) *
+                              rock::air_survival_share(20, smallest);
+        if (knob("continents", 0) > 0)   // plates: each place's own, from the history
+            add("%-26s by place, 0 to %.1f Gyr (the history's: young sea floor, old cratons)", "surface age", age);
+        else
+            add("%-26s ~%.1f Gyr", "surface age", surface);
+        if (smallest > 0)
+            add("%-26s %.2g km (air)", "smallest crater", smallest);
+        add("%-26s ~%.0f before wear", "craters over 20 km", over20);
     }
     if (giant) {
         flow::GiantDescription d = giant_description(world);

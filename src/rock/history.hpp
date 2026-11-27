@@ -34,6 +34,26 @@ struct Belt;
 std::vector<float> tectonic_uplift(const Plates &p, const std::vector<Belt> &b, const Grid &g, double t_myr,
                                    std::vector<float> *arc_out = nullptr);
 
+// Pass 2's span: the history's clock runs from 0 to this, the present.
+constexpr double HISTORY_SPAN_MYR = 200;
+
+// A crater carved into the history: its centre, radius and fresh depth, and
+// when it lands on the history's clock (pass 2 runs 0 to 200 Myr; the
+// basement's epoch and everything before it are negative). `id`: the
+// crater's own (rocky.cpp's Crater::id), the same whatever else the record holds.
+struct Carve {
+    Vec3 c;
+    double radius_km = 0, depth_km = 0, clock_myr = 0;
+    uint64_t id = 0;
+};
+
+// A carve at the history's end: its relief then (rim's mean height over its
+// floor's), against its fresh depth.
+struct Carved {
+    uint64_t id = 0;
+    double fresh_depth_km = 0, end_relief_km = 0;
+};
+
 struct HistoryInput {
     uint32_t seed = 1;
     double radius_km = 6371;
@@ -47,6 +67,9 @@ struct HistoryInput {
     bool locked = false;
     bool basement = false;               // pass 1: an older epoch of plates first (a plate regime then)
     std::vector<float> crust_256;        // the crust at history_n, km
+    std::vector<Carve> carves;           // the big craters, by the clock they land at
+    double crust_formed_myr = -100;      // a lid world's crust (no plates): when it formed, on the history's
+                                         // clock (HISTORY_SPAN_MYR minus its surface age)
     int out_n = 256;
     int history_n = 256;
 };
@@ -61,6 +84,9 @@ struct History {
     // input's scalars but the climate's rain, which a held sweep freezes on
     // purpose. 0: not made yet.
     uint64_t key = 0;
+    std::vector<Carved> carved;    // each carve's state at the end
+    std::vector<float> lowered_km; // the bedrock worn away over pass 2 (its 200 Myr), km, at out_n
+    std::vector<float> buried_km;  // what was laid down over it in that time, km, at out_n
 };
 
 History run_history(const HistoryInput &in);

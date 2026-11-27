@@ -34,8 +34,10 @@ counts (`PRINCIPLES §6`: twins are tests, not targets):
 - the Moon's highlands saturated, its maria with a few times fewer craters;
 - Mars's southern highlands heavily cratered, its northern plains far less;
 - Venus with about a thousand craters, none small, spread evenly;
-- Earth with a few dozen large worn structures, on its old continental crust
-  only, and almost none on its sea floor;
+- Earth with a few dozen large worn structures, mostly on its old continental
+  crust; its sea floor keeps what the water lets through (amended 2026-11-26,
+  the user: the deep sea filters small impactors only, so a 20 km crater can
+  form under 4 km of water, as Eltanin and Mjølnir did; Davison & Collins 2007);
 - old basins on a wet world that read as part of its landscape: filled with
   sediment, rims breached by rivers, flooded by the sea, lifted by belts.
 
@@ -208,8 +210,8 @@ counts (`PRINCIPLES §6`: twins are tests, not targets):
 - **Counts** (a 512 bake; craters over 20 km): the Moon twin's highlands
   saturated and its maria several times fewer; Mercury like the Moon's
   highlands; Mars's south several times its north; Venus 600–1500 in all, none
-  under ~3 km, spread evenly; Earth 10–100, none on sea floor younger than
-  200 Myr.
+  under ~3 km, spread evenly; Earth 10–100, the sea filtering a real share
+  of those on sea floor younger than 200 Myr (amended 2026-11-26).
 - **Monotone in age**: a sweep of `body.age_gyr` gives a crater count that never
   falls, rising steeply in the first Gyr.
 - **Wear**: on a wet world, an old big basin's floor holds more sediment than
