@@ -39,18 +39,18 @@ constexpr double HISTORY_SPAN_MYR = 200;
 
 // A crater carved into the history: its centre, radius and fresh depth, and
 // when it lands on the history's clock (pass 2 runs 0 to 200 Myr; the
-// basement's epoch and everything before it are negative). `index`: the
-// record's.
+// basement's epoch and everything before it are negative). `id`: the
+// crater's own (rocky.cpp's Crater::id), the same whatever else the record holds.
 struct Carve {
     Vec3 c;
     double radius_km = 0, depth_km = 0, clock_myr = 0;
-    uint32_t index = 0;
+    uint64_t id = 0;
 };
 
 // A carve at the history's end: its relief then (rim's mean height over its
 // floor's), against its fresh depth.
 struct Carved {
-    uint32_t index = 0;
+    uint64_t id = 0;
     double fresh_depth_km = 0, end_relief_km = 0;
 };
 

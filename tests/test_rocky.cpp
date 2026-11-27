@@ -488,6 +488,26 @@ void carve_tests(Device &device, const std::string &worlds)
         worst = std::max(worst, double(std::abs(own.height[t * 4] - via.height[t * 4])));
     std::fprintf(stderr, "held_key_impacts: at 2 Gyr through a 4.5 Gyr held history, %.3f m from its own\n", worst);
     CHECK(worst < 1e-3);
+
+    // held_carves_by_id: a held history over a sweep of the air keeps its
+    // carves (thick air removes only smaller craters, shifting the record);
+    // its carved basins are found by their craters' ids, not their places in
+    // the record, so the same ones survive.
+    const std::map<std::string, double> wet_mars = {
+        {"star.insolation", 0.95}, {"composition.atmosphere_bar", 1.0}, {"composition.water", 0.5},
+        {"composition.ice", 0}};   // held: the crust's ice would follow the star otherwise
+    std::map<std::string, double> thick = wet_mars;
+    thick["composition.atmosphere_bar"] = 60;
+    thick["star.insolation"] = 0.15;   // wet and ice-free under it (~358 K), as the held history was
+    rock::History mh;
+    rock::RockyStats thin_s, thick_s;
+    rock::bake_rocky(device, twin(worlds, "mars", wet_mars), 128, &thin_s, false, &mh);
+    rock::bake_rocky(device, twin(worlds, "mars", thick), 128, &thick_s, false, &mh);
+    std::fprintf(stderr, "held_carves_by_id: carved basins alive, 1 bar %d, 60 bar through the held history %d; "
+                         "record %d then %d\n", thin_s.carved_alive, thick_s.carved_alive, thin_s.record_size,
+                 thick_s.record_size);
+    CHECK(thin_s.record_size != thick_s.record_size);   // the air did shift the record
+    CHECK(thin_s.carved_alive > 0 && thick_s.carved_alive == thin_s.carved_alive);
 }
 
 // The mean rim-to-floor relief (m) of craters given as (x, y, z, radius km)
@@ -567,8 +587,33 @@ void wear_tests(Device &device, const std::string &worlds)
 // sun): Earth's own craters are mostly too small to hold a lake a texel wide.
 void lake_tests(Device &device, const std::string &worlds)
 {
+    // lake_within_rim: a crater inside a higher ring (an older basin's wall)
+    // holds its own lake, up to its rim, not the ring's.
+    {
+        const int ln = 64;
+        const double LR = 1000, r = 200;
+        const Vec3 c{1, 0, 0};
+        std::vector<float> h(std::size_t(6) * ln * ln);
+        for (int f = 0, t = 0; f < 6; f++)
+            for (int j = 0; j < ln; j++)
+                for (int i = 0; i < ln; i++, t++) {
+                    const Vec3 d = cube_texel_direction(f, i, j, ln);
+                    const double x = std::acos(std::clamp(d.x, -1.0, 1.0)) * LR / r;   // radii from the centre
+                    h[std::size_t(t)] = float(x < 0.8 ? -1.0 : x < 1.1 ? 0.2 : x < 1.2 ? 0.0 : x < 1.45 ? 1.0 : 0.0);
+                }
+        const std::vector<float> lake = rock::detail::crater_lake(h, ln, LR, c, r, -10);
+        double top = -1e9;
+        int wet = 0;
+        for (float l : lake)
+            if (l > -1e29f)
+                top = std::max(top, double(l)), wet++;
+        std::fprintf(stderr, "lake_within_rim: %d texels, surface %.3f km (rim 0.2, ring 1.0)\n", wet, top);
+        CHECK(wet > 0);
+        CHECK(top <= 0.2 + 1e-4);
+    }
     const std::map<std::string, double> wet_mars = {
-        {"star.insolation", 0.95}, {"composition.atmosphere_bar", 1.0}, {"composition.water", 0.5}};
+        {"star.insolation", 0.95}, {"composition.atmosphere_bar", 1.0}, {"composition.water", 0.5},
+        {"composition.ice", 0}};   // held: the crust's ice would follow the star otherwise
     std::map<std::string, double> hot_mars = wet_mars;
     hot_mars["star.insolation"] = 1.4;
     rock::RockyStats wet, hot, moon;
@@ -776,6 +821,10 @@ int main(int argc, char **argv)
         wear_tests(*device, argv[1]);
         lake_tests(*device, argv[1]);
         return test_result("rocky impacts");
+    }
+    if (argc > 2 && std::string(argv[2]) == "carves") {   // the quick part, while working on it
+        carve_tests(*device, argv[1]);
+        return test_result("rocky carves");
     }
     if (argc > 2 && std::string(argv[2]) == "life") {   // the quick part, while working on it
         life_tests(*device, argv[1]);

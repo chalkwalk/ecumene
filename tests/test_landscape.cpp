@@ -743,6 +743,64 @@ void barely_wet()
     CHECK(ok);
 }
 
+// carve_dated: a carve's melt sheet is dated by its own clock, so a younger
+// crater can land on an older basin's floor, and the floor keeps its age.
+void carve_dated()
+{
+    HistoryInput in;
+    in.seed = 3;
+    in.radius_km = 1000;
+    in.history_n = 32;
+    in.out_n = 32;
+    in.crust_256.assign(std::size_t(6) * 32 * 32, 0.0f);
+    in.crust_formed_myr = HISTORY_SPAN_MYR - 4500;   // a lid world's crust, 4.5 Gyr old
+    const Vec3 c{1, 0, 0};
+    in.carves.push_back({c, 300, 2, -3000, 0});   // old: 3.2 Gyr before the present
+    in.carves.push_back({c, 80, 1, -1000, 1});    // young, on its floor: 1.2 Gyr
+    const History hs = run_history(in);
+    const Grid g = make_grid(32, in.radius_km);
+    double centre = -1, floor = -1, best_c = -2, best_f = 1e9;
+    for (std::size_t t = 0; t < g.dir.size(); t++) {
+        const double dot = g.dir[t].x * c.x + g.dir[t].y * c.y + g.dir[t].z * c.z;
+        const double x = std::acos(std::clamp(dot, -1.0, 1.0)) * in.radius_km;   // km from the centre
+        if (dot > best_c)
+            best_c = dot, centre = hs.state.formed_myr[t];
+        if (std::abs(x - 150) < best_f)   // on the old floor, past the young crater's sheet
+            best_f = std::abs(x - 150), floor = hs.state.formed_myr[t];
+    }
+    std::fprintf(stderr, "carve_dated: %zu carved; centre formed %.0f Myr ago, old floor %.0f Myr ago\n", hs.carved.size(),
+                 centre, floor);
+    CHECK(hs.carved.size() == 2);
+    CHECK(std::abs(centre - 1200) < 1);
+    CHECK(std::abs(floor - 3200) < 1);
+}
+
+// relief_at_history: a carve's relief at the history's end is the history's
+// own, measured on its grid, whatever size the bake writes (and so costs the
+// same at every size).
+void relief_at_history()
+{
+    double relief[2] = {0, 0};
+    const int outs[2] = {32, 128};
+    for (int i = 0; i < 2; i++) {
+        HistoryInput in;
+        in.seed = 3;
+        in.radius_km = 1000;
+        in.water_km = 1;
+        in.rain_strength = 1;
+        in.history_n = 32;
+        in.out_n = outs[i];
+        in.crust_256.assign(std::size_t(6) * 32 * 32, 0.0f);
+        in.crust_formed_myr = HISTORY_SPAN_MYR - 4500;
+        in.carves.push_back({Vec3{1, 0, 0}, 300, 2, -500, 0});
+        const History hs = run_history(in);
+        relief[i] = hs.carved.empty() ? -1 : hs.carved[0].end_relief_km;
+    }
+    std::fprintf(stderr, "relief_at_history: written at 32 %.4f km, at 128 %.4f km\n", relief[0], relief[1]);
+    CHECK(relief[0] > 0);
+    CHECK(relief[0] == relief[1]);
+}
+
 void history()
 {
     // any_output_size: a bake at a size the history's grid doesn't divide,
@@ -1498,7 +1556,7 @@ int main(int argc, char **argv)
         {"hardness", hardness}, {"boundary_normals", boundary_normals}, {"fbm_isotropy", fbm_isotropy},
         {"review_fixes_grid", review_fixes_grid}, {"basement_off", basement_off}, {"basement_icy", basement_icy},
         {"basement_any_n", basement_any_n}, {"basement_relief", basement_relief}, {"basement_dry_land", basement_dry_land},
-        {"floor_depth", floor_depth}, {"floor_no_ridge", floor_no_ridge}, {"floor_all_ocean", floor_all_ocean}, {"floor_margin", floor_margin}};
+        {"carve_dated", carve_dated}, {"relief_at_history", relief_at_history}, {"floor_depth", floor_depth}, {"floor_no_ridge", floor_no_ridge}, {"floor_all_ocean", floor_all_ocean}, {"floor_margin", floor_margin}};
     // With arguments, only the tests whose names start with one of them.
     for (const auto &[name, fn] : all) {
         bool run = argc < 2;

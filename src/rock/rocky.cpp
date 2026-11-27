@@ -9,6 +9,7 @@
 #include <cstdlib>
 #include <memory>
 #include <numeric>
+#include <unordered_map>
 #include <queue>
 #include <stdexcept>
 
@@ -277,6 +278,9 @@ double angle_between(const Vec3 &a, const Vec3 &b)
     return 2 * std::asin(std::min(1.0, 0.5 * std::sqrt(dot(d, d))));
 }
 
+// The id a test's own carve carries: no crater's (a shell index stays far below).
+constexpr uint64_t TEST_CARVE = 1ull << 62;
+
 struct Crater {
     Vec3 c;
     double radius = 0;      // km
@@ -398,8 +402,9 @@ std::size_t texel_step(std::size_t t, int k, int n)
 
 constexpr float NO_LAKE = -1e30f;
 
-// Lakes in closed craters: each crater given is filled to its spill point (a
-// priority flood from the edge of its surroundings, 1.5 radii out, inward),
+// Lakes in closed craters: each crater given is filled to its own spill point
+// (a priority flood inward from a ring just past its rim crest: a crater in a
+// higher enclosure holds water to its rim, not to the enclosure's level),
 // and holds water inside its rim where the fill stands above the ground and
 // the sea. Returns each texel's lake surface (km), NO_LAKE where there is
 // none, and counts the craters holding one.
@@ -413,7 +418,7 @@ std::vector<float> crater_lakes(const std::vector<float> &h, int n, double R, co
     *lakes = 0;
     for (std::size_t b = 0; b < basins.size(); b++) {
         const Crater &cr = *basins[b];
-        const double reach = std::cos(std::min(1.5 * cr.radius / R, PI)), rim = std::cos(cr.radius / R);
+        const double reach = std::cos(std::min(cr.radius / R + 1.5 * PI / 2 / n, PI)), rim = std::cos(cr.radius / R);
         auto dot_c = [&](std::size_t t) {
             const int f = int(t / std::size_t(n * n)), j = int(t / std::size_t(n)) % n, i = int(t % std::size_t(n));
             const Vec3 d = cube_texel_direction(f, i, j, n);
@@ -474,6 +479,22 @@ std::vector<float> crater_lakes(const std::vector<float> &h, int n, double R, co
     }
     return lake;
 }
+
+}   // namespace
+
+namespace detail {
+std::vector<float> crater_lake(const std::vector<float> &h, int n, double R, const Vec3 &c, double radius_km,
+                               double sea_km)
+{
+    Crater cr;
+    cr.c = c;
+    cr.radius = radius_km;
+    int lakes = 0;
+    return crater_lakes(h, n, R, {&cr}, sea_km, &lakes);
+}
+}   // namespace detail
+
+namespace {
 
 // Puts each crater of a run in the first level after every earlier crater
 // whose reach shares a cell with its own; returns the craters' indices,
@@ -728,12 +749,12 @@ BakedWorld bake_rocky(Device &device, const RockyDescription &desc, int size, Ro
                 if (2 * record[k].radius >= 4 * hpx) {
                     carved_in[k] = 1;
                     carves.push_back({record[k].c, record[k].radius, depth_of(record[k].radius),
-                                      HISTORY_SPAN_MYR - record[k].age_myr, uint32_t(k)});
+                                      HISTORY_SPAN_MYR - record[k].age_myr, record[k].id});
                 }
         }
         for (std::size_t k = 0; k < desc.test_carves.size(); k++) {
             const auto &tc = desc.test_carves[k];
-            carves.push_back({tc.c, tc.radius_km, depth_of(tc.radius_km), tc.clock_myr, uint32_t(record.size() + k)});
+            carves.push_back({tc.c, tc.radius_km, depth_of(tc.radius_km), tc.clock_myr, TEST_CARVE | k});
         }
     }
 
@@ -803,13 +824,19 @@ BakedWorld bake_rocky(Device &device, const RockyDescription &desc, int size, Ro
         lowered = past.lowered_km;
         laid = past.buried_km;
         ground = past.state;
-        for (const Carved &cd : past.carved)   // still a basin: it may hold a lake
-            if (cd.index < record.size() && cd.end_relief_km > 0.25 * cd.fresh_depth_km)
-                landed[cd.index] = 1;
-        for (const Carved &cd : past.carved)
-            if (cd.index < record.size() && 2 * record[cd.index].radius >= STATS_CRATER_KM &&
-                cd.end_relief_km > 0.25 * cd.fresh_depth_km)
+        // Carves by the crater's id: a held history may come from a record
+        // the air or the size drew differently.
+        std::unordered_map<uint64_t, std::size_t> by_id;
+        for (std::size_t k = 0; k < record.size(); k++)
+            by_id[record[k].id] = k;
+        for (const Carved &cd : past.carved) {
+            auto it = by_id.find(cd.id);
+            if (it == by_id.end() || cd.end_relief_km <= 0.25 * cd.fresh_depth_km)
+                continue;
+            landed[it->second] = 1;   // still a basin: it may hold a lake
+            if (2 * record[it->second].radius >= STATS_CRATER_KM)
                 st.carved_alive++;
+        }
         if (keep_state)
             state_map = state_colours(past.state);
     }

@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <unordered_map>
 
 #include "core/cube.hpp"
 
@@ -225,7 +226,7 @@ void run(const Grid &g, std::vector<float> &h, std::vector<float> &sediment, std
                     const double fresh = carve(g, h, carved_delta, state, cv, cv.depth_km, now);
                     any = true;
                     if (carved)
-                        carved->push_back({cv.index, fresh, 0});
+                        carved->push_back({cv.id, fresh, 0});
                 }
             if (any)
                 compensate(g, standing, carved_delta);
@@ -483,7 +484,7 @@ History run_history(const HistoryInput &in)
         if (cv.clock_myr < state.formed_myr[nearest_texel(g, cv.c)])
             continue;   // older than the ground there: gone with what it lay on
         const double depth = cv.depth_km * std::exp(cv.clock_myr * in.rain_strength * PRE_WEAR);
-        carved.push_back({cv.index, carve(g, h, carved_delta, state, cv, depth, 0.0), 0});
+        carved.push_back({cv.id, carve(g, h, carved_delta, state, cv, depth, cv.clock_myr), 0});   // its melt sheet dated by its own clock
         any_carved = true;
     }
     if (any_carved)
@@ -503,6 +504,17 @@ History run_history(const HistoryInput &in)
     const double dt = SPAN_MYR / STEPS;
     run(g, h, sediment, standing, rain, erod, in.water_km, highest, in.seed, STEPS, dt, sea, uplift, state, 0.0,
         in.continents > 0 ? &tec : nullptr, &in.carves, &carved, &lowered, &buried);
+
+    // Each carve's relief at the history's end, on the history's own grid:
+    // the finer levels below add only detail under its texels.
+    {
+        std::unordered_map<uint64_t, const Carve *> by_id;
+        for (const Carve &cv : in.carves)
+            by_id[cv.id] = &cv;
+        for (Carved &cd : carved)
+            if (auto it = by_id.find(cd.id); it != by_id.end())
+                cd.end_relief_km = crater_relief(g, h, *it->second);
+    }
 
     History out;
     if (in.out_n > n) {
@@ -550,10 +562,6 @@ History run_history(const HistoryInput &in)
     const Grid og = make_grid(in.out_n, in.radius_km);
     out.sea_km = sea_level(og, h, in.water_km);
     out.river = rivers(og, h, rain_field(og, in.rain_strength, in.hadley_deg, in.locked), out.sea_km, in.seed + 1);
-    for (Carved &cd : carved)
-        for (const Carve &cv : in.carves)
-            if (cv.index == cd.index)
-                cd.end_relief_km = crater_relief(og, h, cv);
     out.carved = std::move(carved);
     out.lowered_km = std::move(lowered);
     out.buried_km = std::move(buried);

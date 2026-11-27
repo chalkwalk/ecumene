@@ -121,6 +121,10 @@ void prefilter(double *v, int n, int stride);
 // The level, km, that holds water_km of water spread over the whole world
 // (area: each height's share of the sphere): the sea's, or an old sea's.
 double level_holding(const std::vector<float> &h, const std::vector<double> &area, double water_km);
+// One crater's lake on a height grid of n a face (km): each texel's lake
+// surface, or -1e30 where it holds none (for tests).
+std::vector<float> crater_lake(const std::vector<float> &h, int n, double R, const Vec3 &c, double radius_km,
+                               double sea_km);
 }
 
 }   // namespace ecumene::rock
