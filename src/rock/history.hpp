@@ -70,6 +70,13 @@ struct HistoryInput {
     std::vector<Carve> carves;           // the big craters, by the clock they land at
     double crust_formed_myr = -100;      // a lid world's crust (no plates): when it formed, on the history's
                                          // clock (HISTORY_SPAN_MYR minus its surface age)
+    // A lid world's own processes (lid basements, stage 3b).
+    bool lid = false;                    // no plates now
+    double plumes = 0;                   // rock.shields: the plumes' vigour, 0 none
+    double rift = 0;                     // rock.rift: how far a cracked flank opens into a canyon
+    double contraction_km = 0;           // radius lost as the lid cooled
+    double tessera = 0;                  // an overturned lid's old crust left standing, share
+    double basement_continents = 0;      // the plate strength in pass 1, on a world with plates then and a lid now
     int out_n = 256;
     int history_n = 256;
 };

@@ -668,8 +668,21 @@ void storm_tests(Device &device, const std::string &worlds)
     CHECK(cloud_cover(cold) < cloud_cover(earth) && cloud_cover(earth) < cloud_cover(hot));
 }
 
+// Lid basements (stage 3b): a lid world runs the history, dry or not.
+void lid_tests(Device &device, const std::string &worlds)
+{
+    // lid_history_runs
+    for (const char *name : {"mars", "mercury", "earth"}) {
+        rock::RockyStats st;
+        rock::bake_rocky(device, twin(worlds, name), 128, &st);
+        std::fprintf(stderr, "lid_history_runs: %s history %d\n", name, int(st.history_ran));
+        CHECK(st.history_ran);
+    }
+}
+
 void climate_tests(Device &device, const std::string &worlds, const BakedWorld &moon96)
 {
+    lid_tests(device, worlds);
     longitude_tests(device, worlds);
     held_history_tests(device, worlds);
     review_fix_tests(device, worlds);
@@ -821,6 +834,10 @@ int main(int argc, char **argv)
         wear_tests(*device, argv[1]);
         lake_tests(*device, argv[1]);
         return test_result("rocky impacts");
+    }
+    if (argc > 2 && std::string(argv[2]) == "lid") {   // the quick part, while working on it
+        lid_tests(*device, argv[1]);
+        return test_result("rocky lid");
     }
     if (argc > 2 && std::string(argv[2]) == "carves") {   // the quick part, while working on it
         carve_tests(*device, argv[1]);

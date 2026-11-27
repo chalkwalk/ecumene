@@ -249,6 +249,16 @@ void run(const Grid &g, std::vector<float> &h, std::vector<float> &sediment, std
             const double support = double(h[t]) > sea ? std::max(0.0, double(standing[t]) - broad[t]) / SUPPORT_MYR : 0.0;
             up[t] = float(lift + support);   // the ocean floor is not lifted with the coast beside it
         }
+        if (mean_rain <= 0 && water_km <= 0) {
+            // A dry world: nothing wears or carries; the ground moves only as
+            // it is lifted (and the carves above).
+            for (std::size_t t = 0; t < T; t++)
+                h[t] = float(double(h[t]) + double(up[t]) * dt);
+            if (tec)
+                rework_by_plates(*tec, state, tect, arc, dt, now);
+            weather(state, rain_rel, h, sea, dt);
+            continue;
+        }
         Rates k;
         k.dt_myr = dt;
         k.K = K;
@@ -491,6 +501,11 @@ History run_history(const HistoryInput &in)
         compensate(g, standing, carved_delta);
 
     auto uplift = [&](double t, std::vector<float> *arc) {
+        if (active <= 0) {   // no plates: no belts to lift
+            if (arc)
+                arc->assign(T, 0.0f);
+            return std::vector<float>(T, 0.0f);
+        }
         std::vector<float> u = tectonic_uplift(plates, windows, g, t, arc);
         for (float &v : u)
             v = float(v * active);

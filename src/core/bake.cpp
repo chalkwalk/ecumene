@@ -314,6 +314,7 @@ rock::RockyDescription rocky_description(const World &world)
     d.values["obliquity_deg"] = sp.obliquity_deg;
     d.values["tidally_locked"] = sp.locked ? 1.0 : 0.0;
     d.values["basement_plates"] = regime_basement(world) == Regime::Plates ? 1.0 : 0.0;
+    d.values["basement_continents"] = regime_basement(world) == Regime::Plates ? tectonics_basement(world) : 0.0;
     const Conditions cond = conditions(world);
     d.values["daily_swing_k"] = std::isfinite(cond.daily_swing_k) ? cond.daily_swing_k : 0.0;
     d.values["year_days"] = sp.year_days;

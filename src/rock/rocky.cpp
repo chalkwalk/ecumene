@@ -108,8 +108,15 @@ const std::vector<RockParam> PARAMS = {
     {"iron", 0.2, 0, 0.6, 0, 1, false, false, true, "Rock from grey to warm."},
     {"ice", 0, 0, 0, 0, 0.8, false, false, true, "Ice in the crust: craters dig up bright ice through a dark lag."},
     {"dichotomy", 0, 0, 0, 0, 1, false, false, true, "Low smooth plains over one hemisphere, km of drop / 4."},
-    {"shields", 0, 0, 0, 0, 8, false, true, true, "Giant shield volcanoes."},
-    {"rift", 0, 0, 0, 0, 1, false, false, true, "A canyon system."},
+    {"shields", 0, 0, 0, 0, 8, false, false, true,
+     "Plumes under a lid: swells grown over time, shield volcanoes erupted on them, the crust cracked by their "
+     "load. 0: none; ~5: Mars's volcanic load."},
+    {"rift", 0, 0, 0, 0, 1, false, false, true,
+     "How far a bulge's flank opens into a canyon where its load cracks the lid (0: none; never where it does not crack)."},
+    {"contraction", 0, 0, 0, 0, 30, false, false, true,
+     "km of radius lost as a lid world cooled, raising thrust scarps over its old surface (Mercury ~6)."},
+    {"tessera", 0, 0, 0, 0, 0.3, false, false, true,
+     "Share of an overturned lid's old, crumpled crust left standing above its plains (Venus ~0.08)."},
     {"dust", 0, 0, 0, 0, 1, false, false, true, "Bright dust on the heights and dark rock between; fills small craters."},
     {"rust", 0, 0, 0, 0, 1, false, false, true, "Oxidised dust, grey to red."},
     {"caps", 0, 0, 0, 0, 90, false, false, true, "Latitude of the polar caps; 0 none."},
@@ -144,6 +151,7 @@ const std::vector<RockParam> PARAMS = {
     {"tidally_locked", 0, 0, 0, 0, 1, false, false, true, "body.tidally_locked"},
     {"star_temp_k", 5778, 2400, 12000, 2400, 15000, false, false, true, "star.spectral_type (effective K)"},
     {"basement_plates", 0, 0, 0, 0, 1, false, false, true, "the basement's regime is plates (derive's regime then)"},
+    {"basement_continents", 0, 0, 0, 0, 1.5, false, false, true, "the basement's plate strength (derive's tectonics then)"},
     {"daily_swing_k", 10, 0, 0, 0, 1000, false, false, true, "day to night at the equator, K (Conditions)"},
     {"year_days", 365.25, 0, 0, 1, 1e6, false, false, true, "the year, days (Spin)"},
     {"boiling_k", 373.15, 0, 0, 0, 1000, false, false, true, "water's boiling point at the surface, K; 0 no liquid (Conditions)"},
@@ -687,7 +695,12 @@ BakedWorld bake_rocky(Device &device, const RockyDescription &desc, int size, Ro
     const double tmean = mean_surface_k(d("insolation"), d("atmosphere_bar"));
     const double climate = climate_weight(d("water_km"), tmean);
     const double hadley = hadley_edge_deg(d("rotation_h"), d("insolation"));
-    const bool history_on = (d("erosion") > 0 && climate > 0) || d("continents") > 0;
+    // A lid world runs it too, dry or not, for its own processes (plumes,
+    // contraction, tessera).
+    const bool lid = d("continents") <= 0;
+    const bool history_on = (d("erosion") > 0 && climate > 0) || d("continents") > 0 ||
+                            (lid && (d("shields") > 0 || d("contraction") > 0 || d("tessera") > 0));
+    st.history_ran = history_on;
     // The climate model runs on wet worlds that turn (a locked world's day and
     // night are rock_surface.comp's own).
     const bool model_on = climate > 0 && d("tidally_locked") < 0.5;
@@ -780,6 +793,12 @@ BakedWorld bake_rocky(Device &device, const RockyDescription &desc, int size, Ro
         in.locked = d("tidally_locked") > 0.5;
         in.ice = d("ice");
         in.basement = d("basement_plates") > 0.5;   // pass 1: older plates under today's continents
+        in.lid = lid;
+        in.plumes = d("shields");
+        in.rift = d("rift");
+        in.contraction_km = d("contraction");
+        in.tessera = d("tessera");
+        in.basement_continents = d("basement_continents");
         in.history_n = HISTORY_N;
         in.out_n = n;
         in.carves = carves;
@@ -795,7 +814,8 @@ BakedWorld bake_rocky(Device &device, const RockyDescription &desc, int size, Ro
         for (double v : {double(in.seed), in.radius_km, in.gravity, in.water_km, in.continents, d("erosion"),
                          in.erodibility_contrast, in.ice, double(in.locked), double(in.basement), double(in.history_n),
                          double(in.out_n), d("age_gyr"), d("impact_rate"), d("craters"), d("crater_slope"),
-                         d("largest_basin"), in.crust_formed_myr})
+                         d("largest_basin"), in.crust_formed_myr, double(in.lid), in.plumes, in.rift,
+                         in.contraction_km, in.tessera, in.basement_continents})
             mix_key(v);
         for (const Carve &cv : carves)   // the test's own carves too
             for (double v : {cv.c.x, cv.c.y, cv.c.z, cv.radius_km, cv.clock_myr})

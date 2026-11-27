@@ -539,6 +539,26 @@ void regimes(const std::string &dir)
     CHECK(!listed);
 }
 
+// derive_lid_keys (lid basements, Task 1): a lid world shrinks as it cools,
+// most where an iron core is big (Mercury ~5-7 km, Byrne et al. 2014); plates
+// and an overturning lid release the strain; an episodic lid leaves tessera.
+void derive_lid_keys(const std::string &dir)
+{
+    auto k = [&](const char *name) { return derive_rock_knobs(load_world(dir + "/twins/" + name + "_twin.toml")); };
+    const auto mercury = k("mercury"), mars = k("mars"), moon = k("moon"), earth = k("earth"), venus = k("venus");
+    std::fprintf(stderr, "derive_lid_keys: contraction Mercury %.2f, Mars %.2f, Moon %.2f, Earth %.2f km; "
+                         "tessera Venus %.3f, Mars %.3f; shields Earth %.2f, Mars %.2f\n",
+                 mercury.at("contraction"), mars.at("contraction"), moon.at("contraction"), earth.at("contraction"),
+                 venus.at("tessera"), mars.at("tessera"), earth.at("shields"), mars.at("shields"));
+    CHECK(mercury.at("contraction") >= 4 && mercury.at("contraction") <= 8);
+    CHECK(mars.at("contraction") >= 0.5 && mars.at("contraction") <= 3);
+    CHECK(moon.at("contraction") >= 0.1 && moon.at("contraction") <= 1.5);
+    CHECK(earth.at("contraction") == 0);
+    CHECK(venus.at("tessera") >= 0.05 && venus.at("tessera") <= 0.15);
+    CHECK(mars.at("tessera") == 0 && earth.at("tessera") == 0);
+    CHECK(earth.at("shields") == 0);
+}
+
 }   // namespace
 
 // The report gives the climate model's mean (Task 6 of the climate plan): an
@@ -610,6 +630,8 @@ int main(int argc, char **argv)
         regimes(argv[1]);
     if (argc > 1)
         derive_reports_model(argv[1]);
+    if (argc > 1)
+        derive_lid_keys(argv[1]);
     if (argc > 1)
         derive_impacts(argv[1]);
     if (argc > 1)

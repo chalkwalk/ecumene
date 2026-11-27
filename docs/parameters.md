@@ -115,8 +115,10 @@
 | `rock.iron` | number |  | 0 to 1 | Rock from grey to warm. |
 | `rock.ice` | number |  | 0 to 0.8 | Ice in the crust: craters dig up bright ice through a dark lag. |
 | `rock.dichotomy` | number |  | 0 to 1 | Low smooth plains over one hemisphere, km of drop / 4. |
-| `rock.shields` | integer |  | 0 to 8 | Giant shield volcanoes. |
-| `rock.rift` | number |  | 0 to 1 | A canyon system. |
+| `rock.shields` | number |  | 0 to 8 | Plumes under a lid: swells grown over time, shield volcanoes erupted on them, the crust cracked by their load. 0: none; ~5: Mars's volcanic load. |
+| `rock.rift` | number |  | 0 to 1 | How far a bulge's flank opens into a canyon where its load cracks the lid (0: none; never where it does not crack). |
+| `rock.contraction` | number |  | 0 to 30 | km of radius lost as a lid world cooled, raising thrust scarps over its old surface (Mercury ~6). |
+| `rock.tessera` | number |  | 0 to 0.3 | Share of an overturned lid's old, crumpled crust left standing above its plains (Venus ~0.08). |
 | `rock.dust` | number |  | 0 to 1 | Bright dust on the heights and dark rock between; fills small craters. |
 | `rock.rust` | number |  | 0 to 1 | Oxidised dust, grey to red. |
 | `rock.caps` | number | deg | 0 to 90 | Latitude of the polar caps; 0 none. |

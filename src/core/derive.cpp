@@ -75,6 +75,16 @@ constexpr double EPISODIC_HEAT = 0.75, EPISODIC_K = 450;   // hot inside and sti
 constexpr double SHIELDS_LID = PLATES_REGIME;   // plates past this and no lid stands still enough (shields, their rift)
 constexpr double SHIELD_FROM = 0.3, SHIELD_SPAN = 0.5, RIFT_FROM = 0.4, RIFT_SPAN = 0.2;   // Mars cracks (0.53), Mercury (0.38) doesn't
 constexpr double MOON_GRAVITY = 1.62, ROUGH_GRAVITY_EXP = 0.2, ICE_SMOOTHS = 0.6;
+// Contraction: a lid world shrinks as it cools, most where its iron core is big
+// (the core's share from the bulk density over rock's ~3.3 g/cc): Mercury's
+// radius by ~5-7 km (Byrne et al. 2014), Mars's ~1-3 (Nahm & Schultz 2011),
+// the Moon's under ~1 (Watters et al. 2010). Plates and an overturning lid
+// release the strain instead.
+constexpr double CONTRACTION_PER_KM = 2.74e-3, CONTRACTION_ROCK_GCC = 3.3, CONTRACTION_CORE_SPAN = 2.4,
+                 CONTRACTION_MANTLE = 0.05, CONTRACTION_GYR = 1.5;
+// Tessera: the old, crumpled crust an overturn leaves standing (Venus ~7-8 %,
+// Ivanov & Head 2011).
+constexpr double TESSERA_EPISODIC = 0.08;
 // Air and water. Dust: thin air (from ~3 mbar) lifts it on a dry world;
 // thick air (Venus) and seas hold it down.
 constexpr double DUST_MAX = 0.9, DUST_AIR_BAR = 0.003, DUST_WET_KM = 0.3, DUST_THICK_BAR = 1, DUST_THICK_SPAN = 2;
@@ -232,8 +242,21 @@ std::map<std::string, double> derive_rock_knobs(const World &world)
     // Giant shields need a lid that stays put over its plume (Tharsis); a
     // moving one carries the volcanoes off as a chain (Hawaii), so plates of
     // any strength leave none.
-    k["shields"] = std::round(SHIELDS_MAX * smooth01((now - SHIELD_FROM) / SHIELD_SPAN) *
-                              (1 - smooth01(plates / SHIELDS_LID)) * no_lava_ice);
+    // The plumes' vigour under a lid that stays put (Tharsis); a moving one
+    // carries the volcanoes off as a chain (Hawaii), so plates leave none.
+    k["shields"] = SHIELDS_MAX * smooth01((now - SHIELD_FROM) / SHIELD_SPAN) * (1 - smooth01(plates / SHIELDS_LID)) *
+                   no_lava_ice;
+    {
+        const double g = physical(world, "body.gravity");
+        const double density_gcc = 3 * g / (4 * M_PI * 6.674e-11 * radius * 1e3) / 1000;
+        const double core = smooth01((density_gcc - CONTRACTION_ROCK_GCC) / CONTRACTION_CORE_SPAN);
+        const bool episodic = regime_now(world) == Regime::Episodic;
+        k["contraction"] = episodic ? 0.0
+                                    : CONTRACTION_PER_KM * radius * (CONTRACTION_MANTLE + core) *
+                                          (1 - std::exp(-age / CONTRACTION_GYR)) * (1 - smooth01(plates / SHIELDS_LID)) *
+                                          no_lava_ice;
+        k["tessera"] = episodic ? TESSERA_EPISODIC : 0.0;
+    }
     k["rift"] = smooth01((now - RIFT_FROM) / RIFT_SPAN) * (1 - smooth01(plates / SHIELDS_LID));   // cracked off the bulge
     k["continents"] = plates;
     k["roughness"] = std::pow(MOON_GRAVITY / physical(world, "body.gravity"), ROUGH_GRAVITY_EXP) * (1 - ICE_SMOOTHS * ice);
@@ -468,6 +491,13 @@ std::string derive_report(const World &world)
         const char *tec = from(world.numbers.count("history.tectonics") > 0);
         add("%-26s %s (%s)", "regime then", regime_name(regime_basement(world)), tec);
         add("%-26s %s (%s)", "regime now", regime_name(regime_now(world)), tec);
+        const auto rk = derive_rock_knobs(world);
+        if (rk.at("shields") > 0)
+            add("%-26s %.2g (rock.shields)", "plumes' vigour", rk.at("shields"));
+        if (rk.at("contraction") > 0)
+            add("%-26s ~%.2g km of radius (thrust scarps)", "contraction", rk.at("contraction"));
+        if (rk.at("tessera") > 0)
+            add("%-26s %.0f%% of the surface", "tessera", 100 * rk.at("tessera"));
     }
     if (rocky) {
         add("%-26s %.3g (haze %.0f%%)", "optical depth of the air", vis.tau, 100 * vis.haze_share);
