@@ -73,7 +73,7 @@ constexpr int SHIELDS_MAX = 6;
 constexpr double PLATES_REGIME = 0.15;   // plate strength from which an epoch is a plate regime
 constexpr double EPISODIC_HEAT = 0.75, EPISODIC_K = 450;   // hot inside and stiff, dry and hot at the top (Venus)
 constexpr double SHIELDS_LID = PLATES_REGIME;   // plates past this and no lid stands still enough (shields, their rift)
-constexpr double SHIELD_FROM = 0.3, SHIELD_SPAN = 0.5, RIFT_FROM = 0.4, RIFT_SPAN = 0.2;   // Mars cracks (0.53), Mercury (0.38) doesn't
+constexpr double SHIELD_FROM = 0.3, SHIELD_SPAN = 0.3, RIFT_FROM = 0.4, RIFT_SPAN = 0.2;   // Mars ~5 (its file's), Mercury ~1 (no rise); Mars cracks (0.53), Mercury (0.38) doesn't
 constexpr double MOON_GRAVITY = 1.62, ROUGH_GRAVITY_EXP = 0.2, ICE_SMOOTHS = 0.6;
 // Contraction: a lid world shrinks as it cools, most where its iron core is big
 // (the core's share from the bulk density over rock's ~3.3 g/cc): Mercury's

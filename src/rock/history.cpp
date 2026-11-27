@@ -7,6 +7,7 @@
 #include "core/cube.hpp"
 
 #include "rock/basement.hpp"
+#include "rock/lid.hpp"
 #include "rock/plates.hpp"
 #include "rock/rocky.hpp"
 
@@ -440,6 +441,39 @@ Basement run_basement(const HistoryInput &in, const std::vector<float> &land, st
     return b;
 }
 
+Basement run_lid_basement(const HistoryInput &in, const std::vector<Plume> &p, std::vector<Carved> *carved)
+{
+    const int n = in.history_n, m = std::min(BASEMENT_N, n);
+    const Grid g = make_grid(m, in.radius_km);
+    const std::size_t T = g.dir.size();
+    const double highest = std::clamp(HIGHEST_EARTH_KM * 9.81 / std::max(in.gravity, 0.1), 5.0, 30.0);
+    std::vector<float> h = m == n ? in.crust_256 : downsample_faces(in.crust_256, n, m), sediment(T, 0);
+    const std::vector<float> start = h;
+    std::vector<float> standing = broad_height(g, h, m);
+    const std::vector<float> rain = rain_field(g, in.rain_strength, in.hadley_deg, in.locked);
+    const std::vector<float> erod = erodibility(m, in.seed ^ BASEMENT_SEED, in.erodibility_contrast);
+    RockState state = initial_rock(make_plates(g, in.seed, 0), T, in.ice);
+    std::fill(state.formed_myr.begin(), state.formed_myr.end(), float(in.crust_formed_myr));
+    const PlumeField field = plume_field(g, p);
+    const double t0 = LID_FROM_MYR;
+    double sea = NO_SEA;
+    run(g, h, sediment, standing, rain, erod, in.water_km, highest, in.seed ^ BASEMENT_SEED, BASEMENT_STEPS,
+        BASEMENT_SPAN_MYR / BASEMENT_STEPS, sea,
+        [&](double t, std::vector<float> *arc) {
+            if (arc)
+                arc->assign(T, 0.0f);
+            return plume_uplift(field, t0 + t, BASEMENT_SPAN_MYR / BASEMENT_STEPS);
+        },
+        state, t0, nullptr, &in.carves, carved);
+    std::vector<float> relief(T);
+    for (std::size_t t = 0; t < T; t++)
+        relief[t] = h[t] - start[t];
+    Basement b;
+    b.relief_km = m == n ? relief : upsample_faces(relief, m, n);
+    b.state = m == n ? state : resample_state(state, m, n);
+    return b;
+}
+
 History run_history(const HistoryInput &in)
 {
     const int n = in.history_n;
@@ -460,6 +494,21 @@ History run_history(const HistoryInput &in)
     if (in.continents <= 0 && in.ice < 0.5)   // a lid: its crust as old as its surface
         std::fill(state.formed_myr.begin(), state.formed_myr.end(), float(in.crust_formed_myr));
     std::vector<Carved> carved;   // each carve as it landed; its end relief below
+    // A lid world's plumes: pass 1 grows them from the lid's start, the quiet
+    // gap adds what grew in it, pass 2 grows the rest.
+    const std::vector<Plume> plumes =
+        in.lid ? make_plumes(in.seed, in.plumes, in.radius_km, in.gravity, LID_FROM_MYR) : std::vector<Plume>{};
+    const PlumeField field = plume_field(g, plumes);
+    const bool lid_basement = !plumes.empty();
+    if (lid_basement) {
+        const Basement b = run_lid_basement(in, plumes, &carved);
+        for (std::size_t t = 0; t < T; t++)
+            h[t] += b.relief_km[t];
+        state = b.state;
+        const std::vector<float> gap = plume_uplift(field, -BASEMENT_GAP_MYR, BASEMENT_GAP_MYR);
+        for (std::size_t t = 0; t < T; t++)
+            h[t] += float(gap[t] * BASEMENT_GAP_MYR);
+    }
     if (in.basement && in.continents > 0) {
         // Pass 1 first: its relief before the crust's standing height is
         // taken, so isostasy holds up the old belts' broad roots; its rock
@@ -484,7 +533,7 @@ History run_history(const HistoryInput &in)
     // keeps); the rest land in their step.
     std::vector<float> lowered(T, 0.0f);   // the bedrock worn away over pass 2, km
     std::vector<float> buried(T, 0.0f);    // what was laid down over it, km
-    const bool basement_ran = in.basement && in.continents > 0;
+    const bool basement_ran = (in.basement && in.continents > 0) || lid_basement;
     const double epoch_from = -(BASEMENT_SPAN_MYR + BASEMENT_GAP_MYR), epoch_to = -BASEMENT_GAP_MYR;
     std::vector<float> carved_delta(T, 0.0f);
     bool any_carved = false;
@@ -501,10 +550,10 @@ History run_history(const HistoryInput &in)
         compensate(g, standing, carved_delta);
 
     auto uplift = [&](double t, std::vector<float> *arc) {
-        if (active <= 0) {   // no plates: no belts to lift
+        if (active <= 0) {   // no plates: no belts to lift, only a lid's plumes
             if (arc)
                 arc->assign(T, 0.0f);
-            return std::vector<float>(T, 0.0f);
+            return lid_basement ? plume_uplift(field, t, SPAN_MYR / STEPS) : std::vector<float>(T, 0.0f);
         }
         std::vector<float> u = tectonic_uplift(plates, windows, g, t, arc);
         for (float &v : u)
@@ -519,6 +568,8 @@ History run_history(const HistoryInput &in)
     const double dt = SPAN_MYR / STEPS;
     run(g, h, sediment, standing, rain, erod, in.water_km, highest, in.seed, STEPS, dt, sea, uplift, state, 0.0,
         in.continents > 0 ? &tec : nullptr, &in.carves, &carved, &lowered, &buried);
+    if (lid_basement)
+        erupt(field, state, LID_FROM_MYR, SPAN_MYR);   // the volcanoes' lava, young
 
     // Each carve's relief at the history's end, on the history's own grid:
     // the finer levels below add only detail under its texels.
@@ -577,6 +628,8 @@ History run_history(const HistoryInput &in)
     const Grid og = make_grid(in.out_n, in.radius_km);
     out.sea_km = sea_level(og, h, in.water_km);
     out.river = rivers(og, h, rain_field(og, in.rain_strength, in.hadley_deg, in.locked), out.sea_km, in.seed + 1);
+    for (const Plume &p : plumes)
+        out.vents.insert(out.vents.end(), p.vents.begin(), p.vents.end());
     out.carved = std::move(carved);
     out.lowered_km = std::move(lowered);
     out.buried_km = std::move(buried);

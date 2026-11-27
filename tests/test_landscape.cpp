@@ -15,6 +15,7 @@
 #include "rock/plates.hpp"
 #include "rock/basement.hpp"
 #include "rock/history.hpp"
+#include "rock/lid.hpp"
 #include "rock/state.hpp"
 
 using namespace ecumene;
@@ -1544,6 +1545,130 @@ void floor_all_ocean()
     CHECK(basalt);
 }
 
+// Lid basements (stage 3b), Task 2: plumes under a lid.
+
+// A lid world like Mars, dry, on a small grid.
+HistoryInput mars_lid(int n, double plumes)
+{
+    HistoryInput in;
+    in.seed = 4;
+    in.radius_km = 3390;
+    in.gravity = 3.71;
+    in.history_n = n;
+    in.out_n = n;
+    in.crust_256.assign(std::size_t(6) * n * n, 0.0f);
+    in.crust_formed_myr = HISTORY_SPAN_MYR - 4500;
+    in.lid = true;
+    in.plumes = plumes;
+    return in;
+}
+
+// The swell and volcanoes a plume set adds from `from` to `to` at each texel, km.
+std::vector<float> grown(const Grid &g, const std::vector<Plume> &p, double from, double to)
+{
+    std::vector<float> sum(g.dir.size(), 0.0f);
+    const double dt = 5;
+    for (double t = from; t < to - 1e-9; t += dt) {
+        const std::vector<float> r = plume_uplift(g, p, t, dt);
+        for (std::size_t k = 0; k < sum.size(); k++)
+            sum[k] += float(r[k] * dt);
+    }
+    return sum;
+}
+
+void bulge_grows()
+{
+    const HistoryInput in = mars_lid(64, 5);
+    const Grid g = make_grid(64, in.radius_km);
+    const std::vector<Plume> p = make_plumes(in.seed, in.plumes, in.radius_km, in.gravity, LID_FROM_MYR);
+    CHECK(!p.empty());
+    if (p.empty())
+        return;
+    const double mid = (LID_FROM_MYR + HISTORY_SPAN_MYR) / 2;
+    const std::vector<float> half = grown(g, p, LID_FROM_MYR, mid), whole = grown(g, p, LID_FROM_MYR, HISTORY_SPAN_MYR);
+    std::size_t top = 0;
+    for (std::size_t t = 0; t < g.dir.size(); t++)
+        if (angle(g.dir[t], p[0].c) < angle(g.dir[top], p[0].c))
+            top = t;
+    std::fprintf(stderr, "bulge_grows: %zu plumes; at the first's centre %.2f km by mid-span, %.2f by the end\n", p.size(),
+                 double(half[top]), double(whole[top]));
+    CHECK(half[top] > 0 && half[top] < 0.8 * whole[top]);
+    const History hs = run_history(in);
+    double far = 0, area = 0;
+    for (std::size_t t = 0; t < g.dir.size(); t++)
+        if (std::abs(angle(g.dir[t], p[0].c) - M_PI / 3) < 0.05)
+            far += hs.height[t] * g.area_km2[t], area += g.area_km2[t];
+    far /= std::max(area, 1.0);
+    std::fprintf(stderr, "bulge_grows: the history's height at the centre %.2f km, 60 deg away %.2f km\n",
+                 double(hs.height[top]), far);
+    CHECK(hs.height[top] > far + 3);
+}
+
+void volcano_young()
+{
+    const HistoryInput in = mars_lid(64, 5);
+    const Grid g = make_grid(64, in.radius_km);
+    const History hs = run_history(in);
+    CHECK(!hs.vents.empty());
+    if (hs.vents.empty())
+        return;
+    double plain = 0;
+    int plains = 0, basalt = 0, vents = 0;
+    double vent_age = 0;
+    for (std::size_t t = 0; t < g.dir.size(); t++) {
+        bool on = false;
+        for (const Vent &v : hs.vents)
+            on = on || angle(g.dir[t], v.c) < 0.3 * v.radius_rad;
+        if (on) {
+            vents++, vent_age += hs.state.formed_myr[t];
+            basalt += hs.state.rock[t] == uint8_t(Rock::Basalt);
+        } else if (angle(g.dir[t], hs.vents[0].c) > M_PI / 2)
+            plain += hs.state.formed_myr[t], plains++;
+    }
+    vent_age /= std::max(vents, 1), plain /= std::max(plains, 1);
+    std::fprintf(stderr, "volcano_young: %zu vents, %d texels on them (%d basalt), %.0f Myr old against the plains' %.0f\n",
+                 hs.vents.size(), vents, basalt, vent_age, plain);
+    CHECK(vents > 0 && basalt == vents);
+    CHECK(vent_age < 0.5 * plain);
+}
+
+void small_world_bulge()
+{
+    HistoryInput in = mars_lid(32, 8);
+    in.radius_km = 470, in.gravity = 0.28;
+    const History hs = run_history(in);
+    const double highest = std::clamp(9 * 9.81 / in.gravity, 5.0, 30.0);
+    bool finite = true;
+    double top = -1e9;
+    for (float v : hs.height)
+        finite = finite && std::isfinite(v), top = std::max(top, double(v));
+    std::fprintf(stderr, "small_world_bulge: %zu vents, highest %.2f km (rock holds %.1f)\n", hs.vents.size(), top, highest);
+    CHECK(finite && top <= highest);
+    CHECK(!make_plumes(in.seed, in.plumes, in.radius_km, in.gravity, LID_FROM_MYR).empty());
+}
+
+void plume_on_corner()
+{
+    const Grid g = make_grid(64, 3390);
+    Plume p;
+    p.c = Vec3{1 / std::sqrt(3.0), 1 / std::sqrt(3.0), 1 / std::sqrt(3.0)};
+    p.swell_km = 5, p.width_rad = 0.5, p.vigour = 1, p.from_myr = LID_FROM_MYR;
+    const std::vector<float> s = grown(g, {p}, LID_FROM_MYR, HISTORY_SPAN_MYR);
+    double peak = 0, worst = 0;
+    for (float v : s)
+        peak = std::max(peak, double(v));
+    for (std::size_t t = 0; t < s.size(); t++)
+        for (int k = 0; k < 8; k++)
+            worst = std::max(worst, double(std::abs(s[t] - s[g.nb[t * 8 + std::size_t(k)]])));
+    std::fprintf(stderr, "plume_on_corner: peak %.2f km, worst step between neighbours %.3f km\n", peak, worst);
+    CHECK(peak > 4 && worst < 0.08 * peak);
+}
+
+void no_plume_no_bulge()
+{
+    CHECK(make_plumes(4, 0, 3390, 3.71, LID_FROM_MYR).empty());
+}
+
 }   // namespace
 
 int main(int argc, char **argv)
@@ -1556,7 +1681,7 @@ int main(int argc, char **argv)
         {"hardness", hardness}, {"boundary_normals", boundary_normals}, {"fbm_isotropy", fbm_isotropy},
         {"review_fixes_grid", review_fixes_grid}, {"basement_off", basement_off}, {"basement_icy", basement_icy},
         {"basement_any_n", basement_any_n}, {"basement_relief", basement_relief}, {"basement_dry_land", basement_dry_land},
-        {"carve_dated", carve_dated}, {"relief_at_history", relief_at_history}, {"floor_depth", floor_depth}, {"floor_no_ridge", floor_no_ridge}, {"floor_all_ocean", floor_all_ocean}, {"floor_margin", floor_margin}};
+        {"carve_dated", carve_dated}, {"relief_at_history", relief_at_history}, {"bulge_grows", bulge_grows}, {"volcano_young", volcano_young}, {"small_world_bulge", small_world_bulge}, {"plume_on_corner", plume_on_corner}, {"no_plume_no_bulge", no_plume_no_bulge}, {"floor_depth", floor_depth}, {"floor_no_ridge", floor_no_ridge}, {"floor_all_ocean", floor_all_ocean}, {"floor_margin", floor_margin}};
     // With arguments, only the tests whose names start with one of them.
     for (const auto &[name, fn] : all) {
         bool run = argc < 2;

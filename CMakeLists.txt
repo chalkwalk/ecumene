@@ -91,6 +91,7 @@ add_library(ecumene_core STATIC
   src/rock/landscape.cpp
   src/rock/plates.cpp
   src/rock/history.cpp
+  src/rock/lid.cpp
   src/rock/state.cpp
   src/rock/stamps.cpp
   src/rock/climate.cpp

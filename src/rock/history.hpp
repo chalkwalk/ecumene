@@ -54,6 +54,23 @@ struct Carved {
     double fresh_depth_km = 0, end_relief_km = 0;
 };
 
+// A volcano's summit (a lid world's plume vents): where it stands, how wide
+// (radians of the sphere) and how tall it grows, km.
+struct Vent {
+    Vec3 c;
+    double radius_rad = 0, peak_km = 0;
+};
+
+// A crack or fold the history made, for the bake to draw at its size (lid
+// basements): a path of points on the sphere, its width and throw, km, and
+// when it formed, Myr before the present.
+struct Fracture {
+    enum class Kind : uint8_t { Graben, Thrust, Fold };
+    Kind kind = Kind::Graben;
+    std::vector<Vec3> path;
+    double width_km = 0, throw_km = 0, age_myr = 0;
+};
+
 struct HistoryInput {
     uint32_t seed = 1;
     double radius_km = 6371;
@@ -94,6 +111,8 @@ struct History {
     std::vector<Carved> carved;    // each carve's state at the end
     std::vector<float> lowered_km; // the bedrock worn away over pass 2 (its 200 Myr), km, at out_n
     std::vector<float> buried_km;  // what was laid down over it in that time, km, at out_n
+    std::vector<Vent> vents;           // a lid world's volcanoes
+    std::vector<Fracture> fractures;   // a lid world's cracks, scarps and folds
 };
 
 History run_history(const HistoryInput &in);
