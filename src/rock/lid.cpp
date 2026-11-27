@@ -310,4 +310,66 @@ void open_canyon(const Grid &g, std::vector<float> &h, const std::vector<Plume> 
     }
 }
 
+void contraction_scarps(const Grid &g, const RockState &state, double contraction_km, double radius_km, double te_km,
+                        uint32_t seed, double life_myr, std::vector<Fracture> *out)
+{
+    if (contraction_km <= 0)
+        return;
+    constexpr double THROW_AT_MERCURY = 1.0, MERCURY_KM = 6.4, LENGTH_PER_THROW = 300, DIP_SHORTENING = 1.73;
+    constexpr int SCARPS_MAX = 3000;
+    Stream rng{uint64_t(seed ^ CRACK_SEED ^ 0x73636172u) * 0xA0761D6478BD642Full + 5};
+    const double throw_km = THROW_AT_MERCURY * std::pow(contraction_km / MERCURY_KM, 0.4);
+    const double length_km = LENGTH_PER_THROW * throw_km * std::sqrt(std::clamp(te_km / 120, 0.3, 3.0));
+    // A great circle crosses a segment of angle l with chance l / pi: N
+    // scarps of horizontal shortening 1.73 t take up 2 pi c along it.
+    const double l = length_km / radius_km;
+    const int count = std::min(SCARPS_MAX, int(std::lround(2 * M_PI * M_PI * contraction_km / (DIP_SHORTENING * throw_km * l))));
+    auto nearest = [&](const Vec3 &v) {   // history.cpp's nearest_texel
+        const FacePoint fp = cube_face_point(v);
+        const int n = g.n, i = std::clamp(int((fp.a * 0.5 + 0.5) * n), 0, n - 1),
+                  j = std::clamp(int((fp.b * 0.5 + 0.5) * n), 0, n - 1);
+        return (std::size_t(fp.face) * std::size_t(n) + std::size_t(j)) * std::size_t(n) + std::size_t(i);
+    };
+    for (int k = 0; k < count; k++) {
+        Fracture f;
+        f.kind = Fracture::Kind::Thrust;
+        f.throw_km = throw_km * (0.4 + 1.2 * rng.uniform());
+        f.width_km = 3 * f.throw_km;   // the lobate front's breadth
+        f.age_myr = life_myr * (0.05 + 0.85 * rng.uniform());
+        const double len = length_km * (0.5 + rng.uniform()) / radius_km;
+        const Vec3 c = rng.direction();
+        Vec3 e1, e2;
+        tangents(c, e1, e2);
+        const Vec3 dir = azimuth(e1, e2, 2 * M_PI * rng.uniform());
+        const double bend = (rng.uniform() - 0.5) * 2.0;   // arcuate: a radian of turn over its length at most
+        std::vector<Vec3> path;
+        Vec3 p = toward(c, dir, -len / 2), d = dir;
+        // The direction at the start: from c's tangent back along the great circle.
+        {
+            const Vec3 q = toward(c, dir, -len / 2 + 1e-4);
+            d = unit({q.x - p.x, q.y - p.y, q.z - p.z});
+        }
+        const int steps = std::max(2, int(len / PATH_STEP_RAD) + 1);
+        const double step = len / (steps - 1), turn = bend / (steps - 1);
+        for (int s = 0; s < steps; s++) {
+            path.push_back(p);
+            const Vec3 side{p.y * d.z - p.z * d.y, p.z * d.x - p.x * d.z, p.x * d.y - p.y * d.x};
+            d = unit({d.x * std::cos(turn) + side.x * std::sin(turn), d.y * std::cos(turn) + side.y * std::sin(turn),
+                      d.z * std::cos(turn) + side.z * std::sin(turn)});
+            const Vec3 next = toward(p, d, step);
+            const double back = dot(d, next);   // keep d tangent at the new point
+            d = unit({d.x - back * next.x, d.y - back * next.y, d.z - back * next.z});
+            p = next;
+        }
+        // Only on crust older than the scarp, all along it.
+        bool old_enough = true;
+        for (const Vec3 &v : path)
+            old_enough = old_enough && HISTORY_SPAN_MYR - double(state.formed_myr[nearest(v)]) > f.age_myr;
+        if (!old_enough)
+            continue;
+        f.path = std::move(path);
+        out->push_back(std::move(f));
+    }
+}
+
 }   // namespace ecumene::rock

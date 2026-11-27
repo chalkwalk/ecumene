@@ -1792,6 +1792,93 @@ void fractures_deterministic()
     CHECK(same);
 }
 
+// Task 4: a shrinking lid raises scarps.
+
+RockState old_crust(const Grid &g, double formed_clock)
+{
+    RockState st = initial_rock(make_plates(g, 1, 0), g.dir.size(), 0);
+    std::fill(st.formed_myr.begin(), st.formed_myr.end(), float(formed_clock));
+    return st;
+}
+
+std::vector<Fracture> scarps(const Grid &g, const RockState &st, double c)
+{
+    std::vector<Fracture> fr;
+    contraction_scarps(g, st, c, g.radius_km, 120, 2, 4500, &fr);
+    return fr;
+}
+
+void scarps_monotone()
+{
+    const Grid g = make_grid(32, 2440);
+    const RockState st = old_crust(g, HISTORY_SPAN_MYR - 4500);
+    std::size_t last = 0;
+    bool never_falls = true;
+    for (double c : {0.0, 1.0, 3.0, 6.0}) {
+        const std::vector<Fracture> fr = scarps(g, st, c);
+        bool thrusts = true;
+        for (const Fracture &f : fr)
+            thrusts = thrusts && f.kind == Fracture::Kind::Thrust;
+        std::fprintf(stderr, "scarps_monotone: contraction %.0f km, %zu scarps\n", c, fr.size());
+        CHECK(thrusts);
+        if (c == 0)
+            CHECK(fr.empty());
+        if (c == 6)
+            CHECK(fr.size() > 20);
+        never_falls = never_falls && fr.size() >= last;
+        last = fr.size();
+    }
+    CHECK(never_falls);
+}
+
+void scarps_on_old_crust()
+{
+    const Grid g = make_grid(32, 2440);
+    RockState st = old_crust(g, HISTORY_SPAN_MYR - 4500);
+    for (std::size_t t = 0; t < g.dir.size(); t++)
+        if (g.dir[t].x > 0)
+            st.formed_myr[t] = float(HISTORY_SPAN_MYR - 100);   // formed 100 Myr ago
+    int bad = 0, on_young = 0;
+    for (const Fracture &f : scarps(g, st, 6))
+        for (const Vec3 &v : f.path)
+            if (v.x > 0.05) {
+                on_young++;
+                bad += f.age_myr > 100;
+            }
+    std::fprintf(stderr, "scarps_on_old_crust: %d points on the young half, %d from older scarps\n", on_young, bad);
+    CHECK(bad == 0);
+}
+
+void scarps_spread()
+{
+    const Grid g = make_grid(32, 2440);
+    const std::vector<Fracture> fr = scarps(g, old_crust(g, HISTORY_SPAN_MYR - 4500), 6);
+    bool face[6] = {false, false, false, false, false, false};
+    std::vector<double> headings;
+    for (const Fracture &f : fr) {
+        const Vec3 &m = f.path[f.path.size() / 2];
+        const double ax = std::abs(m.x), ay = std::abs(m.y), az = std::abs(m.z);
+        face[ax >= ay && ax >= az ? (m.x > 0 ? 0 : 1) : ay >= az ? (m.y > 0 ? 2 : 3) : (m.z > 0 ? 4 : 5)] = true;
+        // Heading against local north, folded to 0-180 deg.
+        const Vec3 &a = f.path.front(), &b = f.path.back();
+        const Vec3 along = heading(a, b);
+        const Vec3 north = heading(a, Vec3{0, 1, 0}), east{north.y * a.z - north.z * a.y, north.z * a.x - north.x * a.z,
+                                                          north.x * a.y - north.y * a.x};
+        double h = std::atan2(along.x * east.x + along.y * east.y + along.z * east.z,
+                              along.x * north.x + along.y * north.y + along.z * north.z) * 180 / M_PI;
+        if (h < 0)
+            h += 180;
+        headings.push_back(h);
+    }
+    int faces = 0;
+    for (bool f : face)
+        faces += f;
+    std::sort(headings.begin(), headings.end());
+    const double span = headings.empty() ? 0 : headings.back() - headings.front();
+    std::fprintf(stderr, "scarps_spread: %zu scarps on %d faces, headings over %.0f deg\n", fr.size(), faces, span);
+    CHECK(faces == 6 && span > 120);
+}
+
 }   // namespace
 
 int main(int argc, char **argv)
@@ -1804,7 +1891,7 @@ int main(int argc, char **argv)
         {"hardness", hardness}, {"boundary_normals", boundary_normals}, {"fbm_isotropy", fbm_isotropy},
         {"review_fixes_grid", review_fixes_grid}, {"basement_off", basement_off}, {"basement_icy", basement_icy},
         {"basement_any_n", basement_any_n}, {"basement_relief", basement_relief}, {"basement_dry_land", basement_dry_land},
-        {"carve_dated", carve_dated}, {"relief_at_history", relief_at_history}, {"bulge_grows", bulge_grows}, {"volcano_young", volcano_young}, {"small_world_bulge", small_world_bulge}, {"plume_on_corner", plume_on_corner}, {"no_plume_no_bulge", no_plume_no_bulge}, {"grabens_radial", grabens_radial}, {"canyon_opens", canyon_opens}, {"no_rift_without_plume", no_rift_without_plume}, {"fractures_deterministic", fractures_deterministic}, {"floor_depth", floor_depth}, {"floor_no_ridge", floor_no_ridge}, {"floor_all_ocean", floor_all_ocean}, {"floor_margin", floor_margin}};
+        {"carve_dated", carve_dated}, {"relief_at_history", relief_at_history}, {"bulge_grows", bulge_grows}, {"volcano_young", volcano_young}, {"small_world_bulge", small_world_bulge}, {"plume_on_corner", plume_on_corner}, {"no_plume_no_bulge", no_plume_no_bulge}, {"grabens_radial", grabens_radial}, {"canyon_opens", canyon_opens}, {"no_rift_without_plume", no_rift_without_plume}, {"fractures_deterministic", fractures_deterministic}, {"scarps_monotone", scarps_monotone}, {"scarps_on_old_crust", scarps_on_old_crust}, {"scarps_spread", scarps_spread}, {"floor_depth", floor_depth}, {"floor_no_ridge", floor_no_ridge}, {"floor_all_ocean", floor_all_ocean}, {"floor_margin", floor_margin}};
     // With arguments, only the tests whose names start with one of them.
     for (const auto &[name, fn] : all) {
         bool run = argc < 2;

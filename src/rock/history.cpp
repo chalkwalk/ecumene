@@ -578,6 +578,9 @@ History run_history(const HistoryInput &in)
         in.continents > 0 ? &tec : nullptr, &in.carves, &carved, &lowered, &buried);
     if (lid_basement)
         erupt(field, state, LID_FROM_MYR, SPAN_MYR);   // the volcanoes' lava, young
+    if (in.lid && in.contraction_km > 0)   // the cooled lid shrinks: scarps over the old ground
+        contraction_scarps(g, state, in.contraction_km, in.radius_km, elastic_lid_km(in.heat, in.gravity, in.radius_km),
+                           in.seed, SPAN_MYR - in.crust_formed_myr, &fractures);
 
     // Each carve's relief at the history's end, on the history's own grid:
     // the finer levels below add only detail under its texels.

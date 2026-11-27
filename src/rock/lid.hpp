@@ -74,4 +74,13 @@ void load_fractures(const Grid &g, const std::vector<Plume> &p, double te_km, do
 void open_canyon(const Grid &g, std::vector<float> &h, const std::vector<Plume> &p, double rift, double te_km,
                  uint32_t seed, double life_myr, std::vector<Fracture> *out);
 
+// A shrinking lid's thrust faults (lobate scarps): together they take up the
+// strain (contraction_km / radius over any great circle, at a 30 deg dip),
+// each throw growing as contraction^0.4 and its length ~300 times its throw
+// (Discovery Rupes: ~650 km, ~2 km), many orientations, dated over the lid's
+// late life (`life_myr` its age) and placed only on crust older than they are
+// (`state` on the history's clock). Watters et al. 2009; Byrne et al. 2014.
+void contraction_scarps(const Grid &g, const RockState &state, double contraction_km, double radius_km, double te_km,
+                        uint32_t seed, double life_myr, std::vector<Fracture> *out);
+
 }   // namespace ecumene::rock
