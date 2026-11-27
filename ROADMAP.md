@@ -215,9 +215,9 @@ plan, ending with the twins' and the drawn sheet's renders and a blind round.
 - [x] 2. Rock state: `rock`, `regolith`, `hardness` through the history; hardness
       replaces random erodibility (`--state` shows it). The round `2026-11-23-stage2`
       split 4-4; kept as groundwork (the user, 2026-11-24)
-- [ ] 3a. The regime per epoch, pass 1 for plate worlds, ocean floors deepening with
-      age (`docs/superpowers/plans/2026-11-24-stage3a-plate-basement.md`). Built
-      (2026-11-24, branch `stage3a`); the round `2026-11-24-stage3a` decides
+- [x] 3a. The regime per epoch, pass 1 for plate worlds, ocean floors deepening with
+      age (`docs/superpowers/plans/2026-11-24-stage3a-plate-basement.md`). Merged; the
+      round `2026-11-24-stage3a` went 6 to the new, 1 to the old, 1 even
 - [ ] 3b. Pass 1 for stagnant and episodic lids, and for worlds with plates then and a
       lid now (Venus, drawn worlds that lost their water): an old plate-made crust under
       the lid's resurfacing (the user, 2026-11-24)
