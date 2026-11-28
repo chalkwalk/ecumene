@@ -181,7 +181,7 @@ class Rng {
     uint64_t s_;
 };
 
-enum Stream : uint64_t { POLE = 1, LATTICE_STREAM, CRATER_SHELL, RAY_STREAM, SHIELDS, RIFT, VALLEYS, CALDERAS, LINEAE, CLOUDS };
+enum Stream : uint64_t { POLE = 1, LATTICE_STREAM, CRATER_SHELL, RAY_STREAM, SHIELDS_UNUSED, RIFT_UNUSED, VALLEYS, CALDERAS, LINEAE, CLOUDS };
 
 uint64_t stream(uint32_t seed, uint64_t purpose, uint64_t index = 0)
 {
@@ -780,6 +780,8 @@ BakedWorld bake_rocky(Device &device, const RockyDescription &desc, int size, Ro
     std::vector<float> surface_myr, history_h, lowered, laid;
     RockState ground;   // the history's rock at the end, at n
     double history_sea = -1e9;
+    std::vector<Fracture> fractures;   // the history's, then a test's
+    std::vector<Vent> vents;
     if (history_on) {
         constexpr int HISTORY_N = 256;
         HistoryInput in;
@@ -846,6 +848,8 @@ BakedWorld bake_rocky(Device &device, const RockyDescription &desc, int size, Ro
         lowered = past.lowered_km;
         laid = past.buried_km;
         ground = past.state;
+        fractures = past.fractures;
+        vents = past.vents;
         // Carves by the crater's id: a held history may come from a record
         // the air or the size drew differently.
         std::unordered_map<uint64_t, std::size_t> by_id;
@@ -863,6 +867,25 @@ BakedWorld bake_rocky(Device &device, const RockyDescription &desc, int size, Ro
             state_map = state_colours(past.state);
     }
     std::vector<float> more_cpu = more.read<float>();
+    fractures.insert(fractures.end(), desc.test_fractures.begin(), desc.test_fractures.end());
+    st.vents = int(vents.size());
+    {
+        uint64_t hsh = 1469598103934665603ull;
+        auto mix = [&](double v) {
+            uint64_t b;
+            std::memcpy(&b, &v, sizeof b);
+            hsh = (hsh ^ b) * 1099511628211ull;
+        };
+        for (const Fracture &fc : fractures) {
+            for (double v : {double(fc.kind), fc.width_km, fc.throw_km, fc.age_myr, double(fc.path.size())})
+                mix(v);
+            for (const Vec3 &p : fc.path)
+                for (double v : {p.x, p.y, p.z})
+                    mix(v);
+        }
+        st.fracture_hash = fractures.empty() ? 0 : hsh;
+        st.fractures = int(fractures.size());
+    }
 
     // 2-4. Old craters, the lava, young craters: runs of craters between which
     // the flood happens.
@@ -877,8 +900,35 @@ BakedWorld bake_rocky(Device &device, const RockyDescription &desc, int size, Ro
                  rays_myr = d("rays") * 4500;
     const double degrade = d("degradation");
     std::vector<std::vector<int>> runs(1);
-    const std::size_t NEVER = std::size_t(-1);
-    std::size_t flood_before = NEVER;   // the run the flood comes before (rocky_planet.py: none without lava or lowlands)
+    // Events between the runs, oldest first: the flood, and the fractures in
+    // batches (those older than the flood, those younger), each at its median
+    // age -- craters older are drawn before it, younger after.
+    struct Event {
+        double age_myr;
+        int batch;   // -1: the flood
+        std::size_t run = std::size_t(-1);
+    };
+    std::vector<Event> events;
+    std::vector<std::vector<Fracture>> batches;
+    {
+        std::vector<Fracture> older, younger;
+        for (const Fracture &fc : fractures)
+            (floods && fc.age_myr >= flood_myr ? older : younger).push_back(fc);
+        for (auto *g : {&older, &younger}) {
+            if (g->empty())
+                continue;
+            std::vector<float> ages;
+            for (const Fracture &fc : *g)
+                ages.push_back(float(fc.age_myr));
+            events.push_back({quantile(ages, 0.5), int(batches.size())});
+            batches.push_back(std::move(*g));
+        }
+        if (floods)
+            events.push_back({flood_myr, -1});
+        std::stable_sort(events.begin(), events.end(),
+                         [](const Event &a, const Event &b) { return a.age_myr > b.age_myr; });
+    }
+    std::size_t next_event = 0;
     std::vector<int> bright;
     double wear_sum[3] = {0, 0, 0}, wear_n[3] = {0, 0, 0}, soft_sum = 0;   // all, hard rock, soft beds
     std::vector<float> buried;  // where the flood or the plain covered the ground
@@ -904,7 +954,10 @@ BakedWorld bake_rocky(Device &device, const RockyDescription &desc, int size, Ro
         double worn = degrade / DEGRADE_MOON_KNOB * GARDEN_KM2_MYR * cr.age_myr / (GARDEN_FULL * 4 * cr.radius * cr.radius);
         if (!lowered.empty()) {
             const Rock kind = Rock(ground.rock[t]);
-            const double weathered = smooth01(ground.regolith_km[t] / 0.002);
+            // Loose cover shapes a crater by its thickness against the crater's
+            // size (Quaide & Oberbeck 1968): bedrock rules under a tenth of the
+            // diameter, the layer from a quarter.
+            const double weathered = smooth01((ground.regolith_km[t] / (2 * cr.radius) - 0.1) / 0.15);
             worn += (double(lowered[t]) + laid[t]) / HISTORY_SPAN_MYR * cr.age_myr / depth_of(cr.radius);
             soft = std::max(kind == Rock::Sedimentary ? 1.0 : 0.0, weathered);
         }
@@ -940,8 +993,8 @@ BakedWorld bake_rocky(Device &device, const RockyDescription &desc, int size, Ro
             counted.push_back(int(k));
         if (cr.radius < st.smallest_km)
             continue;   // in the record, too small to draw
-        if (floods && flood_before == NEVER && cr.age_myr < flood_myr) {
-            flood_before = runs.size();
+        while (next_event < events.size() && cr.age_myr < events[next_event].age_myr) {
+            events[next_event++].run = runs.size();
             runs.emplace_back();
         }
         runs.back().push_back(int(k));
@@ -952,8 +1005,14 @@ BakedWorld bake_rocky(Device &device, const RockyDescription &desc, int size, Ro
         if (cr.age_myr < rays_myr && cr.radius < 0.1 * R)
             bright.push_back(int(k));
     }
-    if (floods && flood_before == NEVER)
-        flood_before = runs.size();
+    for (; next_event < events.size(); next_event++)
+        events[next_event].run = runs.size();
+    // Craters on the wrong side of a batch in time (none, by the split).
+    for (std::size_t r = 0; r < runs.size(); r++)
+        for (int k : runs[r])
+            for (const Event &e : events)
+                if (e.batch >= 0 && (r >= e.run) != (record[std::size_t(k)].age_myr < e.age_myr))
+                    st.fracture_order_violations++;
     st.mean_wear = wear_sum[0] / std::max(wear_n[0], 1.0);
     st.soft_mean = soft_sum / std::max(wear_n[0], 1.0);
     st.wear_hard = wear_sum[1] / std::max(wear_n[1], 1.0);
@@ -1024,12 +1083,23 @@ BakedWorld bake_rocky(Device &device, const RockyDescription &desc, int size, Ro
     for (std::size_t r = 0; r <= runs.size(); r++) {
         if (r > 0)
             report("craters");
-        if (r == flood_before) {
-            std::vector<float> h = height.read<float>(), m = marks.read<float>(), fl = noise.read<float>();
-            flood(h, m, more_cpu, fl, n, d("volcanism"), d("dichotomy"), &buried);
-            height.upload(h);
-            marks.upload(m);
-            report("flood");
+        for (const Event &e : events) {
+            if (e.run != r)
+                continue;
+            if (e.batch < 0) {
+                std::vector<float> h = height.read<float>(), m = marks.read<float>(), fl = noise.read<float>();
+                flood(h, m, more_cpu, fl, n, d("volcanism"), d("dichotomy"), &buried);
+                height.upload(h);
+                marks.upload(m);
+                report("flood");
+            } else {
+                Fields fl;
+                fl.n = n;
+                fl.height = height.read<float>();
+                draw_fractures(fl, R, batches[std::size_t(e.batch)], surface_myr, degrade);
+                height.upload(fl.height);
+                report("fractures");
+            }
         }
         if (r == runs.size())
             break;
@@ -1080,6 +1150,11 @@ BakedWorld bake_rocky(Device &device, const RockyDescription &desc, int size, Ro
         st.tessera_share = old / all;
         st.plains_age_spread_gyr = (quantile(ages, 0.9) - quantile(ages, 0.1)) / 1000;
     }
+    if (floods) {
+        st.flooded.assign(texels, 0);
+        for (std::size_t t = 0; t < texels; t++)
+            st.flooded[t] = buried[t] > 0.99f;
+    }
     for (int k : counted) {
         const Crater &cr = record[std::size_t(k)];
         const std::size_t t = texel_of(cr.c, n);
@@ -1128,9 +1203,12 @@ BakedWorld bake_rocky(Device &device, const RockyDescription &desc, int size, Ro
         bk.run_all_faces(b, n);
     }
 
-    // 5. Shields, a rift, valleys, calderas and lineae, on the CPU.
+    // 5. Valleys, calderas and lineae, on the CPU. The volcanoes are the
+    // history's (lid worlds' plumes), their tops for the cloud plumes.
     std::vector<Top> tops;
-    if (d("shields") > 0 || d("rift") > 0 || d("valleys") > 0 || d("paterae") > 0 || d("lineae") > 0) {
+    for (const Vent &v : vents)
+        tops.push_back({v.c, v.radius_rad});
+    if (d("valleys") > 0 || d("paterae") > 0 || d("lineae") > 0) {
         Fields fl;
         fl.n = n;
         fl.height = height.read<float>();
@@ -1140,11 +1218,7 @@ BakedWorld bake_rocky(Device &device, const RockyDescription &desc, int size, Ro
             auto rng = std::make_shared<Rng>(stream(desc.seed, s_));
             return StampRandom{[rng] { return rng->uniform(); }, [rng] { return rng->normal(); }};
         };
-        StampRandom r_shields = random(SHIELDS), r_rift = random(RIFT), r_valleys = random(VALLEYS),
-                    r_calderas = random(CALDERAS), r_lineae = random(LINEAE);
-        double lon = 0;
-        tops = shields(fl, int(d("shields")), r_shields, &lon);
-        rift(fl, d("rift"), tops.empty() ? nullptr : &lon, r_rift);
+        StampRandom r_valleys = random(VALLEYS), r_calderas = random(CALDERAS), r_lineae = random(LINEAE);
         valleys(fl, d("valleys"), r_valleys);
         calderas(fl, int(d("paterae")), r_calderas);
         lineae(fl, int(d("lineae")), r_lineae);

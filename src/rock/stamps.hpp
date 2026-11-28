@@ -9,6 +9,7 @@
 #include <vector>
 
 #include "core/cube.hpp"
+#include "rock/history.hpp"
 
 namespace ecumene::rock {
 
@@ -20,7 +21,7 @@ struct Fields {
     std::vector<float> height, marks, more;
 };
 
-struct Top {   // a shield volcano's summit and radius (radians), for its cloud plume
+struct Top {   // a volcano's summit and radius (radians), for its cloud plume
     Vec3 c;
     double a;
 };
@@ -32,8 +33,11 @@ struct StampRandom {
 };
 
 // Each returns at once when its key is 0.
-std::vector<Top> shields(Fields &f, int count, StampRandom &rng, double *lon_deg);
-void rift(Fields &f, double strength, const double *shield_lon_deg, StampRandom &rng);
+// The history's fractures at the bake's size: a graben a flat-floored trough,
+// a thrust a lobate step, a fold a low ridge; worn by gardening (`degrade`, as
+// the craters) and skipped where the ground is younger than the fracture.
+void draw_fractures(Fields &f, double radius_km, const std::vector<Fracture> &fr,
+                    const std::vector<float> &surface_myr, double degrade);
 void valleys(Fields &f, double strength, StampRandom &rng);
 void calderas(Fields &f, int count, StampRandom &rng);
 void lineae(Fields &f, int count, StampRandom &rng);

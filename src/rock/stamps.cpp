@@ -104,86 +104,83 @@ double uniform(StampRandom &rng, double a, double b) { return a + (b - a) * rng.
 
 float &wobble(Fields &f, std::size_t t) { return f.more[t * 4 + 3]; }
 
-void trench(Fields &f, const Vec3 &c, double a, double depth)
-{
-    stamp(f, c, a, [&](std::size_t t, double x) {
-        double w = smooth01((1.25 - x) / 0.5);
-        f.height[t] = float(f.height[t] - depth * w);
-        f.marks[t * 4 + 2] = float(std::max(double(f.marks[t * 4 + 2]), 0.7 * w));
-    });
-}
-
 }   // namespace
 
-// Young cones on a bulge, in a line as tall ones grow over a moving plume.
-// They bury the craters under them, and end in a scarp, so they read as shapes.
-std::vector<Top> shields(Fields &f, int count, StampRandom &rng, double *lon_deg)
+// The history's fractures, drawn at the bake's size (lid worlds): each one's
+// largest offset along its path, so its own segments do not pile up.
+void draw_fractures(Fields &f, double radius_km, const std::vector<Fracture> &fr,
+                    const std::vector<float> &surface_myr, double degrade)
 {
-    std::vector<Top> tops;
-    if (count <= 0)
-        return tops;
     const int n = f.n;
-    *lon_deg = uniform(rng, -180, 180);
-    double lon = *lon_deg * PI / 180;
-    Vec3 centre = normalized({std::sin(lon), 0.1, std::cos(lon)});
-    for (int fc = 0, t = 0; fc < 6; fc++)
-        for (int j = 0; j < n; j++)
-            for (int i = 0; i < n; i++, t++) {
-                double x = angle_between(cube_texel_direction(fc, i, j, n), centre) / 0.7;
-                f.height[std::size_t(t)] = float(f.height[std::size_t(t)] + 5 * std::exp(-x * x));
-            }
-    std::vector<float> calm = box_faces(f.height, n, std::max(5, n / 40) | 1);
-    Vec3 line = random_direction(rng);
-    line = normalized(add(line, scale(centre, -dot(line, centre))));
-    for (int k = 0; k < count; k++) {
-        Vec3 jitter{gauss(rng, 0, 0.05), gauss(rng, 0, 0.05), gauss(rng, 0, 0.05)};
-        Vec3 c = normalized(add(add(centre, scale(line, 0.28 * (k - (count - 1) / 2.0))), jitter));
-        double a = uniform(rng, 0.05, 0.11), peak = uniform(rng, 8, 20);
-        tops.push_back({c, a});
-        stamp(f, c, a, [&](std::size_t t, double x) {
-            double wild = x * (1 + 0.12 * wobble(f, t));
-            double body = smooth01((1.05 - wild) / 0.25);
-            double h = peak * (0.25 * body + 0.75 * body * std::pow(std::max(1 - wild, 0.0), 0.8));
-            h -= peak * 0.12 * smooth01((0.14 - wild) / 0.05);
-            double skirt = smooth01((1.5 - wild) / 0.6);
-            double old = f.height[t] * (1 - skirt) + calm[t] * skirt;
-            f.height[t] = float(old + h);
-            f.marks[t * 4 + 2] = float(std::max(double(f.marks[t * 4 + 2]), 0.35 * skirt));
-            f.marks[t * 4 + 1] = float(f.marks[t * 4 + 1] * (1 - skirt));
-        });
-    }
-    return tops;
-}
-
-// A canyon system east of the shields, with side canyons.
-void rift(Fields &f, double s, const double *shield_lon_deg, StampRandom &rng)
-{
-    if (s <= 0)
-        return;
-    double lon = (shield_lon_deg ? *shield_lon_deg : uniform(rng, -180, 180)) * PI / 180 + 0.35;
-    double lat = uniform(rng, -0.25, -0.05);
-    Vec3 p{std::cos(lat) * std::sin(lon), std::sin(lat), std::cos(lat) * std::cos(lon)};
-    double heading = 0, length = 1.3 * s + 0.2, travelled = 0;
-    const Vec3 up{0, 1, 0};
-    while (travelled < length) {
-        Vec3 east = normalized(cross(up, p)), north = cross(p, east);
-        double t = travelled / length;
-        double a = (0.012 + 0.03 * std::pow(std::sin(PI * t), 0.7)) * (1 + 0.3 * gauss(rng, 0, 0.4));
-        trench(f, p, a, 6 * s / 8);   // stamped over each other, so it sums to 6 km or so
-        heading = 0.9 * heading + gauss(rng, 0, 0.07);
-        if (rng.uniform() < 0.12) {   // a side canyon
-            Vec3 q = p;
-            double turn = (rng.uniform() < 0.5 ? -1.5 : 1.5) + gauss(rng, 0, 0.3);
-            int steps = 3 + int(rng.uniform() * 7);   // randint(3, 9)
-            for (int k = 0; k < steps; k++) {
-                Vec3 e = normalized(cross(up, q));
-                q = normalized(add(q, scale(add(scale(e, std::cos(turn)), scale(cross(q, e), std::sin(turn))), 0.012)));
-                trench(f, q, a * 0.45, 0.8);
+    const double texel_km = radius_km * PI / 2 / n;
+    std::vector<float> acc(f.height.size(), 0.0f);
+    std::vector<std::size_t> touched;
+    // Gardening, as the bake's craters (Fassett & Thomson 2014), the fracture's
+    // width standing for a crater's diameter.
+    constexpr double GARDEN_KM2_MYR = 5.5e-6, GARDEN_FULL = 0.01, DEGRADE_MOON_KNOB = 0.6;
+    for (const Fracture &fc : fr) {
+        if (fc.path.size() < 2 || fc.width_km <= 0 || fc.throw_km <= 0)
+            continue;
+        // At least a little over a texel across, the throw lowered to keep its volume.
+        const double half = std::max(0.5 * fc.width_km, 0.6 * texel_km);
+        const double worn = degrade / DEGRADE_MOON_KNOB * GARDEN_KM2_MYR * fc.age_myr /
+                            (GARDEN_FULL * fc.width_km * fc.width_km);
+        const double amp = fc.throw_km * (0.5 * fc.width_km / half) * std::exp(-worn);
+        if (amp < 1e-5)
+            continue;
+        const Fracture::Kind kind = fc.kind;
+        const double back = kind == Fracture::Kind::Thrust ? 3.0 : 1.0;   // a thrust's gentle back slope, in half-widths
+        const double a = half / radius_km, reach = (back + 0.2) * a;
+        const double step = std::min(0.5 * texel_km, half) / radius_km;
+        for (std::size_t k = 0; k + 1 < fc.path.size(); k++) {
+            const Vec3 p0 = fc.path[k], p1 = fc.path[k + 1];
+            const double seg = angle_between(p0, p1);
+            const int m = std::max(1, int(std::ceil(seg / step)));
+            Vec3 along = sub(p1, p0);
+            for (int q = 0; q < m + (k + 2 == fc.path.size()); q++) {
+                const Vec3 c = normalized(add(p0, scale(along, double(q) / m)));
+                Vec3 tangent = sub(along, scale(c, dot(along, c)));
+                const double tl = std::sqrt(dot(tangent, tangent));
+                if (tl <= 0)
+                    continue;
+                const Vec3 side = cross(c, scale(tangent, 1 / tl));   // the hanging wall's side
+                for (int fa = 0; fa < 6; fa++) {
+                    std::array<int, 4> b = cap_box(fa, c, reach, n);
+                    for (int j = b[1]; j < b[3]; j++)
+                        for (int i = b[0]; i < b[2]; i++) {
+                            const Vec3 d = cube_texel_direction(fa, i, j, n);
+                            const double ang = angle_between(d, c);
+                            if (ang >= reach)
+                                continue;
+                            const std::size_t t = (std::size_t(fa) * std::size_t(n) + std::size_t(j)) * std::size_t(n) + std::size_t(i);
+                            if (double(surface_myr[t]) < fc.age_myr)
+                                continue;   // younger ground: laid over it
+                            const double x = ang / a;
+                            double v;
+                            if (kind == Fracture::Kind::Graben)   // a flat floor between two walls
+                                v = smooth01((1 - x) / 0.3);
+                            else if (kind == Fracture::Kind::Fold)   // a low ridge
+                                v = smooth01(1 - x);
+                            else {   // a lobate step: steep front, gentle back
+                                const double u = dot(d, side) >= 0 ? x : -x;
+                                v = u < 0 ? smooth01(1 + u / 0.3) : 1 - smooth01(u / back);
+                            }
+                            v *= amp;
+                            if (v <= acc[t])
+                                continue;
+                            if (acc[t] == 0)
+                                touched.push_back(t);
+                            acc[t] = float(v);
+                        }
+                }
             }
         }
-        double step = std::max(0.008, 0.5 * a);
-        p = normalized(add(p, scale(add(scale(east, std::cos(heading)), scale(north, std::sin(heading))), step)));
-        travelled += step;
+        const double sign = kind == Fracture::Kind::Graben ? -1 : 1;
+        for (std::size_t t : touched) {
+            f.height[t] = float(f.height[t] + sign * acc[t]);
+            acc[t] = 0;
+        }
+        touched.clear();
     }
 }
 

@@ -685,6 +685,78 @@ void lid_tests(Device &device, const std::string &worlds)
                  v.plains_age_spread_gyr);
     CHECK(v.tessera_share >= 0.05 && v.tessera_share <= 0.15);
     CHECK(v.plains_age_spread_gyr < 0.3);
+
+    // fractures_same_at_sizes: the record is the history's, the same at every size.
+    rock::RockyStats m128, m256;
+    rock::bake_rocky(device, twin(worlds, "mars"), 128, &m128);
+    rock::bake_rocky(device, twin(worlds, "mars"), 256, &m256);
+    std::fprintf(stderr, "fractures_same_at_sizes: %d and %d drawn, hashes %llx %llx, %d vents\n", m128.fractures,
+                 m256.fractures, (unsigned long long)m128.fracture_hash, (unsigned long long)m256.fracture_hash, m128.vents);
+    CHECK(m128.fractures > 0 && m128.fracture_hash == m256.fracture_hash);
+    CHECK(m128.vents > 0);
+
+    // craters_around_fractures: craters older than a fracture batch are drawn before it, younger after.
+    rock::RockyStats me;
+    rock::bake_rocky(device, twin(worlds, "mercury"), 128, &me);
+    std::fprintf(stderr, "craters_around_fractures: Mercury %d fractures, %d craters out of order\n", me.fractures,
+                 me.fracture_order_violations);
+    CHECK(me.fractures > 20 && me.fracture_order_violations == 0);
+
+    // fracture_under_lava: a graben older than the flood is buried where the lava is.
+    {
+        rock::RockyDescription plain = twin(worlds, "moon"), cut = plain;
+        rock::Fracture f;
+        f.kind = rock::Fracture::Kind::Graben;
+        f.width_km = 20, f.throw_km = 1, f.age_myr = 4200;
+        for (int k = 0; k <= 400; k++) {   // a great circle
+            const double a = 2 * M_PI * k / 400;
+            f.path.push_back({std::cos(a), 0, std::sin(a)});
+        }
+        cut.test_fractures.push_back(f);
+        rock::RockyStats ps, cs;
+        const BakedWorld a = rock::bake_rocky(device, plain, 128, &ps), b = rock::bake_rocky(device, cut, 128, &cs);
+        // The flood's level is a share of the world's heights, so the graben
+        // moves it a little everywhere; under the lava its trace is gone.
+        std::vector<float> lava_change;
+        double off_lava = 0;
+        for (std::size_t t = 0; t < ps.flooded.size(); t++) {
+            const double d = double(a.height[t * 4]) - b.height[t * 4];
+            if (ps.flooded[t])
+                lava_change.push_back(float(d));
+            else
+                off_lava = std::max(off_lava, std::abs(d));
+        }
+        std::sort(lava_change.begin(), lava_change.end());
+        const double mid = lava_change.empty() ? 0 : lava_change[lava_change.size() / 2];
+        double on_lava = 0;
+        for (float d : lava_change)
+            on_lava = std::max(on_lava, std::abs(d - mid));
+        std::fprintf(stderr, "fracture_under_lava: trace on lava %.1f m (level moved %.1f m), off it %.1f m (%zu lava texels)\n",
+                     on_lava, mid, off_lava, lava_change.size());
+        CHECK(!lava_change.empty() && on_lava < 50 && off_lava > 300);
+    }
+
+    // held_key_lid: a held history re-runs when a lid key changes.
+    {
+        rock::History held;
+        rock::RockyStats a, b;
+        rock::bake_rocky(device, twin(worlds, "mercury"), 128, &a, false, &held);
+        rock::bake_rocky(device, twin(worlds, "mercury", {{"rock.contraction", 2.0}}), 128, &b, false, &held);
+        std::fprintf(stderr, "held_key_lid: hashes %llx then %llx\n", (unsigned long long)a.fracture_hash,
+                     (unsigned long long)b.fracture_hash);
+        CHECK(a.fracture_hash != b.fracture_hash);
+    }
+
+    // no_stamps: a plate world given shields has no plumes and no stamped cones.
+    {
+        const BakedWorld e = rock::bake_rocky(device, twin(worlds, "earth"), 128),
+                         s = rock::bake_rocky(device, twin(worlds, "earth", {{"rock.shields", 5.0}, {"rock.rift", 1.0}}), 128);
+        double worst = 0;
+        for (std::size_t t = 0; t < e.height.size() / 4; t++)
+            worst = std::max(worst, double(std::abs(e.height[t * 4] - s.height[t * 4])));
+        std::fprintf(stderr, "no_stamps: Earth with shields and rift differs by %.4f km\n", worst);
+        CHECK(worst < 1e-4);
+    }
 }
 
 void climate_tests(Device &device, const std::string &worlds, const BakedWorld &moon96)
