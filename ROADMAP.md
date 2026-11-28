@@ -224,7 +224,10 @@ plan, ending with the twins' and the drawn sheet's renders and a blind round.
       (`docs/superpowers/plans/2026-11-27-lid-basements.md`): plumes grow bulges,
       volcanoes and lava plains; the load cracks the lid (grabens, a canyon); a
       shrinking lid raises scarps; an overturned lid leaves tessera; the shield and
-      rift stamps are gone. Its blind round `2026-11-27-lid` decides. Open:
+      rift stamps are gone. The round `2026-11-27-lid` went 7 to the new, 3 to the old, 1
+      even (scored twice; the first scoring 7-2-2); the old was preferred on Mercury's clay
+      view and an airless drawn world. Its split is aesthetic, so geology decides (the
+      user, 2026-11-28). Open:
       - The globe renders show relief faintly on Mars: the bulge reads only in oblique views.
       - Big carves on a swell keep some relief under its lava plains.
       - Venus's 512 bake is at the 60 s budget (59.7 s); Earth's is 61 s on main too.
