@@ -1801,6 +1801,30 @@ void no_rift_without_plume()
     CHECK(canyon_of(hs) == nullptr);
 }
 
+// canyon_dated: the lava plains leave the canyon open, so its floor is no
+// younger than the canyon and the bake draws it along its whole length.
+void canyon_dated()
+{
+    HistoryInput in = mars_lid(128, 5);
+    in.rift = 1;
+    const Grid g = make_grid(128, in.radius_km);
+    const History hs = run_history(in);
+    const Fracture *c = canyon_of(hs);
+    CHECK(c != nullptr);
+    if (!c)
+        return;
+    int young = 0, n = 0;
+    for (const Vec3 &p : c->path) {
+        std::size_t best = 0;
+        for (std::size_t t = 1; t < g.dir.size(); t++)
+            if (angle(g.dir[t], p) < angle(g.dir[best], p))
+                best = t;
+        young += double(hs.state.formed_myr[best]) < c->age_myr, n++;
+    }
+    std::fprintf(stderr, "canyon_dated: %d of %d points on ground younger than the canyon (%.0f Myr)\n", young, n, c->age_myr);
+    CHECK(n > 0 && young == 0);
+}
+
 void fractures_deterministic()
 {
     HistoryInput in = mars_lid(64, 5);
@@ -1948,7 +1972,7 @@ int main(int argc, char **argv)
         {"hardness", hardness}, {"boundary_normals", boundary_normals}, {"fbm_isotropy", fbm_isotropy},
         {"review_fixes_grid", review_fixes_grid}, {"basement_off", basement_off}, {"basement_icy", basement_icy},
         {"basement_any_n", basement_any_n}, {"basement_relief", basement_relief}, {"basement_dry_land", basement_dry_land},
-        {"carve_dated", carve_dated}, {"relief_at_history", relief_at_history}, {"bulge_grows", bulge_grows}, {"volcano_young", volcano_young}, {"plains_young", plains_young}, {"small_world_bulge", small_world_bulge}, {"plume_on_corner", plume_on_corner}, {"no_plume_no_bulge", no_plume_no_bulge}, {"grabens_radial", grabens_radial}, {"canyon_opens", canyon_opens}, {"no_rift_without_plume", no_rift_without_plume}, {"fractures_deterministic", fractures_deterministic}, {"scarps_monotone", scarps_monotone}, {"scarps_on_old_crust", scarps_on_old_crust}, {"scarps_spread", scarps_spread}, {"tessera_stands", tessera_stands}, {"floor_depth", floor_depth}, {"floor_no_ridge", floor_no_ridge}, {"floor_all_ocean", floor_all_ocean}, {"floor_margin", floor_margin}};
+        {"carve_dated", carve_dated}, {"relief_at_history", relief_at_history}, {"bulge_grows", bulge_grows}, {"volcano_young", volcano_young}, {"plains_young", plains_young}, {"small_world_bulge", small_world_bulge}, {"plume_on_corner", plume_on_corner}, {"no_plume_no_bulge", no_plume_no_bulge}, {"grabens_radial", grabens_radial}, {"canyon_opens", canyon_opens}, {"canyon_dated", canyon_dated}, {"no_rift_without_plume", no_rift_without_plume}, {"fractures_deterministic", fractures_deterministic}, {"scarps_monotone", scarps_monotone}, {"scarps_on_old_crust", scarps_on_old_crust}, {"scarps_spread", scarps_spread}, {"tessera_stands", tessera_stands}, {"floor_depth", floor_depth}, {"floor_no_ridge", floor_no_ridge}, {"floor_all_ocean", floor_all_ocean}, {"floor_margin", floor_margin}};
     // With arguments, only the tests whose names start with one of them.
     for (const auto &[name, fn] : all) {
         bool run = argc < 2;

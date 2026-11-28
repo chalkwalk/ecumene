@@ -149,7 +149,8 @@ std::vector<float> plume_uplift(const Grid &g, const std::vector<Plume> &p, doub
     return plume_uplift(plume_field(g, p), t_myr, dt_myr);
 }
 
-void erupt(const PlumeField &f, RockState &state, double from_myr, double to_myr, std::vector<float> *h, int n)
+void erupt(const PlumeField &f, RockState &state, double from_myr, double to_myr, std::vector<float> *h, int n,
+           const std::vector<uint8_t> *open)
 {
     const double last = to_myr - 0.1 * (to_myr - from_myr);
     // Lava plains over the inner swell (Tharsis's Hesperian and Amazonian
@@ -162,8 +163,8 @@ void erupt(const PlumeField &f, RockState &state, double from_myr, double to_myr
     const std::vector<float> calm = h && top > 0 ? box_faces(*h, n, std::max(3, n / 32) | 1) : std::vector<float>{};
     for (std::size_t t = 0; t < f.swell.size() && top > 0; t++) {
         const double s = f.swell[t] / top, plains = smooth01((s - 0.3) / 0.3);
-        if (plains <= 0.01)
-            continue;
+        if (plains <= 0.01 || (open && (*open)[t]))
+            continue;   // (the canyon stays open: the plains lap around it)
         lay_down(state, t, Rock::Basalt, 0.3 * plains, from_myr + (last - from_myr) * smooth01((s - 0.3) / 0.7));
         if (h)
             (*h)[t] += float(plains * std::max(0.0, double(calm[t]) - (*h)[t]));

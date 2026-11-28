@@ -100,7 +100,8 @@ struct RockyStats {
     double plains_age_spread_gyr = 0;  // the rest's surface ages, 10th to 90th percentile
     int fractures = 0;                 // fractures drawn
     uint64_t fracture_hash = 0;        // the history's fracture record
-    int fracture_order_violations = 0; // craters drawn on the wrong side of their fracture batch in age
+    int fracture_order_violations = 0; // craters over a fracture drawn on the wrong side of it in age
+    int fracture_pairs = 0;            // craters over a fracture
     int vents = 0;                     // volcanoes the history built
     std::vector<uint8_t> flooded;      // where the flood buried the ground whole (tests)   // the terrain history ran (plates, rain, or a lid's own processes)
     int carved_alive = 0;   // craters carved into the history, over 20 km, keeping over a quarter of their relief

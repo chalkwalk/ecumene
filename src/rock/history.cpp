@@ -546,10 +546,36 @@ History run_history(const HistoryInput &in)
         const double te = elastic_lid_km(in.heat, in.gravity, in.radius_km);
         load_fractures(g, plumes, te, in.gravity, life, in.seed, &fractures);
         const std::vector<float> uncut = h;
+        const std::size_t first = fractures.size();
         open_canyon(g, h, plumes, in.rift, te, in.seed, life, &fractures);
+        // The canyon system, the trough cut here and its side canyons drawn
+        // later alike: the lava plains leave it open.
         canyon.assign(h.size(), 0);
         for (std::size_t t = 0; t < h.size(); t++)
             canyon[t] = uncut[t] - h[t] > 0.05f;
+        const double texel_km = in.radius_km * M_PI / 2 / n;
+        for (std::size_t f = first; f < fractures.size(); f++) {
+            const double reach = (0.5 * fractures[f].width_km + texel_km) / in.radius_km;
+            for (const Vec3 &p : fractures[f].path) {   // a flood out from the point's texel
+                auto near = [&](std::size_t u) {
+                    const double dx = g.dir[u].x - p.x, dy = g.dir[u].y - p.y, dz = g.dir[u].z - p.z;
+                    return 2 * std::asin(std::min(1.0, 0.5 * std::sqrt(dx * dx + dy * dy + dz * dz))) < reach;
+                };
+                std::vector<std::size_t> todo{nearest_texel(g, p)}, seen = todo;
+                canyon[todo[0]] |= 2;
+                while (!todo.empty()) {
+                    const std::size_t t = todo.back();
+                    todo.pop_back();
+                    for (int k = 0; k < 8; k++) {
+                        const std::size_t u = g.nb[t * 8 + std::size_t(k)];
+                        if (!(canyon[u] & 2) && near(u))
+                            canyon[u] |= 2, todo.push_back(u), seen.push_back(u);
+                    }
+                }
+                for (std::size_t u : seen)
+                    canyon[u] = 1;
+            }
+        }
     }
     if (in.basement && in.continents > 0) {
         // Pass 1 first: its relief before the crust's standing height is
@@ -611,11 +637,7 @@ History run_history(const HistoryInput &in)
     run(g, h, sediment, standing, rain, erod, in.water_km, highest, in.seed, STEPS, dt, sea, uplift, state, 0.0,
         in.continents > 0 ? &tec : nullptr, &in.carves, &carved, &lowered, &buried);
     if (plumes_on) {
-        const std::vector<float> before = h;
-        erupt(field, state, lid_from, SPAN_MYR, &h, n);   // the volcanoes' lava and the plains around them
-        for (std::size_t t = 0; t < canyon.size(); t++)
-            if (canyon[t])
-                h[t] = before[t];
+        erupt(field, state, lid_from, SPAN_MYR, &h, n, canyon.empty() ? nullptr : &canyon);   // the volcanoes' lava and the plains around them
     }
     if (in.lid && in.contraction_km > 0)   // the cooled lid shrinks: scarps over the old ground
         contraction_scarps(g, state, in.contraction_km, in.radius_km, elastic_lid_km(in.heat, in.gravity, in.radius_km),

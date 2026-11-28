@@ -901,8 +901,8 @@ BakedWorld bake_rocky(Device &device, const RockyDescription &desc, int size, Ro
     const double degrade = d("degradation");
     std::vector<std::vector<int>> runs(1);
     // Events between the runs, oldest first: the flood, and the fractures in
-    // batches (those older than the flood, those younger), each at its median
-    // age -- craters older are drawn before it, younger after.
+    // batches by age (those older than the flood, those younger), each at its
+    // median age -- craters older are drawn before it, younger after.
     struct Event {
         double age_myr;
         int batch;   // -1: the flood
@@ -910,18 +910,31 @@ BakedWorld bake_rocky(Device &device, const RockyDescription &desc, int size, Ro
     };
     std::vector<Event> events;
     std::vector<std::vector<Fracture>> batches;
+    std::vector<std::vector<std::size_t>> batch_of;   // each batch's fractures, by index
     {
-        std::vector<Fracture> older, younger;
-        for (const Fracture &fc : fractures)
-            (floods && fc.age_myr >= flood_myr ? older : younger).push_back(fc);
+        std::vector<std::size_t> older, younger;
+        for (std::size_t f = 0; f < fractures.size(); f++)
+            (floods && fractures[f].age_myr >= flood_myr ? older : younger).push_back(f);
+        // Each side in up to FRACTURE_BINS batches of about equal count by age
+        // (one height readback each), drawn at their median age.
+        constexpr std::size_t FRACTURE_BINS = 16;
         for (auto *g : {&older, &younger}) {
             if (g->empty())
                 continue;
-            std::vector<float> ages;
-            for (const Fracture &fc : *g)
-                ages.push_back(float(fc.age_myr));
-            events.push_back({quantile(ages, 0.5), int(batches.size())});
-            batches.push_back(std::move(*g));
+            std::stable_sort(g->begin(), g->end(), [&](std::size_t a, std::size_t b) {
+                return fractures[a].age_myr > fractures[b].age_myr;
+            });
+            const std::size_t bins = std::min(FRACTURE_BINS, g->size());
+            for (std::size_t q = 0; q < bins; q++) {
+                const std::size_t lo = q * g->size() / bins, hi = (q + 1) * g->size() / bins;
+                std::vector<Fracture> b;
+                std::vector<std::size_t> idx(g->begin() + long(lo), g->begin() + long(hi));
+                for (std::size_t f : idx)
+                    b.push_back(fractures[f]);
+                events.push_back({fractures[idx[idx.size() / 2]].age_myr, int(batches.size())});
+                batches.push_back(std::move(b));
+                batch_of.push_back(std::move(idx));
+            }
         }
         if (floods)
             events.push_back({flood_myr, -1});
@@ -957,7 +970,10 @@ BakedWorld bake_rocky(Device &device, const RockyDescription &desc, int size, Ro
             // Loose cover shapes a crater by its thickness against the crater's
             // size (Quaide & Oberbeck 1968): bedrock rules under a tenth of the
             // diameter, the layer from a quarter.
-            const double weathered = smooth01((ground.regolith_km[t] / (2 * cr.radius) - 0.1) / 0.15);
+            // On plate worlds, as before stage 3b: any cover over 2 m (the spec
+            // keeps them unchanged; their soils are metres, not breccia).
+            const double weathered = lid ? smooth01((ground.regolith_km[t] / (2 * cr.radius) - 0.1) / 0.15)
+                                         : smooth01(ground.regolith_km[t] / 0.002);
             worn += (double(lowered[t]) + laid[t]) / HISTORY_SPAN_MYR * cr.age_myr / depth_of(cr.radius);
             soft = std::max(kind == Rock::Sedimentary ? 1.0 : 0.0, weathered);
         }
@@ -1007,12 +1023,36 @@ BakedWorld bake_rocky(Device &device, const RockyDescription &desc, int size, Ro
     }
     for (; next_event < events.size(); next_event++)
         events[next_event].run = runs.size();
-    // Craters on the wrong side of a batch in time (none, by the split).
-    for (std::size_t r = 0; r < runs.size(); r++)
-        for (int k : runs[r])
+    // Craters over a fracture drawn on the wrong side of it in time: a
+    // crater younger than the fracture should lie over it (drawn after), an
+    // older one be cut by it (drawn before).
+    {
+        constexpr int COARSE = 64;
+        std::vector<std::vector<uint32_t>> at(std::size_t(6) * COARSE * COARSE);
+        std::vector<std::size_t> run_of(fractures.size(), 0);
+        for (std::size_t b = 0; b < batches.size(); b++)
             for (const Event &e : events)
-                if (e.batch >= 0 && (r >= e.run) != (record[std::size_t(k)].age_myr < e.age_myr))
-                    st.fracture_order_violations++;
+                if (e.batch == int(b))
+                    for (std::size_t f : batch_of[b])
+                        run_of[f] = e.run;
+        for (std::size_t f = 0; f < fractures.size(); f++)
+            for (std::size_t k = 0; k < fractures[f].path.size(); k++) {
+                std::vector<uint32_t> &l = at[texel_of(fractures[f].path[k], COARSE)];
+                if (l.empty() || l.back() != uint32_t(f))
+                    l.push_back(uint32_t(f));
+            }
+        for (std::size_t r = 0; r < runs.size(); r++)
+            for (int k : runs[r]) {
+                const Crater &cr = record[std::size_t(k)];
+                for (uint32_t f : at[texel_of(cr.c, COARSE)]) {
+                    st.fracture_pairs++;
+                    if ((r >= run_of[f]) != (cr.age_myr < fractures[f].age_myr))
+                        st.fracture_order_violations++;
+                }
+            }
+        // (The history's carves are not counted: each remakes its floor as
+        // rock of its own age, which a fracture older than it skips.)
+    }
     st.mean_wear = wear_sum[0] / std::max(wear_n[0], 1.0);
     st.soft_mean = soft_sum / std::max(wear_n[0], 1.0);
     st.wear_hard = wear_sum[1] / std::max(wear_n[1], 1.0);
