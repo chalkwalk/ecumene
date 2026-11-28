@@ -218,9 +218,18 @@ plan, ending with the twins' and the drawn sheet's renders and a blind round.
 - [x] 3a. The regime per epoch, pass 1 for plate worlds, ocean floors deepening with
       age (`docs/superpowers/plans/2026-11-24-stage3a-plate-basement.md`). Merged; the
       round `2026-11-24-stage3a` went 6 to the new, 1 to the old, 1 even
-- [ ] 3b. Pass 1 for stagnant and episodic lids, and for worlds with plates then and a
+- [x] 3b. Pass 1 for stagnant and episodic lids, and for worlds with plates then and a
       lid now (Venus, drawn worlds that lost their water): an old plate-made crust under
-      the lid's resurfacing (the user, 2026-11-24)
+      the lid's resurfacing (the user, 2026-11-24). Built 2026-11-27
+      (`docs/superpowers/plans/2026-11-27-lid-basements.md`): plumes grow bulges,
+      volcanoes and lava plains; the load cracks the lid (grabens, a canyon); a
+      shrinking lid raises scarps; an overturned lid leaves tessera; the shield and
+      rift stamps are gone. Its blind round `2026-11-27-lid` decides. Open:
+      - The globe renders show relief faintly on Mars: the bulge reads only in oblique views.
+      - Big carves on a swell keep some relief under its lava plains.
+      - Venus's 512 bake is at the 60 s budget (59.7 s); Earth's is 61 s on main too.
+      - The Moon now runs a history (its slight contraction), so its basins are carved there.
+      - A vertical seam on some drawn wet worlds (drawn 18, 34, 39; predates 3b).
 - [x] Impacts in time (the user, 2026-11-24): an impact flux that falls over the
       system's life, a heavy early bombardment decaying roughly exponentially as the
       debris is swept up, then a low near-steady rate (the lunar chronology's shape),

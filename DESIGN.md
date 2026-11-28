@@ -264,7 +264,8 @@ erosion, dust and ice.
   It runs on a fixed grid of 256 a face, then each doubling to the output (the last
   landing on the output's size) adds what lies below that grid's texel. Rivers are found
   again on the final height. Giant shields (Tharsis) and the canyons cracked off their
-  bulge need a lid that stays put, so a world with plates derives none.
+  bulge need a lid that stays put, so a world with plates derives none (lid
+  basements, below).
 - **The rock it is made of** (2026-11-23, `src/rock/state.cpp`; stage 2 of
   `docs/superpowers/specs/2026-11-23-three-passes-design.md`). Each place keeps the kind
   of rock at its bedrock's surface over the kind beneath it (basement, highland, basalt,
@@ -299,7 +300,27 @@ erosion, dust and ice.
   in their plate to the nearest opening oceanic boundary over half its opening speed
   (at most 180 Myr; continental margins take it too, so their ramp meets the floor
   without a step), and a depth from it (GDH1, Stein & Stein 1992), shifted so the
-  ocean's mean stays put; the basalt takes the same age. Lid basements are stage 3b.
+  ocean's mean stays put; the basalt takes the same age.
+- **Lid basements** (2026-11-27, stage 3b; `src/rock/lid.cpp`,
+  `docs/superpowers/specs/2026-11-27-lid-basements-design.md`). A lid world
+  (`rock.continents` 0) runs the history when it has plumes, contraction or tessera.
+  Plumes (`rock.shields` their vigour, derived from the heat over the world's life)
+  grow swells and volcanoes as rates from 700 Myr before the history, fast early and
+  slow later, under what rock holds up; their lava lays plains over the inner swell,
+  dated from the plume's start at the edge to its last eruptions by the summits, so
+  the rise is lightly cratered. The swell's load cracks the lid (elastic thickness
+  from the heat): grabens radiating from it and in a ring beyond it, and, with
+  `rock.rift`, a canyon on its flank where the stretching is strong. A cooling lid
+  shrinks (`rock.contraction`, from the core's share of the mass and the world's age):
+  arcuate thrust scarps, their number set by the strain, each only on crust older
+  than itself. An episodic lid (`rock.tessera`) overturns: its old crust's top share
+  stands as tessera with two sets of folds; the rest becomes one-age basalt. A world
+  with plates then and a lid now first runs the plate basement (stage 3a), its plumes
+  from the history's start. Everything is a fracture record (graben, thrust, fold: a
+  path, width, throw and age), which the bake draws at its own size between the
+  crater runs, in two batches about the flood, so craters older lie cut and younger
+  lie over; fractures wear by gardening as craters do. The old shield and rift
+  stamps are gone. A dry world's history takes its broad height every 8 steps.
 - **Still to come**: aeolian smoothing and dune fields, glacial carving, impacts
   interleaved with the epochs, and once-wet worlds (phases 2 to 5 of the design above).
 
