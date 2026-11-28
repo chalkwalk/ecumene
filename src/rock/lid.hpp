@@ -48,7 +48,8 @@ std::vector<float> plume_uplift(const Grid &g, const std::vector<Plume> &p, doub
 
 // The volcanoes' lava in the rock state: basalt as thick as they grew,
 // formed when their last tenth erupted (between from and to, history's clock).
-void erupt(const PlumeField &f, RockState &state, double from_myr, double to_myr);
+void erupt(const PlumeField &f, RockState &state, double from_myr, double to_myr, std::vector<float> *h = nullptr,
+           int n = 0);
 
 // Pass 1 for a lid world with plumes: its epoch at BASEMENT_N (the swells and
 // volcanoes growing, the carves landing), its relief and rock at

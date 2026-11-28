@@ -149,9 +149,25 @@ std::vector<float> plume_uplift(const Grid &g, const std::vector<Plume> &p, doub
     return plume_uplift(plume_field(g, p), t_myr, dt_myr);
 }
 
-void erupt(const PlumeField &f, RockState &state, double from_myr, double to_myr)
+void erupt(const PlumeField &f, RockState &state, double from_myr, double to_myr, std::vector<float> *h, int n)
 {
     const double last = to_myr - 0.1 * (to_myr - from_myr);
+    // Lava plains over the inner swell (Tharsis's Hesperian and Amazonian
+    // flows): the oldest at their edge, from when the plume began, the
+    // youngest by the summits; they fill the lows they cover, so old craters
+    // under them go (ghosts at most).
+    double top = 0;
+    for (float s : f.swell)
+        top = std::max(top, double(s));
+    const std::vector<float> calm = h && top > 0 ? box_faces(*h, n, std::max(3, n / 32) | 1) : std::vector<float>{};
+    for (std::size_t t = 0; t < f.swell.size() && top > 0; t++) {
+        const double s = f.swell[t] / top, plains = smooth01((s - 0.3) / 0.3);
+        if (plains <= 0.01)
+            continue;
+        lay_down(state, t, Rock::Basalt, 0.3 * plains, from_myr + (last - from_myr) * smooth01((s - 0.3) / 0.7));
+        if (h)
+            (*h)[t] += float(plains * std::max(0.0, double(calm[t]) - (*h)[t]));
+    }
     for (std::size_t t = 0; t < f.volcano.size(); t++)
         if (f.volcano[t] > 0.01f)
             lay_down(state, t, Rock::Basalt, f.volcano[t], last);

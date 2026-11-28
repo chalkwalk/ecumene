@@ -530,6 +530,7 @@ History run_history(const HistoryInput &in)
         }
     }
     std::vector<Fracture> fractures;
+    std::vector<uint8_t> canyon;   // where the canyon cut: the lava plains leave it open
     const double life = SPAN_MYR - in.crust_formed_myr;   // the lid's age, Myr
     if (in.lid && in.tessera > 0)   // the overturn: the old crust crumpled, its heights left standing
         make_tessera(g, h, state, in.tessera, in.seed, life, &fractures);
@@ -538,7 +539,11 @@ History run_history(const HistoryInput &in)
         // pass 2 (which wears it where it rains). Dated over the lid's life.
         const double te = elastic_lid_km(in.heat, in.gravity, in.radius_km);
         load_fractures(g, plumes, te, in.gravity, life, in.seed, &fractures);
+        const std::vector<float> uncut = h;
         open_canyon(g, h, plumes, in.rift, te, in.seed, life, &fractures);
+        canyon.assign(h.size(), 0);
+        for (std::size_t t = 0; t < h.size(); t++)
+            canyon[t] = uncut[t] - h[t] > 0.05f;
     }
     if (in.basement && in.continents > 0) {
         // Pass 1 first: its relief before the crust's standing height is
@@ -599,8 +604,13 @@ History run_history(const HistoryInput &in)
     const double dt = SPAN_MYR / STEPS;
     run(g, h, sediment, standing, rain, erod, in.water_km, highest, in.seed, STEPS, dt, sea, uplift, state, 0.0,
         in.continents > 0 ? &tec : nullptr, &in.carves, &carved, &lowered, &buried);
-    if (plumes_on)
-        erupt(field, state, lid_from, SPAN_MYR);   // the volcanoes' lava, young
+    if (plumes_on) {
+        const std::vector<float> before = h;
+        erupt(field, state, lid_from, SPAN_MYR, &h, n);   // the volcanoes' lava and the plains around them
+        for (std::size_t t = 0; t < canyon.size(); t++)
+            if (canyon[t])
+                h[t] = before[t];
+    }
     if (in.lid && in.contraction_km > 0)   // the cooled lid shrinks: scarps over the old ground
         contraction_scarps(g, state, in.contraction_km, in.radius_km, elastic_lid_km(in.heat, in.gravity, in.radius_km),
                            in.seed, SPAN_MYR - in.crust_formed_myr, &fractures);
