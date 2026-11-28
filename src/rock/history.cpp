@@ -16,6 +16,7 @@ namespace ecumene::rock {
 namespace {
 
 constexpr double SPAN_MYR = HISTORY_SPAN_MYR;
+constexpr int DRY_BROAD_EVERY = 8;   // steps between a dry world's broad heights
 constexpr int STEPS = 300;
 constexpr int SEA_EVERY = 20;
 constexpr int CASCADE_STEPS = 15;
@@ -213,6 +214,8 @@ void run(const Grid &g, std::vector<float> &h, std::vector<float> &sediment, std
     if (mean_rain > 0)
         for (std::size_t t = 0; t < T; t++)
             rain_rel[t] = float(rain[t] / mean_rain);
+    const bool dry = mean_rain <= 0 && water_km <= 0;
+    std::vector<float> broad;
     for (int s = 0; s < steps; s++) {
         const double now = t0_myr + s * dt;
         if (carves) {   // the craters that land in this step
@@ -235,7 +238,10 @@ void run(const Grid &g, std::vector<float> &h, std::vector<float> &sediment, std
         if (s % SEA_EVERY == 0)
             sea = sea_level(g, h, water_km);
         const std::vector<float> tect = uplift_at(s * dt, &arc);
-        const std::vector<float> broad = broad_height(g, h, g.n);
+        // A dry world's ground moves only as it is lifted, slowly: its broad
+        // height is taken every few steps (the bake's budget).
+        if (!dry || s % DRY_BROAD_EVERY == 0 || broad.empty())
+            broad = broad_height(g, h, g.n);
         const double base = sea > NO_SEA ? sea : 0;
         for (std::size_t t = 0; t < T; t++) {
             // Belts lift less as they near what rock can hold up.
@@ -250,7 +256,7 @@ void run(const Grid &g, std::vector<float> &h, std::vector<float> &sediment, std
             const double support = double(h[t]) > sea ? std::max(0.0, double(standing[t]) - broad[t]) / SUPPORT_MYR : 0.0;
             up[t] = float(lift + support);   // the ocean floor is not lifted with the coast beside it
         }
-        if (mean_rain <= 0 && water_km <= 0) {
+        if (dry) {
             // A dry world: nothing wears or carries; the ground moves only as
             // it is lifted (and the carves above).
             for (std::size_t t = 0; t < T; t++)
