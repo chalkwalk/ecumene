@@ -80,6 +80,26 @@ void monsoon(Device &device)
     std::fprintf(stderr, "monsoon: %.3f to %.3f, largest step a degree %.3f\n", lo, hi, step);
     CHECK(hi > 0.2 && lo < 0.05);
     CHECK(step < 0.2 * (hi - lo));
+    // moisture_no_comb: inland of a straight coast lying across the wind the
+    // air dries evenly, with no stripes where the steps along the wind fall.
+    each_texel(n, [&](std::size_t t, const Vec3 &d, double) {
+        h[t] = lon_deg(d) + 0.4 * lat_deg(d) > 0 ? 0.5f : -3.0f;
+    });
+    height.upload(h);
+    kernel.run_all_faces(b, n);
+    const std::vector<float> m = flood.read<float>();
+    double bumps = 0, count_ = 0;
+    for (int j = 1; j + 1 < n; j++)
+        for (int i = 1; i + 1 < n; i++) {
+            const Vec3 d = cube_texel_direction(4, i, j, n);
+            const double in = std::abs(lon_deg(d) + 0.4 * lat_deg(d));
+            if (std::abs(lat_deg(d)) > 40 || in < 3 || in > 20)
+                continue;
+            const std::size_t t = std::size_t((4 * n + j) * n + i);
+            bumps += std::abs(m[t * 4] - 0.5 * (m[(t - 1) * 4] + m[(t + 1) * 4])), count_++;
+        }
+    std::fprintf(stderr, "monsoon: moisture off its neighbours' mean by %.5f\n", bumps / count_);
+    CHECK(bumps / count_ < 0.003);   // points counted wet or dry: 0.0037
 }
 
 // locked_ice_frays: an ocean world that keeps one face to its star has its

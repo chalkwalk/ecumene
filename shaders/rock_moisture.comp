@@ -95,6 +95,27 @@ float gyre_k(vec3 d, vec3 north, float a, float H)
 }
 float sea_at(vec3 d) { return h_at(d) < uSea ? 1.0 : 0.0; }
 
+// The height between texels, for the lines traced below, and the share of a
+// stretch of line that lies under the sea, found between its ends: a
+// coast moves it evenly, where counting points would jump a whole step and
+// comb the land behind it.
+GRID_SAMPLER(h_between, height, float)
+float sea_share(vec3 p0, float h0, vec3 p1, float h1)
+{
+    bool wet0 = h0 < uSea, wet1 = h1 < uSea;
+    if (wet0 == wet1)
+        return wet0 ? 1.0 : 0.0;
+    float lo = 0.0, hi = 1.0;   // the coast, by halving: it may drop kilometres at once
+    for (int k = 0; k < 6; k++) {
+        float mid = 0.5 * (lo + hi);
+        if ((h_between(normalize(mix(p0, p1, mid)), size) < uSea) == wet0)
+            lo = mid;
+        else
+            hi = mid;
+    }
+    return wet0 ? hi : 1.0 - hi;
+}
+
 // Where the wind comes from, as a tangent direction: east and north parts.
 vec2 upwind(float lat)
 {
@@ -109,11 +130,14 @@ vec2 upwind(float lat)
 // The share of sea along a line from d, nearer counting more.
 float sea_along(vec3 d, vec3 dir, float step_, float decay)
 {
-    float s = 0.0, w = 0.0;
+    float s = 0.0, w = 0.0, last = h_between(d, size);
+    vec3 from = d;
     for (int k = 1; k <= 24; k++) {
         vec3 q = normalize(d + step_ * float(k) * dir);
+        float h = h_between(q, size);
         float wk = exp(-float(k) / decay);
-        s += wk * sea_at(q);
+        s += wk * sea_share(from, last, q, h);
+        last = h, from = q;
         w += wk;
     }
     return s / w;
@@ -131,11 +155,15 @@ void main()
     float sum = sea_at(d), weight = 1.0;
     for (int r = 0; r < 5; r++) {
         float w = 1.0 / (1.0 + float(r));
-        for (int k = 0; k < 12; k++) {
+        float last = 0.0;
+        vec3 back = d;
+        for (int k = 0; k <= 12; k++) {   // the share of each arc between two points
             float a = (float(k) + 0.5 * float(r & 1)) * (2.0 * 3.14159265 / 12.0);
             vec3 q = normalize(d + RADII[r] * (cos(a) * e1 + sin(a) * e2));
-            sum += w * sea_at(q);
-            weight += w;
+            float h = h_between(q, size);
+            if (k > 0)
+                sum += w * sea_share(back, last, q, h), weight += w;
+            last = h, back = q;
         }
     }
     float around = sum / weight;
@@ -157,12 +185,14 @@ void main()
         speed = smooth01(speed / 0.3);
     }
     float here = max(h_at(d) - uSea, 0.0);
-    float fetch = 0.0, fetch_weight = 0.0, barrier = 0.0, near = here;
+    float fetch = 0.0, fetch_weight = 0.0, barrier = 0.0, near = here, last = h_between(d, size);
+    vec3 before = d;
     for (int k = 1; k <= 32; k++) {
         vec3 q = normalize(d + 0.01 * float(k) * from);
-        float h = h_at(q);
+        float h = h_between(q, size);
         float wk = exp(-float(k) / 15.0);
-        fetch += wk * (h < uSea ? 1.0 : 0.0);
+        fetch += wk * sea_share(before, last, q, h);
+        last = h, before = q;
         fetch_weight += wk;
         barrier = max(barrier, (h - uSea) * exp(-float(k) / 25.0));
         if (k == 5)

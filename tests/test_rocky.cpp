@@ -18,6 +18,7 @@
 #include "core/world.hpp"
 #include "rock/history.hpp"
 #include "rock/impacts.hpp"
+#include "rock/plates.hpp"
 #include "rock/rocky.hpp"
 
 using namespace ecumene;
@@ -390,9 +391,11 @@ void impacts_tests(Device &device, const std::string &worlds)
 double arc(const Vec3 &a, const Vec3 &b) { return std::acos(std::clamp(a.x * b.x + a.y * b.y + a.z * b.z, -1.0, 1.0)); }
 
 // The most inland point of a history's land: the land texel farthest from the sea.
-Vec3 most_inland(const rock::History &h, int n)
+// (and as far from the plates' boundaries, whose belts would lift or split it)
+Vec3 most_inland(const rock::History &h, int n, const rock::Plates &p)
 {
     std::vector<Vec3> land, sea;
+    std::vector<double> edge;
     for (int f = 0, t = 0; f < 6; f++)
         for (int j = 0; j < n; j++)
             for (int i = 0; i < n; i++, t++) {
@@ -400,12 +403,13 @@ Vec3 most_inland(const rock::History &h, int n)
                 if (wet && t % 7 == 0)
                     sea.push_back(cube_texel_direction(f, i, j, n));
                 else if (!wet && t % 23 == 0)
-                    land.push_back(cube_texel_direction(f, i, j, n));
+                    land.push_back(cube_texel_direction(f, i, j, n)), edge.push_back(p.to_boundary_km[std::size_t(t)] / 6371);
             }
     Vec3 best{0, 1, 0};
     double far = -1;
-    for (const Vec3 &l : land) {
-        double near = 10;
+    for (std::size_t k = 0; k < land.size(); k++) {
+        const Vec3 &l = land[k];
+        double near = edge[k];
         for (const Vec3 &w : sea)
             near = std::min(near, arc(l, w));
         if (near > far)
@@ -422,7 +426,8 @@ void carve_tests(Device &device, const std::string &worlds)
     const int n = 128;
     rock::History first;
     rock::bake_rocky(device, twin(worlds, "earth"), n, nullptr, false, &first);
-    const Vec3 c = most_inland(first, n);
+    const rock::RockyDescription plain = twin(worlds, "earth");
+    const Vec3 c = most_inland(first, n, rock::make_plates(rock::make_grid(n, 6371), uint32_t(plain.seed), plain.values.at("continents")));
     const double r_km = 300, R = 6371, r = r_km / R;
     auto carved = [&](const std::map<std::string, double> &set, double clock, rock::History &h) {
         rock::RockyDescription d = twin(worlds, "earth", set);
