@@ -139,6 +139,29 @@ void locked_shape(Device &device, const std::string &worlds)
     CHECK(std::abs(slow) < 3);
 }
 
+// waves_plane_rims: on a wet world a crater that struck the sea leaves no
+// ring of islands: its rim is loose rock, and waves cut it down below their base.
+void islands(Device &device, const std::string &worlds)
+{
+    World w = load_world(worlds + "/twins/earth_twin.toml");
+    w.numbers["body.radius_km"] = 5120, w.numbers["body.gravity"] = 6.74, w.numbers["body.age_gyr"] = 6.5;
+    w.numbers["composition.water"] = 1.06;   // a lid now: its floor is old and cratered
+    rock::RockyStats st;
+    History held;
+    const int n = 256;
+    const BakedWorld b = rock::bake_rocky(device, rocky_description(w), n, &st, false, &held);
+    double rings = 0, land = 0;
+    each_texel(n, [&](std::size_t t, const Vec3 &, double a) {
+        if (b.height[t * 4] / 1000 <= st.sea_level_km + 0.001)
+            return;
+        land += a;
+        rings += a * (held.height[t] < st.sea_level_km - 0.05);
+    });
+    std::fprintf(stderr, "islands: %.4f of the land is crater rims standing in the sea (ocean %.2f)\n", rings / land, st.ocean_share);
+    CHECK(land > 0);
+    CHECK(rings / land < 0.002);
+}
+
 // deep_sea_opaque: sunlight fades within ~200 m of water, so past a shelf the
 // sea's colour says nothing of its floor (its plankton tint it by climate).
 void deep_sea(Device &device, const std::string &worlds)
@@ -350,6 +373,8 @@ int main(int argc, char **argv)
         monsoon(*device);
     if (on("locked"))
         locked(*device, worlds), locked_shape(*device, worlds);
+    if (on("islands"))
+        islands(*device, worlds);
     if (on("deep_sea"))
         deep_sea(*device, worlds);
     if (on("salt"))

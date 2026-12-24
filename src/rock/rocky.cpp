@@ -1525,6 +1525,21 @@ BakedWorld bake_rocky(Device &device, const RockyDescription &desc, int size, Ro
                 for (int i = 0; i < n; i++, t++)
                     sphere += area[std::size_t(t)] = cube_texel_solid_angle(i, j, n);
         sea = detail::level_holding(h, area, d("water_km"));   // the level that holds the water
+        // Crater rims standing in the sea are loose rock: waves plane them to
+        // their base in far less time than most have stood (the plates' and
+        // volcanoes' own islands are the history's, and stay).
+        if (!history_h.empty()) {
+            constexpr double WAVE_BASE_KM = 0.08;
+            bool planed = false;
+            for (std::size_t t = 0; t < texels; t++)
+                if (history_h[t] < sea - 0.02 && h[t] > sea - WAVE_BASE_KM && h[t] > history_h[t]) {
+                    const double base = std::max(sea - WAVE_BASE_KM, double(history_h[t]));
+                    h[t] = float(h[t] + climate * (base - h[t]));
+                    planed = true;
+                }
+            if (planed)
+                height.upload(h);
+        }
         double gyre = 0;   // the gyres' strength (rock_moisture.comp): the model's alone
         if (model_on) {
             // The climate: run on the coasts the water makes, the sea drawn

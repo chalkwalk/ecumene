@@ -365,6 +365,7 @@ std::map<std::string, double> derive_giant_knobs(const World &world)
     const double icy = 1 - smooth01((top - 300) / 150);
     k["cirrus"] = 0.3 * icy;
     k["plume_bright"] = 0.7 * icy;   // so its plumes bring up no white ice either
+    k["oval_white"] = 0.4 * icy;     // nor its storms
     if (deck > 0) {   // a thin deck is nearly a plain veil, so it fades in
         k["band_contrast"] = 0.7 * deck;
         k["detail"] = 0.6 * deck;
