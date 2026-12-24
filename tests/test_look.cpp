@@ -219,6 +219,36 @@ void old_sea()
     CHECK(pit == 0);                          // pits_apart_stay_dry
 }
 
+// lava_finds_its_level: a basin's lava stands to one level against the ground
+// as it is, so hills higher than it stay islands and it runs up no slope.
+void mare()
+{
+    const int n = 96;
+    const std::size_t texels = std::size_t(6) * n * n;
+    std::vector<float> h(texels), marks(texels * 4), more(texels * 4), noise(texels * 4), buried;
+    each_texel(n, [&](std::size_t t, const Vec3 &d, double) {
+        const double r = std::acos(std::clamp(d.z, -1.0, 1.0));
+        const double hill = std::exp(-(std::pow(d.x - 0.2, 2) + d.y * d.y) / (2 * 0.04 * 0.04));
+        h[t] = float((r < 0.7 ? -3 * (1 - std::pow(r / 0.7, 2)) : 0) + (d.z > 0 ? 3 * hill : 0));
+    });
+    const std::vector<float> before = h;
+    rock::detail::flood(h, marks, more, noise, n, 0.06, 0, &buried);
+    double level = 0, sheet = 0, high = 0, high_buried = 0;
+    for (std::size_t t = 0; t < texels; t++)
+        if (buried[t] > 0.99)
+            level += h[t], sheet++;
+    CHECK(sheet > 100);
+    level /= sheet;
+    each_texel(n, [&](std::size_t t, const Vec3 &d, double) {
+        if (d.z > 0.8 && before[t] > level + 0.3)
+            high++, high_buried += buried[t];
+    });
+    std::fprintf(stderr, "mare: lava at %.2f km over %.0f texels; of the basin's ground above it, %.3f buried\n", level,
+                 sheet, high_buried / high);
+    CHECK(high > 100);
+    CHECK(high_buried / high < 0.01);
+}
+
 // salt_before_later_craters: the bed is laid when the sea dried, so what
 // landed since shows no salt; and most of an old one is under dust by now.
 void salt(Device &device, const std::string &worlds)
@@ -362,6 +392,8 @@ int main(int argc, char **argv)
     auto on = [&](const char *p) { return part.empty() || part == p; };
     if (on("salt"))
         old_sea();
+    if (on("mare"))
+        mare();
     std::unique_ptr<Device> device;
     try {
         device = Device::create_headless();

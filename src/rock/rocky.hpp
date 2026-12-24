@@ -143,6 +143,12 @@ double level_holding(const std::vector<float> &h, const std::vector<double> &are
 // it stay dry.
 std::vector<float> old_sea_depth(const std::vector<float> &h, const std::vector<float> &broad,
                                  const std::vector<double> &area, int n, double water_km);
+// Lava rises through the broad lows of the great basins, up to `volcanism` of
+// the world; with `dichotomy`, the lowlands become a plain. `buried`, when
+// given: where either covers the ground (0 to 1). (Here for tests.)
+void flood(std::vector<float> &h, std::vector<float> &marks, const std::vector<float> &more,
+           const std::vector<float> &noise, int n, double volcanism, double dichotomy,
+           std::vector<float> *buried = nullptr);
 // One crater's lake on a height grid of n a face (km): each texel's lake
 // surface, or -1e30 where it holds none (for tests).
 std::vector<float> crater_lake(const std::vector<float> &h, int n, double R, const Vec3 &c, double radius_km,

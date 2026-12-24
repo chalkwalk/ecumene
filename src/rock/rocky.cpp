@@ -637,12 +637,16 @@ double quantile(std::vector<float> v, double q)
     return v[k];
 }
 
+}   // namespace
+
+namespace detail {
+
 // World.flood: lava rises through the broad lows of the great basins, up to
 // `volcanism` of the world; with `dichotomy`, the lowlands become a plain.
 // `buried`, when given: where the flood or the plain covers the ground (0 to 1).
 void flood(std::vector<float> &h, std::vector<float> &marks, const std::vector<float> &more,
            const std::vector<float> &noise, int n, double volcanism, double dichotomy,
-           std::vector<float> *buried = nullptr)
+           std::vector<float> *buried)
 {
     if (buried)
         buried->assign(h.size(), 0.0f);
@@ -658,16 +662,20 @@ void flood(std::vector<float> &h, std::vector<float> &marks, const std::vector<f
     for (std::size_t t = 0; t < texels; t++)
         broad[t] += float(0.2 * sd * noise[t * 4]);
     double level = quantile(broad, volcanism);
+    // Within the basins' reach (a soft edge past their broad shore) lava stands
+    // to one level against the ground as it is: it laps round hills and rims,
+    // runs up valleys and into breached craters, and leaves high ground islands.
     std::vector<float> inside(texels), deep;
     for (std::size_t t = 0; t < texels; t++) {
-        inside[t] = float(smooth01((level - broad[t]) / (0.3 * sd)));
-        if (inside[t] > 0.5f)
+        inside[t] = float(smooth01((level - broad[t]) / (0.6 * sd) + 0.5));
+        if (broad[t] < level)
             deep.push_back(h[t]);
     }
-    double low = quantile(deep, 0.7);
+    double low = quantile(deep, 0.85);
     for (std::size_t t = 0; t < texels; t++) {
         double in = inside[t];
-        double lava = std::max(in * smooth01((low - h[t] + 0.3) / 0.6), in * in * 0.9);
+        const double shore = smooth01((in - 0.15) / 0.5);
+        double lava = shore * smooth01((low - 1.2 * (1 - in) - h[t]) / 0.25 + 0.5);
         h[t] = float(h[t] * (1 - lava) + (low + 0.02 * noise[t * 4 + 1]) * lava);
         marks[t * 4] = float(std::max(double(marks[t * 4]), lava));
         if (buried)
@@ -684,7 +692,7 @@ void flood(std::vector<float> &h, std::vector<float> &marks, const std::vector<f
     }
 }
 
-}   // namespace
+}   // namespace detail
 
 const std::vector<RockParam> &rock_params() { return PARAMS; }
 
@@ -1215,7 +1223,7 @@ BakedWorld bake_rocky(Device &device, const RockyDescription &desc, int size, Ro
                                                d("salt") * SALT_SEA_KM);
             } else if (e.batch == FLOOD) {
                 std::vector<float> h = height.read<float>(), m = marks.read<float>(), fl = noise.read<float>();
-                flood(h, m, more_cpu, fl, n, d("volcanism"), d("dichotomy"), &buried);
+                detail::flood(h, m, more_cpu, fl, n, d("volcanism"), d("dichotomy"), &buried);
                 height.upload(h);
                 marks.upload(m);
                 report("flood");
