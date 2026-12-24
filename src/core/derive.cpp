@@ -71,6 +71,7 @@ constexpr double RAYS_MOON = 0.24, RAYS_AIR_BAR = 0.001;
 constexpr double FLOOD_EARLY = 0.85, FLOOD_SPAN = 0.1;
 constexpr int SHIELDS_MAX = 6;
 constexpr double MARE_DARK_MOON = 0.55, MARE_FEO_MOON = 8;   // crust_iron at the Moon's place
+constexpr double PLAINS_LEAST = 0.38;   // plains with hardly any iron still stand out by their make: Mercury's by ~15 % (Denevi et al. 2009)
 constexpr double PLATES_REGIME = 0.15;   // plate strength from which an epoch is a plate regime
 constexpr double EPISODIC_HEAT = 0.75, EPISODIC_K = 450;   // hot inside and stiff, dry and hot at the top (Venus)
 constexpr double SHIELDS_LID = PLATES_REGIME;   // plates past this and no lid stands still enough (shields, their rift)
@@ -252,7 +253,7 @@ std::map<std::string, double> derive_rock_knobs(const World &world)
     // highlands; Mercury's smooth plains (~2 % FeO) barely differ from the rest.
     // Bright highlands floated out of a magma ocean, which only a small world's
     // low pressures let feldspar do; a larger one's crust is lava all through.
-    k["mare_dark"] = MARE_DARK_MOON * std::min(crust_iron(world) / MARE_FEO_MOON, 1.2) *
+    k["mare_dark"] = MARE_DARK_MOON * std::clamp(crust_iron(world) / MARE_FEO_MOON, PLAINS_LEAST, 1.2) *
                      (1 - 0.7 * smooth01((physical(world, "body.gravity") - 2) / 4));
     k["shields"] = SHIELDS_MAX * smooth01((now - SHIELD_FROM) / SHIELD_SPAN) * (1 - smooth01(plates / SHIELDS_LID)) *
                    no_lava_ice;

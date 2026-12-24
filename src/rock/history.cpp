@@ -1,3 +1,4 @@
+#include "rock/hotspots.hpp"
 #include "rock/history.hpp"
 
 #include <algorithm>
@@ -620,6 +621,7 @@ History run_history(const HistoryInput &in)
     if (any_carved)
         compensate(g, standing, carved_delta);
 
+    const std::vector<Seamount> trails = hotspot_trails(plates, g, in.seed, in.continents, in.gravity, SPAN_MYR);
     auto uplift = [&](double t, std::vector<float> *arc) {
         if (active <= 0) {   // no plates: no belts to lift, only a lid's plumes
             if (arc)
@@ -629,6 +631,7 @@ History run_history(const HistoryInput &in)
         std::vector<float> u = tectonic_uplift(plates, windows, g, t, arc);
         for (float &v : u)
             v = float(v * active);
+        hotspot_uplift(g, trails, t, SPAN_MYR / STEPS, SPAN_MYR, u);
         if (arc)
             for (float &v : *arc)
                 v = float(v * active);
@@ -639,6 +642,7 @@ History run_history(const HistoryInput &in)
     const double dt = SPAN_MYR / STEPS;
     run(g, h, sediment, standing, rain, erod, in.water_km, highest, in.seed, STEPS, dt, sea, uplift, state, 0.0,
         in.continents > 0 ? &tec : nullptr, &in.carves, &carved, &lowered, &buried);
+    hotspot_basalt(g, trails, SPAN_MYR, state);
     if (plumes_on) {
         erupt(field, state, lid_from, SPAN_MYR, &h, n, canyon.empty() ? nullptr : &canyon);   // the volcanoes' lava and the plains around them
     }

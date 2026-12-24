@@ -248,7 +248,8 @@ plan, ending with the twins' and the drawn sheet's renders and a blind round.
       - Done: the drowned world's odd islands were the tops of an old continent lying as deep as
         the sea's floor. Where plates have stopped the continents' light crust still floats now
         (only on a world with water, which makes it), and rivers no longer cut below the sea.
-      - Mercury could take slightly more contrast.
+      - Done: chains of islands trail off hotspots on worlds with plates; Mercury's plains stand
+        out by ~15 % (Denevi et al. 2009); ice lasts in deep craters short of Mars's caps.
 - [x] Impacts in time (the user, 2026-11-24): an impact flux that falls over the
       system's life, a heavy early bombardment decaying roughly exponentially as the
       debris is swept up, then a low near-steady rate (the lunar chronology's shape),

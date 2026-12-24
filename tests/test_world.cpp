@@ -340,7 +340,7 @@ void processes(const std::string &dir)
     // plains_by_iron: lava is as dark as its iron makes it (Mercury's ~2 % FeO
     // plains barely differ from its highlands; the Moon's maria do).
     auto mercury = K("[body]\nradius_km = 2440\ngravity = 3.7\n[star]\ninsolation = 6.67\n");
-    CHECK(mercury.at("mare_dark") < 0.2 && moon.at("mare_dark") > 0.5);
+    CHECK(mercury.at("mare_dark") > 0.14 && mercury.at("mare_dark") < 0.2 && moon.at("mare_dark") > 0.5);
     // ice_brightness: a young shell is fresh frost (Europa 0.67, Enceladus ~0.8
     // Bond), cold old ice middling (Rhea, Pluto), warm old ice under its own dark lag (Callisto ~0.2).
     CHECK(derive_rock_knobs(load_world(dir + "/twins/europa_twin.toml")).at("albedo") > 0.5);

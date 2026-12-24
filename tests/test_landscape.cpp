@@ -15,14 +15,15 @@
 #include "rock/plates.hpp"
 #include "rock/basement.hpp"
 #include "rock/history.hpp"
+#include "rock/hotspots.hpp"
 #include "rock/lid.hpp"
 #include "rock/state.hpp"
 
 using namespace ecumene;
 using namespace ecumene::rock;
 
-// run_history(earthlike(32, 32)) without pass 1 (basement_off); retaken when ocean floors took their age, and when margins took it too, and when rivers stopped cutting below the sea.
-constexpr uint64_t BASEMENT_OFF_GOLDEN = 0x39d1701412ff0a7dull;
+// run_history(earthlike(32, 32)) without pass 1 (basement_off); retaken when ocean floors took their age, and when margins took it too, and when rivers stopped cutting below the sea, and when hotspots came.
+constexpr uint64_t BASEMENT_OFF_GOLDEN = 0x1559b586f73aa7ebull;
 
 namespace {
 
@@ -1687,6 +1688,58 @@ void old_continents_float()
     }
 }
 
+// hotspot_chains: on a world with plates, each hotspot's volcanoes stand in a
+// line the way its plate moves, older the further off; the young ones are
+// islands, the old have sunk.
+void hotspot_chains()
+{
+    int chains = 0, young = 0, young_up = 0, old = 0, old_up = 0;
+    double astray = 0, steps = 0;
+    for (uint32_t seed = 1; seed <= 2; seed++) {
+        HistoryInput in = earthlike(192, 192);
+        in.seed = seed;
+        const Grid g = make_grid(192, in.radius_km);
+        const Plates p = make_plates(g, in.seed, in.continents);
+        const std::vector<Seamount> s = hotspot_trails(p, g, in.seed, in.continents, in.gravity, HISTORY_SPAN_MYR);
+        const History hs = run_history(in);
+        auto at = [&](const Vec3 &d) {
+            std::size_t best = 0;
+            double most = -2;
+            for (std::size_t t = 0; t < g.dir.size(); t++) {
+                const double c = g.dir[t].x * d.x + g.dir[t].y * d.y + g.dir[t].z * d.z;
+                if (c > most)
+                    most = c, best = t;
+            }
+            return best;
+        };
+        for (std::size_t k = 0; k < s.size(); k++) {
+            const std::size_t t = at(s[k].c);
+            const bool up = hs.height[t] > hs.sea_km;
+            if (s[k].age_myr < 4)
+                young++, young_up += up;
+            else if (s[k].age_myr > 50)
+                old++, old_up += up;
+            if (k == 0 || s[k].hotspot != s[k - 1].hotspot) {
+                chains++;
+                continue;
+            }
+            // From the younger to the older, along the plate's motion.
+            CHECK(s[k].age_myr > s[k - 1].age_myr);
+            const Vec3 v = velocity(p.plate[p.id[t]], s[k].c, in.radius_km);
+            const Vec3 d{s[k].c.x - s[k - 1].c.x, s[k].c.y - s[k - 1].c.y, s[k].c.z - s[k - 1].c.z};
+            const double cosine = (v.x * d.x + v.y * d.y + v.z * d.z) /
+                                  std::max(1e-12, std::sqrt((v.x * v.x + v.y * v.y + v.z * v.z) * (d.x * d.x + d.y * d.y + d.z * d.z)));
+            astray += std::acos(std::clamp(cosine, -1.0, 1.0)) * 180 / M_PI, steps++;
+        }
+    }
+    std::fprintf(stderr, "hotspot_chains: %d chains, %.0f deg astray; young %d of %d above the sea, old %d of %d\n", chains,
+                 astray / std::max(steps, 1.0), young_up, young, old_up, old);
+    CHECK(chains >= 6);
+    CHECK(astray < 35 * steps);
+    CHECK(young > 0 && young_up >= 0.5 * young);
+    CHECK(old > 20 && old_up <= 0.1 * old);
+}
+
 // plains_young: lava plains cover the swell around the volcanoes (Tharsis's
 // Hesperian and Amazonian flows), younger than the old ground far away.
 void plains_young()
@@ -2027,7 +2080,7 @@ int main(int argc, char **argv)
         {"hardness", hardness}, {"boundary_normals", boundary_normals}, {"fbm_isotropy", fbm_isotropy},
         {"review_fixes_grid", review_fixes_grid}, {"basement_off", basement_off}, {"basement_icy", basement_icy},
         {"basement_any_n", basement_any_n}, {"basement_relief", basement_relief}, {"basement_dry_land", basement_dry_land},
-        {"carve_dated", carve_dated}, {"relief_at_history", relief_at_history}, {"bulge_grows", bulge_grows}, {"volcano_young", volcano_young}, {"plains_young", plains_young}, {"old_continents_float", old_continents_float}, {"small_world_bulge", small_world_bulge}, {"plume_on_corner", plume_on_corner}, {"no_plume_no_bulge", no_plume_no_bulge}, {"grabens_radial", grabens_radial}, {"canyon_opens", canyon_opens}, {"canyon_dated", canyon_dated}, {"no_rift_without_plume", no_rift_without_plume}, {"fractures_deterministic", fractures_deterministic}, {"scarps_monotone", scarps_monotone}, {"scarps_on_old_crust", scarps_on_old_crust}, {"scarps_spread", scarps_spread}, {"tessera_stands", tessera_stands}, {"floor_depth", floor_depth}, {"floor_no_ridge", floor_no_ridge}, {"floor_all_ocean", floor_all_ocean}, {"floor_margin", floor_margin}};
+        {"carve_dated", carve_dated}, {"relief_at_history", relief_at_history}, {"bulge_grows", bulge_grows}, {"volcano_young", volcano_young}, {"plains_young", plains_young}, {"hotspot_chains", hotspot_chains}, {"old_continents_float", old_continents_float}, {"small_world_bulge", small_world_bulge}, {"plume_on_corner", plume_on_corner}, {"no_plume_no_bulge", no_plume_no_bulge}, {"grabens_radial", grabens_radial}, {"canyon_opens", canyon_opens}, {"canyon_dated", canyon_dated}, {"no_rift_without_plume", no_rift_without_plume}, {"fractures_deterministic", fractures_deterministic}, {"scarps_monotone", scarps_monotone}, {"scarps_on_old_crust", scarps_on_old_crust}, {"scarps_spread", scarps_spread}, {"tessera_stands", tessera_stands}, {"floor_depth", floor_depth}, {"floor_no_ridge", floor_no_ridge}, {"floor_all_ocean", floor_all_ocean}, {"floor_margin", floor_margin}};
     // With arguments, only the tests whose names start with one of them.
     for (const auto &[name, fn] : all) {
         bool run = argc < 2;

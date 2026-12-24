@@ -305,6 +305,35 @@ vec3 d_at(ivec3 c, ivec2 o) { return grid_dir(grid_offset(c, o, size), size); }
 
 float ground_at(vec3 d) { return height[grid_index(grid_texel(d, size), size)]; }
 
+// How far below the ground round it (45 and 130 km off) a place lies, km.
+float hollow_at(vec3 d, float h)
+{
+    vec3 east = normalize(cross(vec3(0.0, 1.0, 0.0), d) + vec3(1e-6, 0.0, 0.0)), north = cross(d, east);
+    float round_ = 0.0;
+    for (int k = 0; k < 12; k++) {
+        float b = float(k) * (2.0 * 3.14159265 / 12.0), r = (k & 1) == 0 ? 45.0 : 130.0;
+        round_ += ground_at(normalize(d + r / uR * (cos(b) * east + sin(b) * north))) / 12.0;
+    }
+    return round_ - h;
+}
+
+// How deep a crater or basin a place lies in, whatever its size, km: below
+// the mean of the ring round it that stands highest.
+float pit_at(vec3 d, float h)
+{
+    vec3 east = normalize(cross(vec3(0.0, 1.0, 0.0), d) + vec3(1e-6, 0.0, 0.0)), north = cross(d, east);
+    float deep = 0.0;
+    for (int q = 0; q < 4; q++) {
+        float r = 30.0 * pow(1.95, float(q)), ring = 0.0;   // 30 to 220 km
+        for (int k = 0; k < 10; k++) {
+            float b = (float(k) + 0.25 * float(q)) * (2.0 * 3.14159265 / 10.0);
+            ring += ground_at(normalize(d + r / uR * (cos(b) * east + sin(b) * north))) / 10.0;
+        }
+        deep = max(deep, ring - h);
+    }
+    return deep;
+}
+
 // How the wind treats the ground at d, on a dry world under thin air. x: the
 // lee, 0 to 1 -- how high the ground stands upwind (out to ~400 km), where the
 // wind drops what it carries: tails behind rims and mountains. y: the hollow,
@@ -329,12 +358,7 @@ vec2 wind_at(vec3 d, uint i)
         lee = max(lee, rise / 0.8 * exp(-km / 160.0));   // a km-high rim's tail runs a few hundred km
         km *= 1.27;
     }
-    float round_ = 0.0;
-    for (int k = 0; k < 12; k++) {
-        float b = float(k) * (2.0 * 3.14159265 / 12.0), r = (k & 1) == 0 ? 45.0 : 130.0;
-        round_ += ground_at(normalize(d + r / uR * (cos(b) * east + sin(b) * north))) / 12.0;
-    }
-    return vec2(smooth01(lee), round_ - h);
+    return vec2(smooth01(lee), hollow_at(d, h));
 }
 
 vec3 albedo(vec3 d, uint i, float steep)
@@ -452,6 +476,10 @@ vec3 albedo(vec3 d, uint i, float steep)
         float shift = sw > 0.0 ? 14.0 * sw : 18.0 * sw;
         float edge = abs(lat) + 2.6 * fbm(d, 6.0, 5, 0.55) + 0.8 * (height[i] - uSurfaceKm);
         float limit = (lat > 0.0 ? uCaps : uCaps + 3.0) + shift;
+        // Cold air pools in a deep crater and its walls shade it: ice lasts on
+        // its floor some 10 degrees short of the cap (Mars's Korolev, 73 N).
+        if (edge < limit + 4.0 && edge > limit - 14.0)
+            edge += 11.0 * smooth01((pit_at(d, height[i]) - 0.5) / 1.2);
         float cap = smooth01((edge - limit) / 3.5);
         c = mix(c, vec3(3.4, 3.4, 3.45), cap);
         g_ice = max(g_ice, cap);

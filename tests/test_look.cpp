@@ -430,6 +430,37 @@ void dust(Device &device, const std::string &worlds)
     CHECK(red > 2.5);
 }
 
+// ice_in_craters: a few degrees short of a dry world's cap, the deep craters
+// keep ice (Mars's Korolev, 73 N: cold air pools in them) and the open ground
+// has none.
+void icy_craters(Device &device, const std::string &worlds)
+{
+    rock::RockyDescription d = rocky_description(load_world(worlds + "/twins/mars_twin.toml"));
+    d.values["salt"] = 0, d.values["clouds"] = 0, d.values["dust_storms"] = 0, d.values["caps"] = 72;
+    const int n = 256;
+    const BakedWorld b = rock::bake_rocky(device, d, n);
+    std::vector<float> h(b.height.size() / 4);
+    for (std::size_t t = 0; t < h.size(); t++)
+        h[t] = b.height[t * 4] / 1000;
+    const std::vector<float> round = box_faces(h, n, 15);
+    double deep = 0, deep_ice = 0, open = 0, open_ice = 0;
+    each_texel(n, [&](std::size_t t, const Vec3 &v, double) {
+        const double lat = std::abs(lat_deg(v));
+        if (lat < 62 || lat > 67)
+            return;
+        const bool ice = std::min({b.albedo[t * 4], b.albedo[t * 4 + 1], b.albedo[t * 4 + 2]}) > 0.4;
+        if (round[t] - h[t] > 1)
+            deep++, deep_ice += ice;
+        else if (round[t] - h[t] < 0.2)
+            open++, open_ice += ice;
+    });
+    std::fprintf(stderr, "icy_craters: ice on %.0f%% of %.0f deep texels, %.1f%% of the open ground\n", 100 * deep_ice / deep,
+                 deep, 100 * open_ice / open);
+    CHECK(deep > 100);
+    CHECK(deep_ice > 0.25 * deep);
+    CHECK(open_ice < 0.03 * open);
+}
+
 // shell_mesh: an ice shell's cracks are mostly fine ones, a mesh over nearly
 // all of it (Europa: ridged plains), with a few broad dark ones across them;
 // their share of the ground is the world's, not the bake's size.
@@ -494,6 +525,8 @@ int main(int argc, char **argv)
         lava(*device, worlds);
     if (on("clouds"))
         clouds(*device, worlds);
+    if (on("icy_craters"))
+        icy_craters(*device, worlds);
     if (on("dust"))
         dust(*device, worlds);
     return test_result("look");
