@@ -170,7 +170,13 @@ void main()
 
     float a = abs(lat), H = uHadley, hemi = lat < 0.0 ? -1.0 : 1.0;
     float west_sea = sea_along(d, -east, 0.012, 9.0), east_sea = sea_along(d, east, 0.012, 9.0);
-    float equator_sea = sea_along(d, -hemi * north, 0.02, 12.0);
+    // The monsoon's inflow comes from the whole quarter toward the equator,
+    // turning as it goes: one line of sight would rule a coast's shadow up its meridian.
+    float equator_sea = 0.0;
+    for (int k = -4; k <= 4; k++) {
+        float b = radians(10.0 * float(k));
+        equator_sea += sea_along(d, -hemi * cos(b) * north + sin(b) * east, 0.02, 12.0) / 9.0;
+    }
     float land = h_at(d) >= uSea ? 1.0 : 0.0;
     // The westerlies, from the Hadley cell's edge to near the pole.
     float westerly = smooth01((a - H) / 10.0) * smooth01((88.0 - a) / 10.0);
