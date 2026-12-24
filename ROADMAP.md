@@ -241,6 +241,12 @@ plan, ending with the twins' and the drawn sheet's renders and a blind round.
       icy worlds by their frost, waves planing crater rims, no ice cloud on hot giants. Open:
       - Hot locked giants still show bands, not day-to-night flow (the catalogue).
       - Cold giants (drawn 7) are short grainy streaks; veiled worlds (drawn 8) a blank ball.
+      Scored 2026-12-24: the fixes preferred in all 11 pairs decided; the twelfth (Mars's other
+      side) left open, its question unclear. From the notes:
+      - Europa's lines are too few and too bold: Juno's Perijove 45 image shows a dense mesh of
+        fine ones, with a few long dark ones over it.
+      - The drowned world's islands look random; the judge expects a few chains of them.
+      - Mercury could take slightly more contrast.
 - [x] Impacts in time (the user, 2026-11-24): an impact flux that falls over the
       system's life, a heavy early bombardment decaying roughly exponentially as the
       debris is swept up, then a low near-steady rate (the lunar chronology's shape),
