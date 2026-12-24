@@ -150,7 +150,9 @@ void islands(Device &device, const std::string &worlds)
     rock::RockyStats st;
     History held;
     const int n = 256;
-    const BakedWorld b = rock::bake_rocky(device, rocky_description(w), n, &st, false, &held);
+    rock::RockyDescription desc = rocky_description(w);
+    desc.values["basement_continents"] = 0;   // nor ever plates: no continent, with its shelves, only the floor
+    const BakedWorld b = rock::bake_rocky(device, desc, n, &st, false, &held);
     double rings = 0, land = 0, shoals = 0, sea = 0;
     // The sea's green over its surroundings': shallows are pale beside the deep.
     std::vector<float> green(b.albedo.size() / 4);
@@ -159,8 +161,7 @@ void islands(Device &device, const std::string &worlds)
     const std::vector<float> round = box_faces(green, n, 17);
     each_texel(n, [&](std::size_t t, const Vec3 &, double a) {
         if (b.height[t * 4] / 1000 <= st.sea_level_km + 0.001) {
-            if (held.height[t] < st.sea_level_km - 1)   // the deep floor, not a continent's shelf
-                sea += a, shoals += a * (green[t] > 1.5f * round[t]);
+            sea += a, shoals += a * (green[t] > 1.5f * round[t]);
             return;
         }
         land += a;
