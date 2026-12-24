@@ -48,7 +48,7 @@ layout(set = 2, binding = 1) uniform Surface {
     float uTidalLock;  // 1: sub-stellar point fixed at +x (eyeball day/night climate)
     float uStarTempK;  // host star effective temperature, K (5778 Sun; shifts plant pigments)
     float uSalt;       // evaporite flats, 0..1 (fading as a sea returns)
-    float uPad4;
+    float uWave;       // the equatorial waves' reach, radians (sqrt(c / 2 Omega R)): how a locked world's heat spreads
     float uModel;      // 1: the climate model's table sets temperature, rain and ice
     float uSeasonStep; // the time of year as a step of the table (-1: the year's mean)
     float uDailySwing; // day to night at the equator, K
@@ -73,7 +73,15 @@ float temperature(vec3 d, float h)
         float air_damp = 1.0 - 0.35 * smooth01(uLapse / 6.5);
         float day_night = (uTmean > 500.0 ? 0.35 * uTmean : 68.0) * air_damp;
         float hot_eye = (uTmean > 500.0 ? 0.15 * uTmean : 22.0) * max(mu, 0.0) * max(mu, 0.0);
-        return uTmean + day_night * mu + hot_eye - lapse;
+        // The heat's spread, as waves steered by the spin (Matsuno 1966; Gill
+        // 1980): a tongue east of noon along the equator, two lobes west of it
+        // on either side. A slow spinner's waves reach past the pole: none, a round eye.
+        float lat = asin(clamp(d.y, -1.0, 1.0)), east = degrees(atan(-d.z, d.x));
+        float tongue = exp(-(lat * lat) / (uWave * uWave)) * exp(-pow((east - 70.0) / 50.0, 2.0));
+        float lobe = (abs(lat) - 1.2 * uWave) / (0.6 * uWave);
+        float lobes = exp(-lobe * lobe) * exp(-pow((east + 60.0) / 40.0, 2.0));
+        float spun = (uTmean > 500.0 ? 0.06 * uTmean : 16.0) * (1.0 - smooth01((uWave - 0.6) / 0.6)) * smooth01(uLapse / 3.0);
+        return uTmean + day_night * mu + hot_eye + spun * (tongue + 0.8 * lobes - 0.25) - lapse;
     }
     if (uModel > 0.5)
         return model_row(lat_of(d), CLIMATE_STEPS).x - lapse;

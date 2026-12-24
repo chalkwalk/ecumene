@@ -92,7 +92,10 @@ float weather(vec3 d, uint i)
     // High ice cloud: thin sheets blown out of the rain belt and ahead of the
     // storm tracks, drawn along the winds.
     float veil = fbm(q * vec3(1.0, 3.0, 1.0) + vec3(5.5), 3.1, 6, 0.62);
-    float cirrus = 0.3 * smooth01(0.35 + 0.9 * veil + 0.35 * (rising + tracks) - 0.3 * highs) * smooth01(uClouds * 2.0);
+    float ice_x = max(0.1 + 0.55 * veil + 0.25 * (rising + tracks) - 0.2 * highs, 0.0);
+    float fibres = exp(0.7 * fbm(q * vec3(1.0, 5.0, 1.0) - vec3(8.2), 9.0, 5, 0.65));
+    float ice_tau = 3.0 * ice_x * ice_x * fibres * smooth01(uClouds * 2.0);
+    float cirrus = ice_tau / (ice_tau + 6.0);   // no edge and no plateau: it thins away
     out_c = 1.0 - (1.0 - out_c) * (1.0 - cirrus);
     // Tropical cyclones: a dense central overcast about a third of the storm's
     // radius, rain bands spiralling out of it, and a small clear eye (15-30

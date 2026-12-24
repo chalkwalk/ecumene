@@ -109,6 +109,36 @@ void locked(Device &device, const std::string &worlds)
     CHECK(sd > 1.5);
 }
 
+// locked_heat_by_spin: heat raised at noon spreads as waves the spin steers
+// (Matsuno 1966; Gill 1980): a fast spinner's warm sea has a tongue east along
+// the equator, a slow one's is round (Hu & Yang 2014's "lobster" and "eyeball").
+void locked_shape(Device &device, const std::string &worlds)
+{
+    World w = load_world(worlds + "/twins/earth_twin.toml");
+    w.numbers["composition.water"] = 6;
+    rock::RockyDescription d = rocky_description(w);
+    d.values["tidally_locked"] = 1, d.values["insolation"] = 0.8;
+    d.values["erosion"] = 0, d.values["continents"] = 0;
+    const int n = 128;
+    auto east_less_west = [&](double hours) {   // how much farther the open sea reaches east of noon than west, at the equator
+        d.values["rotation_h"] = hours;
+        const BakedWorld b = rock::bake_rocky(device, d, n);
+        double edge[2] = {0, 0}, count[2] = {0, 0};
+        each_texel(n, [&](std::size_t t, const Vec3 &v, double) {
+            const double ice = b.detail[t * 4 + 2];
+            if (std::abs(lat_deg(v)) > 12 || ice < 0.3 || ice > 0.7)
+                return;
+            const double east = std::atan2(-v.z, v.x) * 180 / M_PI;
+            edge[east < 0] += std::abs(east), count[east < 0]++;
+        });
+        return edge[0] / count[0] - edge[1] / count[1];
+    };
+    const double fast = east_less_west(4 * 24), slow = east_less_west(40 * 24);
+    std::fprintf(stderr, "locked: the open sea reaches %.1f degrees farther east than west at a 4-day spin, %.1f at 40\n", fast, slow);
+    CHECK(fast > 5);
+    CHECK(std::abs(slow) < 3);
+}
+
 // deep_sea_opaque: sunlight fades within ~200 m of water, so past a shelf the
 // sea's colour says nothing of its floor (its plankton tint it by climate).
 void deep_sea(Device &device, const std::string &worlds)
@@ -319,7 +349,7 @@ int main(int argc, char **argv)
     if (on("monsoon"))
         monsoon(*device);
     if (on("locked"))
-        locked(*device, worlds);
+        locked(*device, worlds), locked_shape(*device, worlds);
     if (on("deep_sea"))
         deep_sea(*device, worlds);
     if (on("salt"))

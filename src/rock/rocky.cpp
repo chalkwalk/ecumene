@@ -25,6 +25,7 @@
 namespace ecumene::rock {
 
 constexpr double SALT_SEA_KM = 0.08;   // the old sea at rock.salt = 1, km over the world
+constexpr double WAVE_M_S = 50;            // the tropics' gravity waves, which spread a locked world's heat
 constexpr double SALT_BURIED_KM = 0.05;    // ground dug or raised by this much shows no salt (a crust is metres thick)
 constexpr double FLOWS_SHOW_MYR = 300, FLOWS_FADE_MYR = 100;   // lava shows this long, its darkness fading by this e-fold (weathering, dust)
 constexpr double FLOWS_PER_MYR = 2, FLOW_KM2 = 3e4;   // flow fields a Myr on a world of Mars's size with Earth's heat now (as its cube: more melt, a thinner lid; Earth itself repaves its area in ~0.2 Gyr), and their size
@@ -1614,8 +1615,8 @@ BakedWorld bake_rocky(Device &device, const RockyDescription &desc, int size, Ro
         for (std::size_t t = 0; t < texels; t++)
             ocean[t] = h[t] < sea ? 1.0f : 0.0f;
         struct {
-            float sea, hadley, gyre, pad;
-        } u = {float(sea), float(hadley), float(gyre), 0};
+            float sea, hadley, gyre, locked;
+        } u = {float(sea), float(hadley), float(gyre), float(d("tidally_locked") > 0.5 ? 1 : 0)};
         Kernel::Layout layout;
         layout.read_buffers = 1;
         layout.buffers = 2;
@@ -1722,7 +1723,7 @@ BakedWorld bake_rocky(Device &device, const RockyDescription &desc, int size, Ro
             float sea, climate, tmean, hadley;
             float heat_on, crust, lapse, surface_km;
             float tilt, season_on, season, belt_shift;
-            float tidal_lock, star_temp_k, salt, pad4;
+            float tidal_lock, star_temp_k, salt, wave_rad;
             float model, season_step, daily_swing, life_k;
             float boil_k, ice_off, ice_tone, pad5;
         } u = {float(R), float(d("iron")), float(d("mare_dark")), float(d("ice")), float(d("dust")), float(d("rust")),
@@ -1730,7 +1731,8 @@ BakedWorld bake_rocky(Device &device, const RockyDescription &desc, int size, Ro
                float(rivers_on ? 1 : 0),
                float(sea), float(climate), float(tmean), float(hadley), 1, 0, float(lapse), float(surface_km),
                float(sky.tilt), float(sky.on), float(sky.season), float(sky.shift),
-               float(d("tidally_locked") > 0.5 ? 1.0 : 0.0), float(d("star_temp_k")), float(d("salt") * (1 - climate)), 0,
+               float(d("tidally_locked") > 0.5 ? 1.0 : 0.0), float(d("star_temp_k")), float(d("salt") * (1 - climate)),
+               float(std::sqrt(WAVE_M_S * d("rotation_h") * 3600 / (4 * PI * R * 1000))),
                float(model_on ? 1 : 0), float(season_step),
                float(d("daily_swing_k")), float(model_on ? st.climate_mean_k : 288.0),
                float(d("boiling_k")), 0, 1, 0};   // crust: set once the scale is known

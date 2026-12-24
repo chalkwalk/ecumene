@@ -362,7 +362,9 @@ std::map<std::string, double> derive_giant_knobs(const World &world)
     k["haze"] = std::clamp(0.2 + more * (1 - 0.8 * smooth01((act - 0.5) / 0.4)), 0.0, 0.9);
     // The white cirrus over the deck is ice (ammonia, then water): none forms
     // in air hotter than ~400 K, and a clear or alkali giant is cloudless.
-    k["cirrus"] = 0.3 * (1 - smooth01((top - 300) / 150));
+    const double icy = 1 - smooth01((top - 300) / 150);
+    k["cirrus"] = 0.3 * icy;
+    k["plume_bright"] = 0.7 * icy;   // so its plumes bring up no white ice either
     if (deck > 0) {   // a thin deck is nearly a plain veil, so it fades in
         k["band_contrast"] = 0.7 * deck;
         k["detail"] = 0.6 * deck;

@@ -28,6 +28,7 @@ layout(set = 2, binding = 1) uniform Moisture {
     float uSea;      // sea level, km
     float uHadley;   // the Hadley cell's edge, degrees of latitude
     float uGyre;     // the gyres' strength: the model's equator-to-pole contrast over Earth's (0: none)
+    float uLocked;   // 1: tidally locked, noon fixed at +x
 };
 
 float h_at(vec3 d) { return height[grid_index(grid_texel(d, size), size)]; }
@@ -147,6 +148,14 @@ void main()
     vec2 w = upwind(lat);
     float speed = length(w);
     vec3 from = speed > 1e-3 ? normalize(w.x * east + w.y * north) : east;
+    if (uLocked > 0.5) {
+        // The air rises at noon and sinks on the night side: at the ground it
+        // blows toward noon from all round, whatever the latitude.
+        vec3 night = d.x * d - vec3(1.0, 0.0, 0.0);
+        speed = length(night);   // calm under the sun, and at midnight
+        from = speed > 1e-3 ? night / speed : east;
+        speed = smooth01(speed / 0.3);
+    }
     float here = max(h_at(d) - uSea, 0.0);
     float fetch = 0.0, fetch_weight = 0.0, barrier = 0.0, near = here;
     for (int k = 1; k <= 32; k++) {
@@ -168,6 +177,10 @@ void main()
     uint i = grid_index(t, size);
     flood[i].x = clamp(moist, 0.0, 1.0);
 
+    if (uLocked > 0.5) {   // no belts, gyres or seasons' monsoon: no currents by latitude
+        climate[i] = vec4(0.0, 1.0, 0.0, 0.0);
+        return;
+    }
     float a = abs(lat), H = uHadley, hemi = lat < 0.0 ? -1.0 : 1.0;
     float west_sea = sea_along(d, -east, 0.012, 9.0), east_sea = sea_along(d, east, 0.012, 9.0);
     // The monsoon's inflow comes from the whole quarter toward the equator,
