@@ -232,7 +232,16 @@ plan, ending with the twins' and the drawn sheet's renders and a blind round.
       - Big carves on a swell keep some relief under its lava plains.
       - Venus's 512 bake is at the 60 s budget (59.7 s); Earth's is 61 s on main too.
       - The Moon now runs a history (its slight contraction), so its basins are carved there.
-      - A vertical seam on some drawn wet worlds (drawn 18, 34, 39; predates 3b).
+      - The vertical seam on drawn 18, 34 and 39 (traced 2026-12-23) is no seam: they are
+        tidally locked, and it is the round sea-ice edge seen edge-on. `rock_surface.comp`
+        frays the edge with eddies only where the climate model runs, which skips locked
+        worlds. Eddies there fray it; the edge stays a circle until ocean heat transport
+        shapes it.
+      - A real vertical step in land colour (drawn 57, 79 and 101 E): `rock_moisture.comp`'s
+        monsoon looks for sea along one ray toward the equator, so a coast casts a straight
+        shadow up its meridian. A fan of directions removes it (spiked, not merged).
+      - Drawn 57's right-angled coast is chance: it is in the crust field itself, and value
+        noise gives no more corners than a random field of the same spectrum.
 - [x] Impacts in time (the user, 2026-11-24): an impact flux that falls over the
       system's life, a heavy early bombardment decaying roughly exponentially as the
       debris is swept up, then a low near-steady rate (the lunar chronology's shape),
