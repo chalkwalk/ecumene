@@ -15,6 +15,7 @@
 #include "core/gpu.hpp"
 #include "core/world.hpp"
 #include "rock/rocky.hpp"
+#include "rock/stamps.hpp"
 
 using namespace ecumene;
 
@@ -185,6 +186,99 @@ void salt(Device &device, const std::string &worlds)
     CHECK(old_.salt_share < 0.4 * young.salt_share);
 }
 
+// flows_run_down: lava leaves a volcano downhill, keeps off the ground above
+// its source, and is spent; a hot young world shows many flows, Mars few.
+void lava(Device &device, const std::string &worlds)
+{
+    const int n = 96;
+    const double R = 5000;
+    std::vector<float> h(std::size_t(6) * n * n), flat(h.size(), 0.0f);
+    const Vec3 top{0, 0, 1};
+    each_texel(n, [&](std::size_t t, const Vec3 &d, double) {
+        h[t] = float(8 * std::max(0.0, 1 - std::acos(std::clamp(dot(d, top), -1.0, 1.0)) / 0.3) + 8 * d.y);   // a cone on a plain that falls south
+    });
+    rock::Vent v;
+    v.c = top, v.radius_rad = 0.2, v.peak_km = 8;
+    unsigned state = 7;
+    rock::StampRandom rng;
+    rng.uniform = [&] { return ((state = state * 1103515245u + 12345u) >> 8 & 0xffff) / 65536.0; };
+    rng.normal = [&] { double s = -6; for (int k = 0; k < 12; k++) s += rng.uniform(); return s; };
+    const std::vector<float> age = rock::lava_flows(h, flat, n, R, {v}, 12, 300, 2e5, rng);
+    double covered = 0, sphere = 0, north = 0, south = 0, oldest = 0;
+    each_texel(n, [&](std::size_t t, const Vec3 &d, double w) {
+        sphere += w;
+        if (age[t] < rock::NO_FLOW)
+            covered += w, oldest = std::max(oldest, double(age[t])), (d.y > 0 ? north : south) += w;
+    });
+    std::fprintf(stderr, "lava: 12 flows on %.3f of the world, north %.4f, south %.4f, oldest seen %.0f Myr\n", covered / sphere,
+                 north / sphere, south / sphere, oldest);
+    CHECK(covered / sphere > 0.001 && covered / sphere < 0.1);
+    CHECK(oldest <= 300);
+    CHECK(south > north);
+    World w = load_world(worlds + "/twins/mars_twin.toml");
+    rock::RockyStats old_, hot;
+    rock::bake_rocky(device, rocky_description(w), 128, &old_);
+    w.numbers["body.age_gyr"] = 0.15, w.numbers["star.insolation"] = 3;
+    rock::bake_rocky(device, rocky_description(w), 128, &hot);
+    std::fprintf(stderr, "lava: flows of the last 300 Myr on %.3f of Mars, %.3f of it at 150 Myr old\n", old_.flow_share, hot.flow_share);
+    CHECK(old_.flow_share < 0.1);   // Amazonian flows a few percent
+    CHECK(hot.flow_share > 0.5);
+}
+
+double correlation(const std::vector<double> &x, const std::vector<double> &y)
+{
+    double mx = 0, my = 0, xx = 0, yy = 0, xy = 0;
+    const double n = double(x.size());
+    for (std::size_t k = 0; k < x.size(); k++)
+        mx += x[k] / n, my += y[k] / n;
+    for (std::size_t k = 0; k < x.size(); k++)
+        xx += (x[k] - mx) * (x[k] - mx), yy += (y[k] - my) * (y[k] - my), xy += (x[k] - mx) * (y[k] - my);
+    return xy / std::sqrt(xx * yy);
+}
+
+// dust_follows_ground: a dusty world's bright and dark are its terrain's:
+// thin air on high ground can't lift the dust again, dark sand gathers in
+// hollows, and dust lies long in the lee of what stands up.
+void dust(Device &device, const std::string &worlds)
+{
+    World w = load_world(worlds + "/twins/mars_twin.toml");
+    rock::RockyDescription d = rocky_description(w);
+    d.values["salt"] = 0, d.values["caps"] = 0, d.values["clouds"] = 0, d.values["dust_storms"] = 0;
+    const int n = 256;
+    const BakedWorld b = rock::bake_rocky(device, d, n);
+    auto height_at = [&](const Vec3 &v) {
+        const FacePoint p = cube_face_point(v);
+        const int i = std::clamp(int((p.a * 0.5 + 0.5) * n), 0, n - 1), j = std::clamp(int((p.b * 0.5 + 0.5) * n), 0, n - 1);
+        return double(b.height[(std::size_t(p.face * n + j) * n + std::size_t(i)) * 4]) / 1000;
+    };
+    std::vector<double> tone, high, hollow;
+    each_texel(n, [&](std::size_t t, const Vec3 &v, double) {
+        if (t % 37 || std::abs(lat_deg(v)) > 70)
+            return;
+        // The mean height round it, at ~100 km and ~600 km.
+        double near = 0, far = 0;
+        const double cl = std::sqrt(1 - v.y * v.y);
+        const Vec3 e{v.z / cl, 0, -v.x / cl}, u{v.y * e.z - v.z * e.y, v.z * e.x - v.x * e.z, v.x * e.y - v.y * e.x};
+        for (int k = 0; k < 16; k++) {
+            const double a = k * M_PI / 8, c = std::cos(a), s = std::sin(a);
+            auto at = [&](double r) {
+                Vec3 q{v.x + r * (c * e.x + s * u.x), v.y + r * (c * e.y + s * u.y), v.z + r * (c * e.z + s * u.z)};
+                const double l = std::sqrt(dot(q, q));
+                return height_at({q.x / l, q.y / l, q.z / l});
+            };
+            near += at(100.0 / 3390) / 16, far += at(600.0 / 3390) / 16;
+        }
+        tone.push_back(b.albedo[t * 4] * 0.2126 + b.albedo[t * 4 + 1] * 0.7152 + b.albedo[t * 4 + 2] * 0.0722);
+        high.push_back(far);
+        hollow.push_back(near - b.height[t * 4] / 1000);
+    });
+    const double with_height = correlation(tone, high), with_hollow = correlation(tone, hollow);
+    std::fprintf(stderr, "dust: brightness against broad height %.2f, against hollows %.2f\n", with_height, with_hollow);
+    CHECK(with_height > 0.2);
+    CHECK(with_height < 0.9);   // the winds' own regions too, not a height map
+    CHECK(with_hollow < -0.1);
+}
+
 }   // namespace
 
 int main(int argc, char **argv)
@@ -208,5 +302,9 @@ int main(int argc, char **argv)
         deep_sea(*device, worlds);
     if (on("salt"))
         salt(*device, worlds);
+    if (on("lava"))
+        lava(*device, worlds);
+    if (on("dust"))
+        dust(*device, worlds);
     return test_result("look");
 }

@@ -19,7 +19,7 @@ layout(std430, set = 0, binding = 3) readonly buffer More { vec4 more[]; };     
 layout(std430, set = 0, binding = 4) readonly buffer Flood { vec4 flood[]; };      // x: moisture, y: rivers, z: nitrogen sheet, w: its troughs
 layout(std430, set = 0, binding = 5) readonly buffer Climate { vec4 climate[]; };  // x: K warmer, y: rain's factor, z: monsoon rain (rock_moisture.comp)
 layout(std430, set = 0, binding = 6) readonly buffer ClimateTable { vec4 ctable[]; };
-layout(std430, set = 0, binding = 7) readonly buffer Lakes { vec2 lake[]; };      // x: a crater lake's surface, km (-1e30: none); y: an old sea's depth where its salt shows, km
+layout(std430, set = 0, binding = 7) readonly buffer Lakes { vec4 lake[]; };      // z: how fresh the lava there is, 1 new to 0 weathered or none, w: that flow's own tone, 0 to 1; x: a crater lake's surface, km (-1e30: none); y: an old sea's depth where its salt shows, km
 #include "climate_table.glsl"
 layout(set = 1, binding = 0, rgba32f) uniform writeonly image2D uAlbedo;
 layout(set = 1, binding = 1, rgba32f) uniform writeonly image2D uNormal;
@@ -295,6 +295,40 @@ float g_open = 0.0;   // how much of a texel is open melt (glow sets it): glassy
 float h_at(ivec3 c, ivec2 o) { return height[grid_index(grid_offset(c, o, size), size)]; }
 vec3 d_at(ivec3 c, ivec2 o) { return grid_dir(grid_offset(c, o, size), size); }
 
+float ground_at(vec3 d) { return height[grid_index(grid_texel(d, size), size)]; }
+
+// How the wind treats the ground at d, on a dry world under thin air. x: the
+// lee, 0 to 1 -- how high the ground stands upwind (out to ~400 km), where the
+// wind drops what it carries: tails behind rims and mountains. y: the hollow,
+// km below the ground round it (~40 to 160 km), where sand gathers.
+vec2 wind_at(vec3 d, uint i)
+{
+    float cl = sqrt(max(1.0 - d.y * d.y, 0.0));
+    vec3 east = cl > 1e-4 ? normalize(cross(vec3(0.0, 1.0, 0.0), d)) : vec3(1.0, 0.0, 0.0);
+    vec3 north = cross(d, east);
+    // The prevailing wind, as rock_moisture.comp's upwind(): easterly trades
+    // blowing in toward the equator, westerlies past the Hadley cell's edge.
+    float lat = lat_of(d), a = abs(lat), hemi = lat < 0.0 ? -1.0 : 1.0;
+    float zonal = 1.0 - 2.0 * smooth01((a - uHadley + 4.0) / 8.0) + 2.0 * smooth01((a - 2.0 * uHadley + 4.0) / 8.0);
+    float meridional = 0.6 * hemi * (1.0 - smooth01((a - uHadley + 4.0) / 8.0));
+    vec3 from = zonal * east + meridional * north;
+    // Eddies turn it, and keep it blowing where the cells meet.
+    from = normalize(from + 0.5 * fbm(d, 2.2, 3, 0.5) * north + 0.35 * fbm(d + vec3(5.7), 2.2, 3, 0.5) * east + 1e-3 * east);
+    float h = height[i], lee = 0.0;
+    float km = 18.0;
+    for (int k = 0; k < 14; k++) {
+        float rise = ground_at(normalize(d + km / uR * from)) - h;
+        lee = max(lee, rise / 0.8 * exp(-km / 160.0));   // a km-high rim's tail runs a few hundred km
+        km *= 1.27;
+    }
+    float round_ = 0.0;
+    for (int k = 0; k < 12; k++) {
+        float b = float(k) * (2.0 * 3.14159265 / 12.0), r = (k & 1) == 0 ? 45.0 : 130.0;
+        round_ += ground_at(normalize(d + r / uR * (cos(b) * east + sin(b) * north))) / 12.0;
+    }
+    return vec2(smooth01(lee), round_ - h);
+}
+
 vec3 albedo(vec3 d, uint i, float steep)
 {
     vec4 m = marks[i], mo = more[i];
@@ -302,8 +336,20 @@ vec3 albedo(vec3 d, uint i, float steep)
     float grain = 0.5 + 0.5 * tanh(0.6 * fbm(d, 3.0, 6, 0.5));
     vec3 rock = mix(vec3(0.98, 0.97, 0.95), vec3(1.0, 0.93, 0.84), uIron);
     vec3 high = rock * (0.75 + 0.5 * grain);
-    vec3 lava = high * (1.0 - uMareDark) * vec3(0.96, 0.98, 1.05);
+    // Lava plains are many floods, each its own age and make (the Moon's maria:
+    // bluer where rich in titanium, redder and paler where poor or older),
+    // meeting along lobed edges.
+    float batch = fbm(d + 0.05 * vec3(fbm(d, 9.0, 4, 0.6)) - vec3(4.3), 3.2, 5, 0.55);
+    float ti = 0.5 * smooth01((batch - 0.05) / 0.07 + 0.5) + 0.5 * smooth01((batch + 0.35) / 0.07 + 0.5);
+    vec3 lava = high * (1.0 - uMareDark * mix(0.72, 1.12, ti)) * mix(vec3(1.02, 0.99, 0.95), vec3(0.94, 0.98, 1.07), ti);
     vec3 c = mix(high, lava, mare);
+    // Recent flows: fresh basalt near black, browner and paler as it weathers.
+    float young = lake[i].z;
+    if (young > 0.0) {
+        vec3 basalt = mix(vec3(0.66, 0.51, 0.40), vec3(0.30, 0.29, 0.29), young);
+        basalt *= 0.62 + 0.76 * lake[i].w;
+        c = mix(c, basalt * (0.85 + 0.3 * grain), smooth01(young / 0.12) * 0.95);
+    }
     if (uIce > 0.0) {   // a dark lag over bright ice
         c *= 1.0 - 0.5 * uIce;
         c = c * (1.0 - fresh) + vec3(1.7, 1.75, 1.85) * uIce * 2.0 * fresh + c * 0.3 * fresh;
@@ -312,13 +358,21 @@ vec3 albedo(vec3 d, uint i, float steep)
         c *= 1.0 + 1.6 * fresh;
     }
     if (uDust > 0.0) {
-        // Regions of bright dust and dark bare basalt with fairly sharp edges
-        // (Mars's albedo features: Tharsis and Arabia bright, Syrtis and
-        // Acidalia dark), dustier on high ground; a thin veil of dust over
-        // the dark ground too, and a mottled tone within each.
-        float field = fbm(d, 1.6, 6, 0.55);
-        float cover = smooth01(0.6 + 1.3 * field + 0.015 * height[i]) * uDust;
-        float tone = 0.8 + 0.4 * smooth01(0.5 + 0.8 * fbm(d, 2.5, 5, 0.55));
+        // Where bright dust lies and where dark basalt shows (Mars's albedo
+        // features) is the winds' and the ground's doing: dust stays on high
+        // ground, where the air is too thin to lift it again (Tharsis, Arabia),
+        // and in the lee of what stands up; dark sand gathers in hollows and
+        // crater floors; steep slopes shed both; and the great circulation
+        // scours some regions more than others (fbm). Patchy at every scale,
+        // not two tones with an edge.
+        vec2 wind = wind_at(d, i);
+        float field = fbm(d, 1.6, 7, 0.62);
+        float sand = 0.18 + 0.6 * smooth01(0.4 - 1.1 * field);   // most where the great winds have swept it together
+        float fine = fbm(d + vec3(4.7), 14.0, 5, 0.65);
+        float budget = 0.45 + 0.75 * field + 0.16 * (height[i] - uSurfaceKm) + 0.7 * wind.x - sand * clamp(wind.y, -0.6, 1.2) -
+                       0.35 * steep;
+        float cover = smooth01(0.5 + 0.75 * (budget - 0.5) + 0.22 * fine) * uDust * (1.0 - 0.85 * young);
+        float tone = 0.8 + 0.4 * smooth01(0.5 + 0.8 * fbm(d, 2.5, 7, 0.62));
         vec3 ox = (vec3(0.92, 0.47, 0.26) * uRust + vec3(0.9, 0.85, 0.78) * (1.0 - uRust)) * tone;
         vec3 basalt = (vec3(0.17, 0.12, 0.095) * uRust + vec3(0.30, 0.28, 0.26) * (1.0 - uRust)) * (0.8 + 0.4 * grain);
         // The ground's own light and dark (maria, fresh and old craters) kept
@@ -326,7 +380,7 @@ vec3 albedo(vec3 d, uint i, float steep)
         float under = clamp(dot(c, vec3(0.3333)), 0.0, 2.0);
         c = mix(c, basalt * (0.55 + 0.45 * min(under, 1.15)), uDust);
         c = mix(c, ox * (0.7 + 0.3 * min(under, 1.15)), cover);
-        c = mix(c, ox * 0.5, 0.1 * uDust * (1.0 - cover));   // dust settles thinly on the dark
+        c = mix(c, ox * 0.5, 0.2 * uDust * (1.0 - cover));   // dust settles thinly on the dark
     }
     if (uSalt > 0.0) {
         // Evaporite flats: where an old sea stood and dried (rocky.cpp lays

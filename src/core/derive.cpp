@@ -70,6 +70,7 @@ constexpr double RAYS_MOON = 0.24, RAYS_AIR_BAR = 0.001;
 // ~3.7 Gyr old (0.85 of its record before), late floods on a world still hot.
 constexpr double FLOOD_EARLY = 0.85, FLOOD_SPAN = 0.1;
 constexpr int SHIELDS_MAX = 6;
+constexpr double MARE_DARK_MOON = 0.55, MARE_FEO_MOON = 8;   // crust_iron at the Moon's place
 constexpr double PLATES_REGIME = 0.15;   // plate strength from which an epoch is a plate regime
 constexpr double EPISODIC_HEAT = 0.75, EPISODIC_K = 450;   // hot inside and stiff, dry and hot at the top (Venus)
 constexpr double SHIELDS_LID = PLATES_REGIME;   // plates past this and no lid stands still enough (shields, their rift)
@@ -88,6 +89,7 @@ constexpr double TESSERA_EPISODIC = 0.08;
 // Air and water. Dust: thin air (from ~3 mbar) lifts it on a dry world;
 // thick air (Venus) and seas hold it down.
 constexpr double DUST_MAX = 0.9, DUST_AIR_BAR = 0.003, DUST_WET_KM = 0.3, DUST_THICK_BAR = 1, DUST_THICK_SPAN = 2;
+constexpr double WEATHERED_GYR = 0.5;   // rock ground to dust, rusted and leached of its salts, by this e-fold of the world's age
 constexpr double ROCK_ALBEDO = 0.12, ICE_ALBEDO = 0.1, DUST_ALBEDO = 0.12;
 // Caps: frost at the poles of a dry world with some air (Mars's CO2 and water).
 constexpr double FROST_K = 200, FROST_SPAN_K = 40, CAPS_AIR_BAR = 0.001, CAPS_DRY_KM = 0.2;
@@ -245,6 +247,12 @@ std::map<std::string, double> derive_rock_knobs(const World &world)
     // any strength leave none.
     // The plumes' vigour under a lid that stays put (Tharsis); a moving one
     // carries the volcanoes off as a chain (Hawaii), so plates leave none.
+    // Lava's darkness is its iron: the Moon's maria against its iron-poor
+    // highlands; Mercury's smooth plains (~2 % FeO) barely differ from the rest.
+    // Bright highlands floated out of a magma ocean, which only a small world's
+    // low pressures let feldspar do; a larger one's crust is lava all through.
+    k["mare_dark"] = MARE_DARK_MOON * std::min(crust_iron(world) / MARE_FEO_MOON, 1.2) *
+                     (1 - 0.7 * smooth01((physical(world, "body.gravity") - 2) / 4));
     k["shields"] = SHIELDS_MAX * smooth01((now - SHIELD_FROM) / SHIELD_SPAN) * (1 - smooth01(plates / SHIELDS_LID)) *
                    no_lava_ice;
     {
@@ -264,7 +272,8 @@ std::map<std::string, double> derive_rock_knobs(const World &world)
 
     const double ins = physical(world, "star.insolation");
     const double t_air = mean_surface_k(ins, bar);
-    const double dust = DUST_MAX * smooth01(bar / DUST_AIR_BAR) * (1 - smooth01(water / DUST_WET_KM)) *
+    const double weathered = 1 - std::exp(-age / WEATHERED_GYR);
+    const double dust = DUST_MAX * weathered * smooth01(bar / DUST_AIR_BAR) * (1 - smooth01(water / DUST_WET_KM)) *
                         (1 - smooth01((bar - DUST_THICK_BAR) / DUST_THICK_SPAN));
     k["dust"] = dust;
     k["rust"] = dust * oxidising(world);
@@ -278,7 +287,7 @@ std::map<std::string, double> derive_rock_knobs(const World &world)
     k["dust_storms"] = std::round(STORMS_MAX * dust * (1 - smooth01(bar / STORMS_THICK_BAR)));
     // Water once ran on a world dry now: its valleys, and its old seas'
     // beds as salt flats (step 5).
-    const double ran = smooth01(bar / DUST_AIR_BAR) * (1 - smooth01(water / DUST_WET_KM)) *
+    const double ran = weathered * smooth01(bar / DUST_AIR_BAR) * (1 - smooth01(water / DUST_WET_KM)) *
                        smooth01((t0 - VALLEYS_WARM_K) / VALLEYS_SPAN_K) * (1 - smooth01((t_air - VALLEYS_HOT_K) / VALLEYS_HOT_SPAN));
     k["valleys"] = VALLEYS_MAX * ran;
     k["salt"] = ran;

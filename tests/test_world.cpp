@@ -334,9 +334,20 @@ void processes()
                    "[composition]\natmosphere_bar = 1e-5\n");
     CHECK(pluto.at("nitrogen") >= 0.03 && pluto.at("nitrogen") <= 0.05 && pluto.at("tholins") > 0.6);
     CHECK(callisto.at("nitrogen") < 0.005 && callisto.at("tholins") == 0);
+    // plains_by_iron: lava is as dark as its iron makes it (Mercury's ~2 % FeO
+    // plains barely differ from its highlands; the Moon's maria do).
+    auto mercury = K("[body]\nradius_km = 2440\ngravity = 3.7\n[star]\ninsolation = 6.67\n");
+    CHECK(mercury.at("mare_dark") < 0.2 && moon.at("mare_dark") > 0.5);
     // Evaporite flats (step 5): a dry world whose air once ran water
     auto dry_mars = K(MARS);
     CHECK(dry_mars.at("salt") > 0.3);
+    // dust_takes_time: grinding rock to dust, rusting it and leaving a sea's
+    // salt take ages; a volcanic world 50 Myr old shows its rock.
+    std::string born = MARS;
+    born.insert(born.find("radius_km"), "age_gyr = 0.05\n");
+    auto newborn = K(born);
+    CHECK(newborn.at("dust") < 0.25 * dry_mars.at("dust") && newborn.at("salt") < 0.25 * dry_mars.at("salt"));
+    CHECK(dry_mars.at("dust") > 0.85);
     CHECK(K(EARTH).at("salt") == 0 && moon.at("salt") == 0);   // salt_none_wet, salt_none_airless
 }
 

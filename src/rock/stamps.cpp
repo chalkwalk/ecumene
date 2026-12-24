@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <queue>
 #include <unordered_map>
 #include <vector>
 
@@ -182,6 +183,58 @@ void draw_fractures(Fields &f, double radius_km, const std::vector<Fracture> &fr
         }
         touched.clear();
     }
+}
+
+std::vector<float> lava_flows(std::vector<float> height, const std::vector<float> &rough, int n, double radius_km,
+                              const std::vector<Vent> &vents, int count, double span_myr, double typical_km2,
+                              StampRandom &rng)
+{
+    std::vector<float> youngest(height.size(), NO_FLOW);
+    if (vents.empty())
+        return youngest;
+    // The ground a flow spreads over rather than runs down: ~1 m a km (long
+    // basalt flows lie on 0.1 to 1 m a km).
+    constexpr double SPREAD_SLOPE = 0.001;
+    constexpr float THICK_KM = 0.06;   // a flow field's thickness: the next one goes round it
+    std::vector<double> ages;
+    for (int k = 0; k < count; k++)
+        ages.push_back(span_myr * rng.uniform());
+    std::sort(ages.begin(), ages.end(), std::greater<>());   // the oldest first
+    std::vector<int> taken(height.size(), -1);
+    using Entry = std::pair<double, uint32_t>;
+    for (int k = 0; k < count; k++) {
+        const Vent &v = vents[std::size_t(rng.uniform() * double(vents.size()) * 0.999999)];
+        const double age = ages[std::size_t(k)];
+        const double km2 = std::min(typical_km2 * std::exp(0.9 * rng.normal()), 0.02 * 4 * PI * radius_km * radius_km);
+        // From somewhere on the volcano's flanks or the plains just round it.
+        Vec3 off = random_direction(rng);
+        off = sub(off, scale(v.c, dot(off, v.c)));
+        const double r = v.radius_rad * (0.2 + 1.3 * rng.uniform());
+        const Vec3 source = normalized(add(v.c, scale(off, r / std::sqrt(std::max(dot(off, off), 1e-12)))));
+        std::priority_queue<Entry, std::vector<Entry>, std::greater<Entry>> front;   // where it goes next: the lowest
+        auto push = [&](std::size_t t, const Vec3 &d) {
+            if (taken[t] == k)
+                return;
+            taken[t] = k;
+            front.push({double(height[t]) + rough[t] + SPREAD_SLOPE * radius_km * angle_between(d, source), uint32_t(t)});
+        };
+        push(texel_of(source, n), source);
+        double covered = 0;
+        while (!front.empty() && covered < km2) {
+            const uint32_t t = front.top().second;
+            front.pop();
+            youngest[t] = float(age);
+            height[t] += THICK_KM;
+            const int f = int(t / uint32_t(n * n)), j = int(t / uint32_t(n)) % n, i = int(t % uint32_t(n));
+            covered += cube_texel_solid_angle(i, j, n) * radius_km * radius_km;
+            const int di[4] = {1, -1, 0, 0}, dj[4] = {0, 0, 1, -1};
+            for (int q = 0; q < 4; q++) {
+                const Vec3 d = cube_texel_direction(f, i + di[q], j + dj[q], n);
+                push(texel_of(d, n), d);
+            }
+        }
+    }
+    return youngest;
 }
 
 // Water that once ran downhill, cutting as it went, where it has not been buried.

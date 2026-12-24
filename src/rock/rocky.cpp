@@ -26,6 +26,9 @@ namespace ecumene::rock {
 
 constexpr double SALT_SEA_KM = 0.08;   // the old sea at rock.salt = 1, km over the world
 constexpr double SALT_BURIED_KM = 0.05;    // ground dug or raised by this much shows no salt (a crust is metres thick)
+constexpr double FLOWS_SHOW_MYR = 300, FLOWS_FADE_MYR = 100;   // lava shows this long, its darkness fading by this e-fold (weathering, dust)
+constexpr double FLOWS_PER_MYR = 2, FLOW_KM2 = 3e4;   // flow fields a Myr on a world of Mars's size with Earth's heat now (as its cube: more melt, a thinner lid; Earth itself repaves its area in ~0.2 Gyr), and their size
+constexpr double FLOWS_MAX = 3000;
 constexpr double SALT_COVERED_GYR = 1.5;   // dust and gardening cover the salt by this e-fold (Mars's chlorides, ~3.5 Gyr old, show in patches)
 
 namespace detail {
@@ -185,7 +188,7 @@ class Rng {
     uint64_t s_;
 };
 
-enum Stream : uint64_t { POLE = 1, LATTICE_STREAM, CRATER_SHELL, RAY_STREAM, SHIELDS_UNUSED, RIFT_UNUSED, VALLEYS, CALDERAS, LINEAE, CLOUDS };
+enum Stream : uint64_t { POLE = 1, LATTICE_STREAM, CRATER_SHELL, RAY_STREAM, SHIELDS_UNUSED, RIFT_UNUSED, VALLEYS, CALDERAS, LINEAE, CLOUDS, LAVA_FLOWS };
 
 uint64_t stream(uint32_t seed, uint64_t purpose, uint64_t index = 0)
 {
@@ -1416,6 +1419,65 @@ BakedWorld bake_rocky(Device &device, const RockyDescription &desc, int size, Ro
     // Seas boil away as the world warms past ~340 K (mean): the climate's
     // weight falls with them, gone by ~380 K.
     double sea = -1e9;
+    // Recent lava: the volcanoes' flows younger than FLOWS_SHOW_MYR, as many as
+    // the world's heat now makes; weather and dust fade them (rock_surface.comp).
+    std::vector<float> fresh_lava, lava_tone;
+    double fresh_mean = 0;
+    if (!vents.empty() && d("sulfur") < 0.5 && d("ice") < 0.5) {
+        const double world = R / 3390, warm = d("heat");
+        const double rate = FLOWS_PER_MYR * warm * warm * warm * world * world;
+        // Past FLOWS_MAX the older ones lie buried under the rest.
+        const double span = std::min({FLOWS_SHOW_MYR, 1000 * age_gyr, FLOWS_MAX / std::max(rate, 1e-6)});
+        const int count = int(std::lround(rate * span));
+        // Run on a grid of 128 a face whatever the bake's size (a flow field
+        // is tens of km wide), over its broad ground; its edges roughened after.
+        constexpr int FLOWS_N = 128;
+        const std::vector<float> h = box_faces(height.read<float>(), n, std::max(1, n / 64) | 1), fl = noise.read<float>();
+        std::vector<float> ground_h, rough;
+        for (int f = 0; f < 6; f++)
+            for (int j = 0; j < FLOWS_N; j++)
+                for (int i = 0; i < FLOWS_N; i++) {
+                    const std::size_t t = texel_of(cube_texel_direction(f, i, j, FLOWS_N), n);
+                    ground_h.push_back(h[t]);
+                    rough.push_back(0.03f * fl[t * 4] + 0.04f * fl[t * 4 + 1]);
+                }
+        // Volcanoes, and fissures through the lid: one for every few flows.
+        auto rng = std::make_shared<Rng>(stream(desc.seed, LAVA_FLOWS));
+        StampRandom random{[rng] { return rng->uniform(); }, [rng] { return rng->normal(); }};
+        std::vector<Vent> sources = vents;
+        const int fissures = count / 6;
+        for (int k = 0; k < fissures; k++) {
+            const double x = rng->normal(), y = rng->normal(), z = rng->normal();
+            sources.push_back({normalized({x, y, z}), 0.03, 0});
+        }
+        const std::vector<float> age = lava_flows(ground_h, rough, FLOWS_N, R, sources, count, span,
+                                                  FLOW_KM2 * std::max(warm, 1.0), random);
+        fresh_lava.assign(texels, 0.0f);
+        lava_tone.assign(texels, 0.0f);
+        double fresh_sum = 0;
+        double covered = 0, sphere = 0;
+        for (int f = 0, t = 0; f < 6; f++)
+            for (int j = 0; j < n; j++)
+                for (int i = 0; i < n; i++, t++) {
+                    const Vec3 c = cube_texel_direction(f, i, j, n);
+                    const double jx = fl[std::size_t(t) * 4 + 1], jy = fl[(std::size_t(t) * 4 + 5) % (texels * 4)], w = 0.6 / FLOWS_N;
+                    const float a = age[texel_of(normalized({c.x + w * jx, c.y + w * jy, c.z - w * jx}), FLOWS_N)];
+                    fresh_lava[std::size_t(t)] = a < NO_FLOW ? float(std::exp(-double(a) / FLOWS_FADE_MYR)) : 0.0f;
+                    // Ground no flow reached is lava too on a young lid, as old as its crust.
+                    if (lid && a >= NO_FLOW) {
+                        fresh_lava[std::size_t(t)] = float(std::exp(-std::min(double(surface_myr[std::size_t(t)]), 1000 * surface_gyr) / FLOWS_FADE_MYR));
+                        lava_tone[std::size_t(t)] = float(std::clamp(0.6 + 0.25 * fl[std::size_t(t) * 4], 0.0, 1.0));
+                    }
+                    const double solid = cube_texel_solid_angle(i, j, n);
+                    sphere += solid, covered += solid * (a < NO_FLOW), fresh_sum += solid * fresh_lava[std::size_t(t)];
+                    // Each flow's own make and crust (ropy, blocky, glassy): a tone, by its age's digits.
+                    if (a < NO_FLOW)
+                        lava_tone[std::size_t(t)] = float(std::fmod(double(a) * 7919.0, 1.0));
+                }
+        st.flow_share = covered / sphere;
+        fresh_mean = fresh_sum / sphere;
+        report("lava flows");
+    }
     // Each climate band's water balance: rain against open water's
     // evaporation, 1 where the rain wins (crater lakes stand there).
     std::vector<char> band_wet;
@@ -1679,11 +1741,13 @@ BakedWorld bake_rocky(Device &device, const RockyDescription &desc, int size, Ro
         Kernel surface(device, "rock_surface", layout);
         Buffer climate_table(device, table.size() * sizeof(float));
         climate_table.upload(table);
-        std::vector<float> beds(texels * 2, 0.0f);   // a crater lake's surface; an old sea's depth where its salt shows
+        std::vector<float> beds(texels * 4, 0.0f);   // a crater lake's surface; an old sea's depth where its salt shows; fresh lava
         for (std::size_t t = 0; t < texels; t++) {
-            beds[t * 2] = lakes[t];
+            beds[t * 4] = lakes[t];
             if (!bed_km.empty())
-                beds[t * 2 + 1] = bed_km[t];
+                beds[t * 4 + 1] = bed_km[t];
+            if (!fresh_lava.empty())
+                beds[t * 4 + 2] = fresh_lava[t], beds[t * 4 + 3] = lava_tone[t];
         }
         Buffer lake_buf(device, beds.size() * sizeof(float));
         lake_buf.upload(beds);
@@ -1878,7 +1942,7 @@ BakedWorld bake_rocky(Device &device, const RockyDescription &desc, int size, Ro
     // Albedo to the world's mean, normals at true scale, the occlusion's
     // strength: the giants' finish (flow::apply_look).
     flow::GiantLook look;
-    look.bond = d("albedo") * heat_share * ice_share;
+    look.bond = d("albedo") * heat_share * ice_share * (1 - 0.5 * fresh_mean * (1 - climate) * (1 - 0.5 * d("dust")));   // fresh basalt ~0.05
     look.contrast_floor = 0;
     flow::apply_look(out, look);
 

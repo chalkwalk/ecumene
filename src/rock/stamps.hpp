@@ -38,6 +38,15 @@ struct StampRandom {
 // the craters) and skipped where the ground is younger than the fracture.
 void draw_fractures(Fields &f, double radius_km, const std::vector<Fracture> &fr,
                     const std::vector<float> &surface_myr, double degrade);
+// Lava that ran from the volcanoes lately enough to show: `count` flows with
+// ages spread evenly over `span_myr`, each from a flank down the ground as it
+// lies, a thread where it is steep and a fan where it is gentle, until its
+// lava is spent; later ones go round those before (about typical_km2, widely spread). Returns each texel's youngest
+// flow's age, Myr (NO_FLOW: none); `rough` the ground's unevenness, km.
+constexpr float NO_FLOW = 1e30f;
+std::vector<float> lava_flows(std::vector<float> height, const std::vector<float> &rough, int n, double radius_km,
+                              const std::vector<Vent> &vents, int count, double span_myr, double typical_km2,
+                              StampRandom &rng);
 void valleys(Fields &f, double strength, StampRandom &rng);
 void calderas(Fields &f, int count, StampRandom &rng);
 void lineae(Fields &f, int count, StampRandom &rng);
