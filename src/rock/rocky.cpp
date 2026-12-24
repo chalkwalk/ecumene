@@ -135,7 +135,7 @@ const std::vector<RockParam> PARAMS = {
     {"dust_storms", 0, 0, 0, 0, 4, false, true, true, "Regional dust storms, a tan cloud deck over part of the world."},
     {"sulfur", 0, 0, 0, 0, 1, false, false, true, "A tidally heated volcanic surface: yellow, white and orange sulfur compounds."},
     {"paterae", 0, 0, 0, 0, 200, false, true, true, "Dark volcanic calderas; some ringed by red plume fall."},
-    {"lineae", 0, 0, 0, 0, 600, false, true, true, "Cracks in an ice shell over an ocean: long ridges and scalloped cycloids."},
+    {"lineae", 0, 0, 0, 0, 600, false, true, true, "Broad cracks in an ice shell over an ocean, along the tides' stress; about a hundred finer ones follow each."},
     {"chaos", 0, 0, 0, 0, 1, false, false, true, "Mottled regions where the shell broke up."},
     // Ecumene's own, beyond rocky_planet.py: the ices of the outer worlds.
     {"nitrogen", 0, 0, 0, 0, 0.5, false, false, true,
@@ -1356,7 +1356,7 @@ BakedWorld bake_rocky(Device &device, const RockyDescription &desc, int size, Ro
         StampRandom r_valleys = random(VALLEYS), r_calderas = random(CALDERAS), r_lineae = random(LINEAE);
         valleys(fl, d("valleys"), r_valleys);
         calderas(fl, int(d("paterae")), r_calderas);
-        lineae(fl, int(d("lineae")), r_lineae);
+        lineae(fl, d("radius_km"), int(d("lineae")), r_lineae);
         height.upload(fl.height);
         marks.upload(fl.marks);
         more.upload(fl.more);

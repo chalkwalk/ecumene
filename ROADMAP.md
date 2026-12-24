@@ -243,8 +243,8 @@ plan, ending with the twins' and the drawn sheet's renders and a blind round.
       - Cold giants (drawn 7) are short grainy streaks; veiled worlds (drawn 8) a blank ball.
       Scored 2026-12-24: the fixes preferred in all 11 pairs decided; the twelfth (Mars's other
       side) left open, its question unclear. From the notes:
-      - Europa's lines are too few and too bold: Juno's Perijove 45 image shows a dense mesh of
-        fine ones, with a few long dark ones over it.
+      - Done: Europa's lines were too few and too bold (Juno's Perijove 45 image); now a mesh of
+        fine ones along the tides' stress, with a few broad ones, and finer chaos ground.
       - The drowned world's islands look random; the judge expects a few chains of them.
       - Mercury could take slightly more contrast.
 - [x] Impacts in time (the user, 2026-11-24): an impact flux that falls over the

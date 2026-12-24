@@ -328,75 +328,119 @@ void calderas(Fields &f, int count, StampRandom &rng)
     }
 }
 
-// Double-ridged tectonic fissures on an ice shell, as the tides crack and pump
-// it: a sunken central medial trough flanked by raised double ridges, some in
-// scalloped cycloids, newest on top and darkest.
-void lineae(Fields &f, int count, StampRandom &rng)
+// Which way an ice shell cracks at p: along `along`, across its greatest
+// tension (returned; below 0, none), as the shell slips round over the ocean
+// by `slip` from where the tide's bulge first shaped it at longitude `from`
+// (Leith & McKinnon 1996's thin shell, stretched along one axis: tension at
+// the bulge, squeezed round the belt between; the change of axis is the stress).
+static double tide_crack(const Vec3 &p, double from, double slip, Vec3 *along)
 {
+    const Vec3 e = normalized(cross(std::abs(p.y) < 0.9 ? Vec3{0, 1, 0} : Vec3{1, 0, 0}, p)), nn = cross(p, e);
+    double ee = 0, en = 0, nn2 = 0;
+    for (int k = 0; k < 2; k++) {
+        const double lon = from + (k ? slip : 0.0), sign = k ? 1 : -1;
+        const Vec3 axis{std::cos(lon), 0, -std::sin(lon)};
+        const double c = dot(p, axis), cos2 = 2 * c * c - 1;
+        const double out = 5 + 3 * cos2, round = -(1 - 9 * cos2);   // away from the bulge, and round it
+        const double x = dot(axis, e), y = dot(axis, nn), r2 = std::max(x * x + y * y, 1e-12);
+        ee += sign * (out * x * x + round * y * y) / r2;
+        nn2 += sign * (out * y * y + round * x * x) / r2;
+        en += sign * (out - round) * x * y / r2;
+    }
+    const double turn = 0.5 * std::atan2(2 * en, ee - nn2);   // the tension's direction
+    *along = add(scale(e, -std::sin(turn)), scale(nn, std::cos(turn)));
+    return 0.5 * (ee + nn2) + std::hypot(0.5 * (ee - nn2), en);
+}
+
+// An ice shell's cracks, as the tides open and pump them: `count` broad ones
+// (BROAD_KM across and more) and the many finer behind each, as widths fall
+// off by a power law. Each follows the tension of its own time, for the shell
+// slips round over its ocean and the stress turns with it; some in scalloped
+// cycloids, a day's arc at a time (Hoppa et al. 1999). A stain that fades with
+// age, and on the broad ones a trough between double ridges. A crack finer
+// than a texel is drawn as faint as its share of it.
+void lineae(Fields &f, double radius_km, int count, StampRandom &rng)
+{
+    constexpr double BROAD_KM = 6.3, FINEST_KM = 1, WIDEST_KM = 18, FALL = 2.5;   // Europa's ridges ~1 km, its great bands ~20
+    constexpr double LENGTHS = 110, LONGEST = 1.8;   // a crack's length in its widths; radians
+    constexpr double SLIP = 0.5, CYCLOID_KM = 100;
+    if (count <= 0)
+        return;
     const double pixel = PI / 2 / f.n;
-    const Vec3 tilt{0.3, 0.9, 0.31};
-    for (int i = 0; i < count; i++) {
-        Vec3 p = random_direction(rng);
-        double heading = uniform(rng, 0, 6.28);
-        bool scallop = rng.uniform() < 0.3;
-        bool major = rng.uniform() < 0.30;   // wider pull-apart fissure vs finer crack
-        double a = std::max(1.5 * pixel, (major ? 0.0032 : 0.0020) * std::exp(uniform(rng, 0, 1.1)));
-        double faint = 0.25 + 0.75 * i / std::max(1, count - 1);
-        double relief = (major ? 0.42 : 0.22) * faint;
-        double length = uniform(rng, 0.2, 1.8);
-        double step = 0.75 * a, done = 0, arc = 0;
-        // The track first (the same walk as before), then the profile from each
-        // texel's distance to it, once per lineament: across the track, not
-        // round each step, so the steps don't pile up or fill the trough.
+    const int all = int(count * std::pow(BROAD_KM / FINEST_KM, FALL));
+    const std::size_t face_px = std::size_t(f.n) * std::size_t(f.n);
+    std::unordered_map<std::size_t, std::pair<double, double>> across;   // the distance to the track, and the taper there
+    for (int i = 0; i < all; i++) {   // oldest first
+        const double age = 1 - double(i) / all;
+        const double u = rng.uniform();
+        const double km = std::min(WIDEST_KM, FINEST_KM * std::pow(std::max(u, 1e-9), -1 / FALL));
+        const double length = std::min(LONGEST, LENGTHS * km / radius_km * std::exp(0.5 * rng.normal()));
+        const double from = uniform(rng, 0, PI), off = 0.22 * rng.normal();   // local flaws turn it aside
+        const bool scallop = rng.uniform() < 0.3 && km < 6;
+        const double arc_len = CYCLOID_KM / radius_km * std::exp(0.3 * rng.normal()), bow = rng.uniform() < 0.5 ? 1 : -1;
+        Vec3 p, h;
+        double pull = 0;
+        for (int k = 0; k < 20 && pull <= 0; k++)
+            p = random_direction(rng), pull = tide_crack(p, from, SLIP, &h);
+        const double true_half = 0.5 * km / radius_km, half = std::max(true_half, 0.8 * pixel);
+        const double share = std::min(1.0, true_half / half);
+        const double step = std::max(0.02, 0.5 * half) < 0.5 * arc_len || !scallop ? std::max(0.02, 0.5 * half) : 0.25 * arc_len;
+        if (rng.uniform() < 0.5)
+            h = scale(h, -1);
         std::vector<Vec3> track{p};
-        while (done < length) {
-            Vec3 e = normalized(cross(p, tilt)), nn = cross(p, e);
-            if (scallop) {
-                arc += step;
-                if (arc > 0.13)
-                    arc = 0, heading -= 1.2;
-                heading += 2.4 * step / 0.13 * 0.5;
-            } else {
-                heading += gauss(rng, 0, 0.012);
-            }
-            p = normalized(add(p, scale(add(scale(e, std::cos(heading)), scale(nn, std::sin(heading))), step)));
+        for (double done = 0; done < length; done += step) {
+            Vec3 a;
+            if (tide_crack(p, from, SLIP, &a) <= 0)
+                break;   // squeezed shut: it stops
+            if (dot(a, h) < 0)
+                a = scale(a, -1);
+            h = a;
+            // The scallop: each arc opens turned one way and closes turned the other, then a cusp.
+            const double bend = scallop ? bow * 0.9 * (2 * std::fmod(done, arc_len) / arc_len - 1) : 0;
+            const Vec3 side = cross(p, a);
+            p = normalized(add(p, add(scale(a, step * std::cos(off + bend)), scale(side, step * std::sin(off + bend)))));
             track.push_back(p);
-            done += step;
         }
-        // x, the distance across the track in units of w = 1.35 a: the central
-        // fissure (x < 0.38) drops below the shell, the flanking double ridges
-        // peak near x ~ 0.62, the stain fades out by x = 1.
-        const double w = 1.35 * a, reach = 1.6 * w;
-        std::unordered_map<std::size_t, double> across;
-        const std::size_t face_px = std::size_t(f.n) * std::size_t(f.n);
+        if (track.size() < 2)
+            continue;
+        const double fade = std::exp(-1.8 * age), broad = smooth01((km - 2) / 10);
+        const double dark = (0.6 + 0.4 * broad) * fade;
+        // Its ridges, where the bake can draw them: up to ~0.3 km on the broad ones.
+        const double relief = std::min(0.3, 0.06 * km) * (0.4 + 0.6 * fade) * smooth01((true_half / pixel - 0.8) / 1.2);
+        if (dark * share < 0.002 && relief <= 0)
+            continue;
+        const double reach = 1.6 * half;
+        across.clear();
+        const double last = double(track.size() - 1);
         for (std::size_t s = 0; s + 1 < track.size(); s++) {
-            const Vec3 p0 = track[s], p1 = track[s + 1], seg = sub(p1, p0);
+            const Vec3 p0 = track[s], seg = sub(track[s + 1], p0);
             const double len2 = std::max(dot(seg, seg), 1e-30);
             stamp(
-                f, normalized(add(p0, p1)), w,
+                f, normalized(add(p0, track[s + 1])), half,
                 [&](std::size_t t, double) {
                     const int face = int(t / face_px);
                     const std::size_t r = t % face_px;
                     const Vec3 d = cube_texel_direction(face, int(r % std::size_t(f.n)), int(r / std::size_t(f.n)), f.n);
-                    const double u = std::clamp(dot(sub(d, p0), seg) / len2, 0.0, 1.0);
-                    const Vec3 q = sub(d, add(p0, scale(seg, u)));
-                    const double x = std::sqrt(dot(q, q)) / w;
-                    auto it = across.find(t);
-                    if (it == across.end())
-                        across.emplace(t, x);
-                    else
-                        it->second = std::min(it->second, x);
+                    const double at = std::clamp(dot(sub(d, p0), seg) / len2, 0.0, 1.0);
+                    const Vec3 q = sub(d, add(p0, scale(seg, at)));
+                    const double x = std::sqrt(dot(q, q)) / half, way = (double(s) + at) / last;
+                    auto it = across.emplace(t, std::make_pair(x, way)).first;
+                    if (x < it->second.first)
+                        it->second = {x, way};
                 },
                 reach + 0.5 * std::sqrt(len2));
         }
-        for (const auto &[t, x] : across) {
+        for (const auto &[t, near] : across) {
+            const double x = near.first, ends = smooth01(6 * std::min(near.second, 1 - near.second) + 0.1);
             if (x >= 1.6)
                 continue;
-            const double trough = std::exp(-std::pow(x / 0.28, 2.0));
-            const double ridge = std::exp(-std::pow((x - 0.62) / 0.22, 2.0));
-            const double stain = smooth01((1.0 - x) / 0.55) * (0.45 + 0.55 * trough) * faint;
-            f.more[t * 4 + 1] = float(std::max(double(f.more[t * 4 + 1]), stain));
-            f.height[t] = float(f.height[t] + relief * (0.55 * ridge - 1.0 * trough));
+            float &stain = f.more[t * 4 + 1];
+            // Laid over what is there by the share of the texel it covers, so fine ones add up.
+            stain = float(stain + std::max(0.0, dark - stain) * share * ends * smooth01(1.6 - x));
+            if (relief > 0) {
+                const double trough = std::exp(-std::pow(x / 0.28, 2.0)), ridge = std::exp(-std::pow((x - 0.62) / 0.22, 2.0));
+                f.height[t] = float(f.height[t] + relief * ends * (0.55 * ridge - trough));
+            }
         }
     }
 }

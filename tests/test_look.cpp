@@ -6,6 +6,7 @@
 #include <cmath>
 #include <cstdio>
 #include <memory>
+#include <random>
 #include <string>
 #include <vector>
 
@@ -429,6 +430,37 @@ void dust(Device &device, const std::string &worlds)
     CHECK(red > 2.5);
 }
 
+// shell_mesh: an ice shell's cracks are mostly fine ones, a mesh over nearly
+// all of it (Europa: ridged plains), with a few broad dark ones across them;
+// their share of the ground is the world's, not the bake's size.
+void cracks()
+{
+    double mean[2] = {}, meshed = 0, bold = 0;
+    for (int k = 0; k < 2; k++) {
+        rock::Fields f;
+        f.n = 128 << k;
+        const std::size_t texels = std::size_t(6) * f.n * f.n;
+        f.height.assign(texels, 0), f.marks.assign(texels * 4, 0), f.more.assign(texels * 4, 0);
+        std::mt19937_64 raw(7);
+        auto flat = [&] { return double(raw() >> 11) * 0x1p-53; };
+        rock::StampRandom rng{flat, [&] { return std::sqrt(-2 * std::log(1 - flat())) * std::cos(2 * M_PI * flat()); }};
+        rock::lineae(f, 1561, 400, rng);
+        meshed = bold = 0;
+        double all = 0;
+        each_texel(f.n, [&](std::size_t t, const Vec3 &, double w) {
+            const double s = f.more[t * 4 + 1];
+            all += w, mean[k] += s * w, meshed += (s > 0.03) * w, bold += (s > 0.5) * w;
+        });
+        mean[k] /= all, meshed /= all, bold /= all;
+        std::fprintf(stderr, "cracks: at %d, mean stain %.3f, over 0.03 on %.0f%%, over 0.5 on %.1f%%\n", f.n, mean[k],
+                     100 * meshed, 100 * bold);
+    }
+    CHECK(meshed > 0.6);
+    CHECK(bold > 0.002);
+    CHECK(bold < 0.04);
+    CHECK(std::abs(mean[0] / mean[1] - 1) < 0.25);
+}
+
 }   // namespace
 
 int main(int argc, char **argv)
@@ -439,6 +471,8 @@ int main(int argc, char **argv)
         old_sea();
     if (on("mare"))
         mare();
+    if (on("cracks"))
+        cracks();
     std::unique_ptr<Device> device;
     try {
         device = Device::create_headless();

@@ -130,7 +130,7 @@
 | `rock.dust_storms` | integer |  | 0 to 4 | Regional dust storms, a tan cloud deck over part of the world. |
 | `rock.sulfur` | number |  | 0 to 1 | A tidally heated volcanic surface: yellow, white and orange sulfur compounds. |
 | `rock.paterae` | integer |  | 0 to 200 | Dark volcanic calderas; some ringed by red plume fall. |
-| `rock.lineae` | integer |  | 0 to 600 | Cracks in an ice shell over an ocean: long ridges and scalloped cycloids. |
+| `rock.lineae` | integer |  | 0 to 600 | Broad cracks in an ice shell over an ocean, along the tides' stress; about a hundred finer ones follow each. |
 | `rock.chaos` | number |  | 0 to 1 | Mottled regions where the shell broke up. |
 | `rock.nitrogen` | number |  | 0 to 0.5 | Share of the world under a young, convecting nitrogen-ice sheet in the deepest basin (Pluto's Sputnik Planitia). |
 | `rock.cell_km` | number |  | 5 to 200 | Size of the nitrogen sheet's convection cells, km. |

@@ -52,6 +52,6 @@ std::vector<float> lava_flows(std::vector<float> height, const std::vector<float
 float flow_at(const std::vector<float> &age, int n, const Vec3 &dir);
 void valleys(Fields &f, double strength, StampRandom &rng);
 void calderas(Fields &f, int count, StampRandom &rng);
-void lineae(Fields &f, int count, StampRandom &rng);
+void lineae(Fields &f, double radius_km, int count, StampRandom &rng);
 
 }   // namespace ecumene::rock

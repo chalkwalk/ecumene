@@ -168,7 +168,7 @@ knobs it means to override, and `ecumene derive` shows each one as derived or se
 | a giant's cloud-top temperature, mass, gravity and age | `turbulence` (what it emits), `activity` (the share from inside), `haze` (cold tops, weak gravity, thinned by convection), `cirrus`, `plume_bright`, `oval_white` (white ice cloud: none above ~400 K) |
 | thick clear air on a rocky world (the air's own depth; not a haze, not an envelope) | the flow's cloud deck instead of a plain veil, fading in: tops at a bright deck's temperature, sulfuric over warm CO2 or SO2 |
 | tides on a dry crust | `sulfur`, `paterae` (the lava under the sulfur) |
-| tides flexing an ice shell, not too warm | `lineae` (more on a larger world), `chaos` |
+| tides flexing an ice shell, not too warm | `lineae` (more on a larger world; widths by a power law in km, each along the tidal stress of its own time), `chaos` |
 | the cold (airless below ~60 K, on an icy world) | `nitrogen` (convecting in the deepest basin); with any air, `tholins` |
 | water that once ran on a world dry now (the same conditions as `valleys`) | `salt`, `dried_gyr`: the bed of its old sea (`salt` × 0.08 km of water, one body in the broadest low), laid when it dried over the ground of that time, crusted pale with a mud fringe; what lands or erupts later covers it, and dust buries it with age |
 | the crust's iron, and a magma ocean floating bright highlands on a small world | `mare_dark`: strong maria on the Moon, plains that barely show on Mercury |

@@ -420,8 +420,9 @@ vec3 albedo(vec3 d, uint i, float steep)
         vec3 shell = vec3(0.93, 0.91, 0.86) * (0.85 + 0.25 * grain);
         float ch = 0.0;
         if (uChaos > 0.0) {
-            ch = smooth01(fbm(d, 2.0, 5, 0.6) * 0.8 + uChaos - 0.9);
-            float bits = 0.5 + 0.5 * tanh(2.0 * fbm(d, 40.0, 3, 0.5));
+            // Broken plates from tens of km down, thinning out into the plains round them.
+            ch = 0.8 * smooth01(0.5 * (fbm(d, 2.0, 8, 0.7) + uChaos) - 0.1);
+            float bits = 0.5 + 0.5 * tanh(1.3 * fbm(d, 60.0, 6, 0.75));
             vec3 brown = vec3(0.62, 0.44, 0.30) * bits + vec3(0.80, 0.75, 0.68) * (1.0 - bits);
             shell = mix(shell, brown, ch);
         }
