@@ -237,11 +237,10 @@ plan, ending with the twins' and the drawn sheet's renders and a blind round.
         way (that edge, and the monsoon's vertical step) are fixed below.
 - [ ] The inspection's fixes (2026-12-24, branch `inspect-fixes`; round `2026-12-24-inspect`):
       salt laid in its time, the monsoon's fan, an opaque deep sea, locked worlds' heat and
-      winds, dust by wind and ground, lava flows, plains by iron, clouds by optical depth,
+      winds, dust by wind and ground, lava flows, plains by iron, maria at one level against the ground, clouds by optical depth,
       icy worlds by their frost, waves planing crater rims, no ice cloud on hot giants. Open:
       - Hot locked giants still show bands, not day-to-night flow (the catalogue).
       - Cold giants (drawn 7) are short grainy streaks; veiled worlds (drawn 8) a blank ball.
-      - Maria still fill smooth round shapes: the flood's level is a blurred height.
 - [x] Impacts in time (the user, 2026-11-24): an impact flux that falls over the
       system's life, a heavy early bombardment decaying roughly exponentially as the
       debris is swept up, then a low near-steady rate (the lunar chronology's shape),

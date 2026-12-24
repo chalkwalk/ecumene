@@ -344,7 +344,8 @@ whole surface.
   be dry, have lakes, seas, or a global ocean. Light fades within
   ~200 m of water, so past the shelves the sea's colour is its plankton's (blue where
   warm and starved, greener where cold or fed by upwelling), not its floor's. Waves
-  plane the rims of craters that struck the sea.
+  plane the rims of craters that struck the sea and, where no plates rebuild them,
+  any islet in deep water but a volcano.
 - **Sea level** falls by the water the climate locks in land ice (ice sheets by
   Nye's profile), and the model runs again on the coasts that exposes.
 - **Climate** (`src/rock/climate.*`; the design in
