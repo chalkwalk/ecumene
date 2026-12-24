@@ -16,6 +16,7 @@
 #include "core/bake.hpp"
 #include "core/cube.hpp"
 #include "core/world.hpp"
+#include "rock/basement.hpp"
 #include "rock/history.hpp"
 #include "rock/impacts.hpp"
 #include "rock/plates.hpp"
@@ -392,8 +393,9 @@ void impacts_tests(Device &device, const std::string &worlds)
 double arc(const Vec3 &a, const Vec3 &b) { return std::acos(std::clamp(a.x * b.x + a.y * b.y + a.z * b.z, -1.0, 1.0)); }
 
 // The most inland point of a history's land: the land texel farthest from the sea.
-// (and as far from the plates' boundaries, whose belts would lift or split it)
-Vec3 most_inland(const rock::History &h, int n, const rock::Plates &p)
+// (and as far from the plates' boundaries, today's and the basement's, whose
+// belts would lift or split it)
+Vec3 most_inland(const rock::History &h, int n, const rock::Plates &p, const rock::Plates &old)
 {
     std::vector<Vec3> land, sea;
     std::vector<double> edge;
@@ -404,7 +406,7 @@ Vec3 most_inland(const rock::History &h, int n, const rock::Plates &p)
                 if (wet && t % 7 == 0)
                     sea.push_back(cube_texel_direction(f, i, j, n));
                 else if (!wet && t % 23 == 0)
-                    land.push_back(cube_texel_direction(f, i, j, n)), edge.push_back(p.to_boundary_km[std::size_t(t)] / 6371);
+                    land.push_back(cube_texel_direction(f, i, j, n)), edge.push_back(std::min(p.to_boundary_km[std::size_t(t)], old.to_boundary_km[std::size_t(t)]) / 6371);
             }
     Vec3 best{0, 1, 0};
     double far = -1;
@@ -420,27 +422,29 @@ Vec3 most_inland(const rock::History &h, int n, const rock::Plates &p)
 }
 
 // The big craters carved into the history (Task 3): an old basin on a wet
-// plate world fills with sediment and its rim is breached by a river; with no
-// erosion it stays fresh. A held history re-runs when the impacts change.
+// plate world fills with sediment and wears down; with no erosion it stays
+// fresh. (No river need breach its rim: at six inland spots none did.) A held history re-runs when the impacts change.
 void carve_tests(Device &device, const std::string &worlds)
 {
     const int n = 128;
     rock::History first;
     rock::bake_rocky(device, twin(worlds, "earth"), n, nullptr, false, &first);
     const rock::RockyDescription plain = twin(worlds, "earth");
-    const Vec3 c = most_inland(first, n, rock::make_plates(rock::make_grid(n, 6371), uint32_t(plain.seed), plain.values.at("continents")));
+    const rock::Grid g = rock::make_grid(n, 6371);
+    const double continents = plain.values.at("continents");
+    const Vec3 c = most_inland(first, n, rock::make_plates(g, uint32_t(plain.seed), continents),
+                               rock::make_plates(g, uint32_t(plain.seed) ^ rock::BASEMENT_SEED, continents));
     const double r_km = 300, R = 6371, r = r_km / R;
     auto carved = [&](const std::map<std::string, double> &set, double clock, rock::History &h) {
         rock::RockyDescription d = twin(worlds, "earth", set);
         d.test_carves.push_back({c, r_km, clock});
         rock::bake_rocky(device, d, n, nullptr, false, &h);
     };
-    // A basin 150 Myr old (in pass 2) fills and is breached; one 700 Myr old
+    // A basin 150 Myr old (in pass 2) fills and wears; one 700 Myr old
     // (the basement's epoch) is worn nearly flat on a wet world, as Earth's are.
     rock::History wet, dry;
     carved({}, 50, wet);
     double in = 0, in_n = 0, ring = 0, ring_n = 0;
-    int crossings = 0;
     for (int f = 0, t = 0; f < 6; f++)
         for (int j = 0; j < n; j++)
             for (int i = 0; i < n; i++, t++) {
@@ -452,8 +456,6 @@ void carve_tests(Device &device, const std::string &worlds)
                     in += fill, in_n++;
                 else if (a > 1.5 && a < 2.5)
                     ring += fill, ring_n++;
-                if (a > 0.9 && a < 1.1 && wet.river[u] > 0.3f)
-                    crossings++;
             }
     double sed_max = 0, sedrock_in = 0, sedrock_ring = 0, h_in = 0, h_ring = 0;
     for (int f = 0, t = 0; f < 6; f++)
@@ -472,10 +474,16 @@ void carve_tests(Device &device, const std::string &worlds)
                  sed_max, sedrock_in / std::max(in_n, 1.0), sedrock_ring / std::max(ring_n, 1.0), h_in / std::max(in_n, 1.0),
                  h_ring / std::max(ring_n, 1.0), wet.sea_km);
     const double s_in = in / std::max(in_n, 1.0), s_ring = ring / std::max(ring_n, 1.0);
-    std::fprintf(stderr, "basin_fill: sediment inside %.4f km, around %.4f km; basin_breached: %d river texels on the rim\n",
-                 s_in, s_ring, crossings);
+    std::fprintf(stderr, "basin_fill: sediment inside %.4f km, around %.4f km\n", s_in, s_ring);
     CHECK(s_in > 2 * s_ring);
-    CHECK(crossings > 0);
+    // basin_worn: rain takes it down (0.59 to 0.82 of its fresh depth left, over six inland spots).
+    bool worn = false;
+    for (const rock::Carved &b : wet.carved)
+        if (b.fresh_depth_km > 2.5) {
+            std::fprintf(stderr, "basin_worn: relief %.2f of %.2f km\n", b.end_relief_km, b.fresh_depth_km);
+            worn = b.end_relief_km < 0.9 * b.fresh_depth_km;
+        }
+    CHECK(worn);
     carved({{"rock.erosion", 0}}, -500, dry);
     CHECK(dry.carved.size() == 1);
     if (dry.carved.size() == 1) {

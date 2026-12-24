@@ -271,6 +271,9 @@ plan, ending with the twins' and the drawn sheet's renders and a blind round.
         should wear them (item 5).
       - Maria fill round basins, not the irregular lowlands; small craters read
         lower in contrast than before; rays only on craters under ~1.1 Gyr.
+      - No strong river breaches a big old basin's rim on an Earth: none did at six
+        inland spots, 150 Myr after a 300 km crater, though the relief wears by 20-40 %.
+        (The test had passed by its one spot's luck; it checks the wear now.)
       - Crater lakes show only where craters are a few texels wide (wet worlds
         with big old basins); Earth's are below the bake's scale.
 - [ ] 4. Pass 3's framework and Earth's agents: water and soil, ice
