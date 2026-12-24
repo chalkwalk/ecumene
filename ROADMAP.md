@@ -250,6 +250,8 @@ plan, ending with the twins' and the drawn sheet's renders and a blind round.
         (only on a world with water, which makes it), and rivers no longer cut below the sea.
       - Done: chains of islands trail off hotspots on worlds with plates; Mercury's plains stand
         out by ~15 % (Denevi et al. 2009); ice lasts in deep craters short of Mars's caps.
+      - Done: an old sea's salt, 80 times too much on Mars, is covered with age to its real
+        ~1e-4 (Osterloo et al. 2010); a sea lately dried still leaves its white bed.
 - [x] Impacts in time (the user, 2026-11-24): an impact flux that falls over the
       system's life, a heavy early bombardment decaying roughly exponentially as the
       debris is swept up, then a low near-steady rate (the lunar chronology's shape),

@@ -279,7 +279,7 @@ void salt(Device &device, const std::string &worlds)
     CHECK(old_.later_craters > 5);
     CHECK(old_.later_salted == 0);
     CHECK(young.salt_share > 0.005);
-    CHECK(old_.salt_share < 0.4 * young.salt_share);
+    CHECK(old_.salt_share < 5e-4);   // Mars's: ~640 deposits of ~24 km2 (Osterloo et al. 2010), 1e-4 of it
 }
 
 // flows_run_down: lava leaves a volcano downhill, keeps off the ground above

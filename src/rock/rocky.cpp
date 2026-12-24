@@ -31,7 +31,7 @@ constexpr double GRANITE_WATER_KM = 0.1;   // water enough, over the world, to m
 constexpr double FLOWS_SHOW_MYR = 300, FLOWS_FADE_MYR = 100;   // lava shows this long, its darkness fading by this e-fold (weathering, dust)
 constexpr double FLOWS_PER_MYR = 2, FLOW_KM2 = 3e4;   // flow fields a Myr on a world of Mars's size with Earth's heat now (as its cube: more melt, a thinner lid; Earth itself repaves its area in ~0.2 Gyr), and their size
 constexpr double FLOWS_MAX = 3000;
-constexpr double SALT_COVERED_GYR = 1.5;   // dust and gardening cover the salt by this e-fold (Mars's chlorides, ~3.5 Gyr old, show in patches)
+constexpr double SALT_COVERED_GYR = 0.5;   // dust and gardening cover the salt by this e-fold (Mars's chlorides, ~3.5 Gyr old: ~640 of ~24 km2, 1e-4 of it, unseen from afar)
 
 namespace detail {
 
