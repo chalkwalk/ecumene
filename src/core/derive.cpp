@@ -90,7 +90,8 @@ constexpr double TESSERA_EPISODIC = 0.08;
 // thick air (Venus) and seas hold it down.
 constexpr double DUST_MAX = 0.9, DUST_AIR_BAR = 0.003, DUST_WET_KM = 0.3, DUST_THICK_BAR = 1, DUST_THICK_SPAN = 2;
 constexpr double WEATHERED_GYR = 0.5;   // rock ground to dust, rusted and leached of its salts, by this e-fold of the world's age
-constexpr double ROCK_ALBEDO = 0.12, ICE_ALBEDO = 0.1, DUST_ALBEDO = 0.12;
+constexpr double ROCK_ALBEDO = 0.12, ICE_ALBEDO = 0.1, DUST_ALBEDO = 0.12, COLD_ICE_ALBEDO = 0.25, COLD_ICE_K = 105,
+                 SHELL_ALBEDO = 0.55;
 // Caps: frost at the poles of a dry world with some air (Mars's CO2 and water).
 constexpr double FROST_K = 200, FROST_SPAN_K = 40, CAPS_AIR_BAR = 0.001, CAPS_DRY_KM = 0.2;
 constexpr double CLOUDS_MAX = 0.6, CLOUDS_WET_KM = 0.5, CLOUDS_AIR_BAR = 0.3;
@@ -277,7 +278,10 @@ std::map<std::string, double> derive_rock_knobs(const World &world)
                         (1 - smooth01((bar - DUST_THICK_BAR) / DUST_THICK_SPAN));
     k["dust"] = dust;
     k["rust"] = dust * oxidising(world);
-    k["albedo"] = ROCK_ALBEDO + ICE_ALBEDO * ice + DUST_ALBEDO * dust;
+    // Ice left in the sun loses its frost and keeps its dirt, a dark lag, the
+    // faster the warmer (Callisto's); cold ice stays paler; a shell the tides keep young is frost.
+    k["albedo"] = std::min(0.8, ROCK_ALBEDO + ICE_ALBEDO * ice + COLD_ICE_ALBEDO * ice * smooth01((COLD_ICE_K - t0) / 25) +
+                                    SHELL_ALBEDO * shell + DUST_ALBEDO * dust);
     const double pole_k =
         surface_k_at(t_air, hadley_edge_deg(spin(world).rotation_h, ins), 1);
     k["caps"] = bar > CAPS_AIR_BAR && water < CAPS_DRY_KM && pole_k < FROST_K
@@ -356,6 +360,9 @@ std::map<std::string, double> derive_giant_knobs(const World &world)
     const double act = world.numbers.count("giant.activity") ? physical(world, "giant.activity") : k["activity"];
     const double more = 0.4 * smooth01((JUPITER_K - top) / 70) + 0.2 * smooth01((20 - g) / 12);
     k["haze"] = std::clamp(0.2 + more * (1 - 0.8 * smooth01((act - 0.5) / 0.4)), 0.0, 0.9);
+    // The white cirrus over the deck is ice (ammonia, then water): none forms
+    // in air hotter than ~400 K, and a clear or alkali giant is cloudless.
+    k["cirrus"] = 0.3 * (1 - smooth01((top - 300) / 150));
     if (deck > 0) {   // a thin deck is nearly a plain veil, so it fades in
         k["band_contrast"] = 0.7 * deck;
         k["detail"] = 0.6 * deck;

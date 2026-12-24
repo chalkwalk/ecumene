@@ -218,6 +218,9 @@ void giants()
 {
     const std::string jupiter = "[body]\nradius_km = 71492\ngravity = 24.79\n[star]\ninsolation = 0.0369\n";
     auto G = [](const std::string &body) { return derive_giant_knobs(physical_world(body)); };
+    // hot_giants_have_no_ice_cloud
+    CHECK_NEAR(G("[body]\nradius_km = 71492\ngravity = 24.79\n[star]\ninsolation = 0.037\n").at("cirrus"), 0.3, 1e-9);
+    CHECK(G("[body]\nradius_km = 71492\ngravity = 24.79\n[star]\ninsolation = 40\n").at("cirrus") == 0);
     auto j = G(jupiter);   // jupiter_like
     CHECK(j.at("turbulence") >= 0.7 && j.at("turbulence") <= 0.85);
     CHECK(j.at("activity") >= 0.4 && j.at("activity") <= 0.6);
@@ -296,7 +299,7 @@ void ice_air_water()
 }
 
 // Conditioned processes (step 4): what only hand-written worlds reached.
-void processes()
+void processes(const std::string &dir)
 {
     World venus = physical_world(VENUS + "atmosphere = \"co2\"\n");
     CHECK(deck_weight(venus) > 0.95);   // venus_deck
@@ -338,6 +341,11 @@ void processes()
     // plains barely differ from its highlands; the Moon's maria do).
     auto mercury = K("[body]\nradius_km = 2440\ngravity = 3.7\n[star]\ninsolation = 6.67\n");
     CHECK(mercury.at("mare_dark") < 0.2 && moon.at("mare_dark") > 0.5);
+    // ice_brightness: a young shell is fresh frost (Europa 0.67, Enceladus ~0.8
+    // Bond), cold old ice middling (Rhea, Pluto), warm old ice under its own dark lag (Callisto ~0.2).
+    CHECK(derive_rock_knobs(load_world(dir + "/twins/europa_twin.toml")).at("albedo") > 0.5);
+    CHECK(derive_rock_knobs(load_world(dir + "/twins/enceladus_twin.toml")).at("albedo") > 0.5);
+    CHECK(callisto.at("albedo") < 0.22 && pluto.at("albedo") > 0.28);
     // Evaporite flats (step 5): a dry world whose air once ran water
     auto dry_mars = K(MARS);
     CHECK(dry_mars.at("salt") > 0.3);
@@ -627,7 +635,7 @@ int main(int argc, char **argv)
     heat_and_age();
     ice_air_water();
     giants();
-    processes();
+    processes(argc > 1 ? argv[1] : "worlds");
     draws();
     stars();
     spins();

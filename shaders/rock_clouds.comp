@@ -42,6 +42,18 @@ layout(set = 2, binding = 1) uniform Clouds {
     float uPad1, uPad2;
 };
 
+// A cloud's cover from how far the air there is past saturation, x (0: none;
+// ~1 the deepest). Its water, and so its optical depth, grows steeply with x
+// (thin sheets are many, thick towers few); what it turns back goes as
+// tau / (tau + 13) for water cloud (two-stream, forward-scattering g ~0.85).
+// Its lumps are finer than its shape: cells, streets, billows.
+float cloud_cover(vec3 d, float x)
+{
+    float lumps = exp(0.55 * fbm(d + vec3(9.1), 19.0, 4, 0.62));
+    float tau = 75.0 * pow(max(x, 0.0), 1.8) * lumps;
+    return tau / (tau + 13.0);
+}
+
 // Weather cloud's cover at d (texel i).
 float weather(vec3 d, uint i)
 {
@@ -55,8 +67,7 @@ float weather(vec3 d, uint i)
         float body = fbm(q, 3.0, 6, 0.58);
         float tufts = fbm(d, 14.0, 3, 0.5) * (0.4 + eye);
         float share = 0.12 + 0.92 * eye + ring + 0.5 * (uClouds - 0.5);
-        float cover = smooth01((share - 0.48 + 0.42 * body + 0.14 * tufts) / 0.38);
-        return cover * cover * (0.8 + 0.2 * smooth01(0.5 + body));
+        return cloud_cover(d, share - 0.42 + 0.42 * body + 0.14 * tufts);
     }
     float lat = degrees(asin(clamp(d.y, -1.0, 1.0))), a = abs(lat), H = uHadley;
     vec4 cl = climate[i];
@@ -72,14 +83,17 @@ float weather(vec3 d, uint i)
     share += 0.4 * cl.z * (1.0 + sign(lat) * uMonsoon) * (1.0 - sea) + 0.3 * cl.w * sea;
     // Swirled twice, drawn out along the winds in the westerlies and the
     // trades; torn at the edges by finer eddies.
-    vec3 q = d + 0.3 * vec3(fbm(d, 1.8, 4, 0.5), fbm(d + vec3(4.1), 1.8, 4, 0.5), fbm(d - vec3(3.7), 1.8, 4, 0.5));
-    q += 0.08 * vec3(fbm(q, 6.0, 3, 0.5), fbm(q + vec3(2.3), 6.0, 3, 0.5), fbm(q - vec3(1.9), 6.0, 3, 0.5));
+    vec3 q = d + 0.2 * vec3(fbm(d, 1.8, 4, 0.5), fbm(d + vec3(4.1), 1.8, 4, 0.5), fbm(d - vec3(3.7), 1.8, 4, 0.5));
+    q += 0.045 * vec3(fbm(q, 6.0, 3, 0.5), fbm(q + vec3(2.3), 6.0, 3, 0.5), fbm(q - vec3(1.9), 6.0, 3, 0.5));
     float drawn = 1.0 + 1.6 * tracks + 0.8 * highs;
     float body = fbm(q * vec3(1.0, drawn, 1.0), 2.4, 7, 0.6);
     float tufts = fbm(d, 14.0, 3, 0.5) * (0.5 + rising);   // convection's small cells
-    float cover = smooth01((share - 0.5 + 0.45 * body + 0.12 * tufts) / 0.4);
-    cover *= cover;   // thin at the edges
-    float out_c = cover * (0.8 + 0.2 * smooth01(0.5 + body));
+    float out_c = cloud_cover(d, share - 0.42 + 0.45 * body + 0.12 * tufts);
+    // High ice cloud: thin sheets blown out of the rain belt and ahead of the
+    // storm tracks, drawn along the winds.
+    float veil = fbm(q * vec3(1.0, 3.0, 1.0) + vec3(5.5), 3.1, 6, 0.62);
+    float cirrus = 0.3 * smooth01(0.35 + 0.9 * veil + 0.35 * (rising + tracks) - 0.3 * highs) * smooth01(uClouds * 2.0);
+    out_c = 1.0 - (1.0 - out_c) * (1.0 - cirrus);
     // Tropical cyclones: a dense central overcast about a third of the storm's
     // radius, rain bands spiralling out of it, and a small clear eye (15-30
     // km: under a texel at most sizes, so mostly unseen, as from orbit).
@@ -99,7 +113,7 @@ float weather(vec3 d, uint i)
         float arm = 0.5 + 0.5 * sin(2.0 * theta - twist + 1.2 * fbm(d, 7.0, 4, 0.55));
         float cdo = 1.0 - smooth01((r - 0.28) / 0.12);
         float bands = smooth01((arm - 0.35) / 0.25) * (1.0 - smooth01((r - 0.85) / 0.3));
-        float cyc = max(cdo, bands) * (0.9 + 0.1 * tufts);
+        float cyc = max(cdo, 0.8 * bands) * (0.85 + 0.1 * tufts);
         float eye = smooth01((ang - eye_r) / max(0.6 * eye_r, 1e-5));   // 0 inside the eye
         out_c = max(out_c, cyc) * mix(1.0, eye, 1.0 - smooth01((ang - 2.0 * eye_r) / max(eye_r, 1e-5)));
     }
@@ -133,7 +147,7 @@ float weather(vec3 d, uint i)
         }
         tail *= smooth01(0.35 + 1.4 * fbm(d, 11.0, 4, 0.6));   // broken into cells and gaps
         float comma = max(head, 0.9 * tail) * (0.8 + 0.2 * smooth01(0.5 + fbm(d, 6.0, 4, 0.55)));
-        out_c = max(out_c, smooth01((comma - 0.2) / 0.5));
+        out_c = max(out_c, cloud_cover(d, 0.85 * max(comma - 0.12, 0.0)));
     }
     return out_c;
 }

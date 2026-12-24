@@ -369,7 +369,7 @@ vec3 albedo(vec3 d, uint i, float steep)
         float field = fbm(d, 1.6, 7, 0.62);
         float sand = 0.18 + 0.6 * smooth01(0.4 - 1.1 * field);   // most where the great winds have swept it together
         float fine = fbm(d + vec3(4.7), 14.0, 5, 0.65);
-        float budget = 0.45 + 0.75 * field + 0.16 * (height[i] - uSurfaceKm) + 0.7 * wind.x - sand * clamp(wind.y, -0.6, 1.2) -
+        float budget = 0.45 + 0.75 * field + 0.21 * clamp(height[i] - uSurfaceKm, -4.0, 6.0) + 0.7 * wind.x - sand * clamp(wind.y, -0.6, 1.2) -
                        0.35 * steep;
         float cover = smooth01(0.5 + 0.75 * (budget - 0.5) + 0.22 * fine) * uDust * (1.0 - 0.85 * young);
         float tone = 0.8 + 0.4 * smooth01(0.5 + 0.8 * fbm(d, 2.5, 7, 0.62));

@@ -225,6 +225,28 @@ void lava(Device &device, const std::string &worlds)
     CHECK(hot.flow_share > 0.5);
 }
 
+// clouds_have_depth: a cloud's brightness goes by how much water it holds, so
+// most cloud is part-clear and only the thick cores are white.
+void clouds(Device &device, const std::string &worlds)
+{
+    const World w = load_world(worlds + "/twins/earth_twin.toml");
+    const int n = 128;
+    const BakedWorld b = rock::bake_rocky(device, rocky_description(w), n);
+    double sphere = 0, any = 0, middling = 0, white = 0, mean = 0;
+    each_texel(n, [&](std::size_t t, const Vec3 &, double a) {
+        const double c = b.clouds[t * 4 + 3];
+        sphere += a, mean += a * c;
+        if (c > 0.05)
+            any += a, middling += a * (c > 0.1 && c < 0.6), white += a * (c > 0.75);
+    });
+    std::fprintf(stderr, "clouds: over %.2f of the world, mean cover %.2f; of the cloud, %.2f middling, %.2f white\n",
+                 any / sphere, mean / sphere, middling / any, white / any);
+    CHECK(any / sphere > 0.55 && any / sphere < 0.8);     // Earth's ~0.67 (ISCCP)
+    CHECK(mean / sphere > 0.22 && mean / sphere < 0.42);  // the light they turn back
+    CHECK(middling / any > 0.55);
+    CHECK(white / any > 0.03 && white / any < 0.3);
+}
+
 double correlation(const std::vector<double> &x, const std::vector<double> &y)
 {
     double mx = 0, my = 0, xx = 0, yy = 0, xy = 0;
@@ -304,6 +326,8 @@ int main(int argc, char **argv)
         salt(*device, worlds);
     if (on("lava"))
         lava(*device, worlds);
+    if (on("clouds"))
+        clouds(*device, worlds);
     if (on("dust"))
         dust(*device, worlds);
     return test_result("look");
