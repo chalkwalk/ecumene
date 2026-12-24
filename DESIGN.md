@@ -255,6 +255,9 @@ erosion, dust and ice.
   - rivers cut by the stream-power law with deposition, solved exactly on the drainage
     tree, and lakes fill to their passes;
   - slopes diffuse; worn crust floats back up, and deposits sink under their load.
+  - rivers and slopes fall to the sea's surface, never to the floor under it;
+  - where plates have stopped, their continents still float over the old floor, on a
+    world with the water that made them.
 
   Nothing in it may follow the grid (2026-11-24, `out/gallery/grid-bias.md` and
   `grid-fixed.md`). A boundary's direction is the gradient of the field that chose

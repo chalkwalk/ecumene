@@ -27,6 +27,7 @@ namespace ecumene::rock {
 constexpr double SALT_SEA_KM = 0.08;   // the old sea at rock.salt = 1, km over the world
 constexpr double WAVE_M_S = 50;            // the tropics' gravity waves, which spread a locked world's heat
 constexpr double SALT_BURIED_KM = 0.05;    // ground dug or raised by this much shows no salt (a crust is metres thick)
+constexpr double GRANITE_WATER_KM = 0.1;   // water enough, over the world, to make a continent's light crust
 constexpr double FLOWS_SHOW_MYR = 300, FLOWS_FADE_MYR = 100;   // lava shows this long, its darkness fading by this e-fold (weathering, dust)
 constexpr double FLOWS_PER_MYR = 2, FLOW_KM2 = 3e4;   // flow fields a Myr on a world of Mars's size with Earth's heat now (as its cube: more melt, a thinner lid; Earth itself repaves its area in ~0.2 Gyr), and their size
 constexpr double FLOWS_MAX = 3000;
@@ -885,6 +886,7 @@ BakedWorld bake_rocky(Device &device, const RockyDescription &desc, int size, Ro
         in.contraction_km = d("contraction");
         in.tessera = d("tessera");
         in.basement_continents = d("basement_continents");
+        in.old_granite = in.basement_continents > 0 ? smooth01(d("water_km") / GRANITE_WATER_KM) : 0;
         in.heat = d("heat");
         in.history_n = HISTORY_N;
         in.out_n = n;
@@ -902,7 +904,7 @@ BakedWorld bake_rocky(Device &device, const RockyDescription &desc, int size, Ro
                          in.erodibility_contrast, in.ice, double(in.locked), double(in.basement), double(in.history_n),
                          double(in.out_n), d("age_gyr"), d("impact_rate"), d("craters"), d("crater_slope"),
                          d("largest_basin"), in.crust_formed_myr, double(in.lid), in.plumes, in.rift,
-                         in.contraction_km, in.tessera, in.basement_continents, in.heat})
+                         in.contraction_km, in.tessera, in.basement_continents, in.old_granite, in.heat})
             mix_key(v);
         for (const Carve &cv : carves)   // the test's own carves too
             for (double v : {cv.c.x, cv.c.y, cv.c.z, cv.radius_km, cv.clock_myr})

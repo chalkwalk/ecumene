@@ -21,8 +21,8 @@
 using namespace ecumene;
 using namespace ecumene::rock;
 
-// run_history(earthlike(32, 32)) without pass 1 (basement_off); retaken when ocean floors took their age, and when margins took it too.
-constexpr uint64_t BASEMENT_OFF_GOLDEN = 0xf693109f80b4f595ull;
+// run_history(earthlike(32, 32)) without pass 1 (basement_off); retaken when ocean floors took their age, and when margins took it too, and when rivers stopped cutting below the sea.
+constexpr uint64_t BASEMENT_OFF_GOLDEN = 0x39d1701412ff0a7dull;
 
 namespace {
 
@@ -411,6 +411,31 @@ Plates pair(const Grid &g, double rate, bool continental)
     p[0] = {unit(1, 0, 0), unit(0, 0, 1), rate, continental};
     p[1] = {unit(-1, 0, 0), unit(0, 0, 1), 0.0, continental};
     return assign_plates(g, p, 0.0, 1);
+}
+
+// rivers_stop_at_the_sea: an island in a deep ocean, 3 km high, worn for
+// 100 Myr. Its rivers cut down to the sea's level and no further: the floor
+// kilometres down beside it is not what they fall to, so no bay is cut.
+void rivers_stop_at_the_sea()
+{
+    const Grid g = make_grid(64, 5000);
+    const Vec3 c = unit(1, 0.2, 0.1);
+    std::vector<float> h(g.dir.size()), sediment(h.size(), 0.0f), still(h.size(), 0.0f);
+    for (std::size_t t = 0; t < h.size(); t++)
+        h[t] = float(std::max(-5.0, 3 - angle(g.dir[t], c) * 5000 / 250));
+    const std::vector<float> first = h;
+    Rates k;
+    k.dt_myr = 2;
+    for (int s = 0; s < 50; s++)
+        advance(g, h, sediment, still, ones(g), ones(g), k, uint32_t(s) + 1);
+    int land = 0, drowned = 0;
+    double lowest = 0;
+    for (std::size_t t = 0; t < h.size(); t++)
+        if (first[t] > 0)
+            land++, drowned += h[t] < -0.01f, lowest = std::min(lowest, double(h[t]));
+    std::fprintf(stderr, "sea: %d of %d land texels cut below the sea, the lowest to %.2f km\n", drowned, land, lowest);
+    CHECK(land > 50);
+    CHECK(drowned == 0);
 }
 
 void plates()
@@ -1343,10 +1368,15 @@ double interior_std(const HistoryInput &in, const History &hs)
 void basement_relief()
 {
     HistoryInput in = earthlike(64, 64);
-    const History off = run_history(in);
-    in.basement = true;
-    const History on = run_history(in);
-    const double a = interior_std(in, off), b = interior_std(in, on);
+    double a = 0, b = 0;   // the mean of eight worlds: one's interior is chance
+    History on;
+    for (uint32_t k = 1; k <= 8; k++) {
+        in.seed = k, in.basement = false;
+        a += interior_std(in, run_history(in)) / 8;
+        in.basement = true;
+        on = run_history(in);
+        b += interior_std(in, on) / 8;
+    }
     std::size_t land = 0, meta = 0;
     const Grid g = make_grid(64, in.radius_km);
     const Plates p = make_plates(g, in.seed, in.continents);
@@ -1630,6 +1660,31 @@ void volcano_young()
                  hs.vents.size(), vents, basalt, vent_age, plain);
     CHECK(vents > 0 && basalt == vents);
     CHECK(vent_age < 0.5 * plain);
+}
+
+// old_continents_float: a world that had plates and has a lid now. Its
+// continents' thick light crust did not go with the plates: it still floats
+// kilometres over the old ocean floor, wet or dry.
+void old_continents_float()
+{
+    for (double water : {1.0, 0.0}) {
+        HistoryInput in = mars_lid(64, 0);
+        in.radius_km = 5120, in.gravity = 6.74, in.basement_continents = 0.8;
+        in.water_km = water, in.rain_strength = water, in.hadley_deg = 30;
+        const Grid g = make_grid(64, in.radius_km);
+        const Plates old = make_plates(g, in.seed, in.basement_continents);
+        const History hs = run_history(in);
+        double high = 0, low = 0, ha = 0, la = 0;
+        for (std::size_t t = 0; t < g.dir.size(); t++)
+            if (old.land[t] > 0.9f)
+                high += hs.height[t] * g.area_km2[t], ha += g.area_km2[t];
+            else if (old.land[t] < 0.1f)
+                low += hs.height[t] * g.area_km2[t], la += g.area_km2[t];
+        std::fprintf(stderr, "old_continents_float: water %.0f km, continents %.2f km over the old floor\n", water,
+                     high / ha - low / la);
+        CHECK(high / ha - low / la > 3);
+        CHECK(high / ha - low / la < 7);
+    }
 }
 
 // plains_young: lava plains cover the swell around the volcanoes (Tharsis's
@@ -1966,13 +2021,13 @@ int main(int argc, char **argv)
 {
     const std::vector<std::pair<const char *, void (*)()>> all = {
         {"routing", routing}, {"corners", corners}, {"off_axis", off_axis}, {"diagonals", diagonals},
-        {"stepping", stepping}, {"plates", plates}, {"broad", broad}, {"continuous", continuous}, {"arcs", arcs},
+        {"stepping", stepping}, {"rivers_stop_at_the_sea", rivers_stop_at_the_sea}, {"plates", plates}, {"broad", broad}, {"continuous", continuous}, {"arcs", arcs},
         {"lifted", lifted}, {"finite", finite}, {"barely_wet", barely_wet}, {"history", history},
         {"rock_layers", rock_layers}, {"rock_start", rock_start}, {"state_history", state_history},
         {"hardness", hardness}, {"boundary_normals", boundary_normals}, {"fbm_isotropy", fbm_isotropy},
         {"review_fixes_grid", review_fixes_grid}, {"basement_off", basement_off}, {"basement_icy", basement_icy},
         {"basement_any_n", basement_any_n}, {"basement_relief", basement_relief}, {"basement_dry_land", basement_dry_land},
-        {"carve_dated", carve_dated}, {"relief_at_history", relief_at_history}, {"bulge_grows", bulge_grows}, {"volcano_young", volcano_young}, {"plains_young", plains_young}, {"small_world_bulge", small_world_bulge}, {"plume_on_corner", plume_on_corner}, {"no_plume_no_bulge", no_plume_no_bulge}, {"grabens_radial", grabens_radial}, {"canyon_opens", canyon_opens}, {"canyon_dated", canyon_dated}, {"no_rift_without_plume", no_rift_without_plume}, {"fractures_deterministic", fractures_deterministic}, {"scarps_monotone", scarps_monotone}, {"scarps_on_old_crust", scarps_on_old_crust}, {"scarps_spread", scarps_spread}, {"tessera_stands", tessera_stands}, {"floor_depth", floor_depth}, {"floor_no_ridge", floor_no_ridge}, {"floor_all_ocean", floor_all_ocean}, {"floor_margin", floor_margin}};
+        {"carve_dated", carve_dated}, {"relief_at_history", relief_at_history}, {"bulge_grows", bulge_grows}, {"volcano_young", volcano_young}, {"plains_young", plains_young}, {"old_continents_float", old_continents_float}, {"small_world_bulge", small_world_bulge}, {"plume_on_corner", plume_on_corner}, {"no_plume_no_bulge", no_plume_no_bulge}, {"grabens_radial", grabens_radial}, {"canyon_opens", canyon_opens}, {"canyon_dated", canyon_dated}, {"no_rift_without_plume", no_rift_without_plume}, {"fractures_deterministic", fractures_deterministic}, {"scarps_monotone", scarps_monotone}, {"scarps_on_old_crust", scarps_on_old_crust}, {"scarps_spread", scarps_spread}, {"tessera_stands", tessera_stands}, {"floor_depth", floor_depth}, {"floor_no_ridge", floor_no_ridge}, {"floor_all_ocean", floor_all_ocean}, {"floor_margin", floor_margin}};
     // With arguments, only the tests whose names start with one of them.
     for (const auto &[name, fn] : all) {
         bool run = argc < 2;

@@ -524,8 +524,11 @@ History run_history(const HistoryInput &in)
         then.continents = in.basement_continents;
         const Plates old = make_plates(g, in.seed, in.basement_continents);
         const Basement b = run_basement(then, old.land, &carved);
+        // The plates have stopped; the continents' light crust floats still,
+        // over a floor all old and cold now, with no ridges.
+        const std::vector<float> crust = crust_km(old, g, in.basement_continents);
         for (std::size_t t = 0; t < T; t++) {
-            h[t] += b.relief_km[t];
+            h[t] += float(in.old_granite * crust[t]) + b.relief_km[t];
             if (old.land[t] > 0.5f) {
                 state.rock[t] = b.state.rock[t];
                 state.below[t] = b.state.below[t];

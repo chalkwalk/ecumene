@@ -273,6 +273,11 @@ void step(const Grid &g, std::vector<float> &h, std::vector<float> &sediment, co
     for (std::size_t t = 0; t < T; t++)
         h0[t] = double(h[t]) + k.dt_myr * double(uplift_km_myr[t]);
 
+    // A river falls to the sea's surface, not to the floor under it: its mouth's
+    // receiver stands at the sea's level however deep it lies.
+    auto mouth = [&](uint32_t rcv) { return r.receiver[rcv] == rcv && double(h[rcv]) < k.sea_km; };
+    auto shore = [&](uint32_t rcv) { return std::max(k.sea_km, h0[rcv]); };
+
     // Pass 1, upstream first: each texel's height as c + d * (its receiver's),
     // and the sediment it passes on as alpha + beta * (its receiver's height).
     // alpha/beta hold, until a texel is reached, the sums over its children.
@@ -311,6 +316,10 @@ void step(const Grid &g, std::vector<float> &h, std::vector<float> &sediment, co
             d[t] = F / D;
             ao = ain + a * h0[t] + (bin - a) * c[t];
             bo = (bin - a) * d[t];
+            if (mouth(rcv)) {   // its base is known: nothing depends on the floor's height
+                c[t] += d[t] * shore(rcv), ao += bo * shore(rcv);
+                d[t] = bo = 0;
+            }
         }
         if (rcv == t)
             r.to_sea_km3 += ao;
@@ -323,7 +332,8 @@ void step(const Grid &g, std::vector<float> &h, std::vector<float> &sediment, co
     for (uint32_t t : r.order)
         z[t] = c[t] + d[t] * (r.receiver[t] == t ? 0.0 : z[r.receiver[t]]);
 
-    // Hillslopes: implicit diffusion over the land, Gauss-Seidel.
+    // Hillslopes: implicit diffusion over the land, Gauss-Seidel; they too
+    // creep down to the shore, not to the sea's floor.
     const std::vector<double> carved = z;
     if (k.D_km2_myr > 0)
         for (int sweep = 0; sweep < 3; sweep++)
@@ -336,7 +346,7 @@ void step(const Grid &g, std::vector<float> &h, std::vector<float> &sediment, co
                     const double L = chord_km(g, t, nb[q]);
                     const double w = 1 / (2 * L * L);
                     wsum += w;
-                    hsum += w * z[nb[q]];
+                    hsum += w * std::max(z[nb[q]], k.sea_km);
                 }
                 const double s = k.dt_myr * k.D_km2_myr;
                 z[t] = (carved[t] + s * hsum) / (1 + s * wsum);

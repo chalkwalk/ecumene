@@ -245,7 +245,9 @@ plan, ending with the twins' and the drawn sheet's renders and a blind round.
       side) left open, its question unclear. From the notes:
       - Done: Europa's lines were too few and too bold (Juno's Perijove 45 image); now a mesh of
         fine ones along the tides' stress, with a few broad ones, and finer chaos ground.
-      - The drowned world's islands look random; the judge expects a few chains of them.
+      - Done: the drowned world's odd islands were the tops of an old continent lying as deep as
+        the sea's floor. Where plates have stopped the continents' light crust still floats now
+        (only on a world with water, which makes it), and rivers no longer cut below the sea.
       - Mercury could take slightly more contrast.
 - [x] Impacts in time (the user, 2026-11-24): an impact flux that falls over the
       system's life, a heavy early bombardment decaying roughly exponentially as the
