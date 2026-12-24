@@ -621,7 +621,9 @@ History run_history(const HistoryInput &in)
     if (any_carved)
         compensate(g, standing, carved_delta);
 
-    const std::vector<Seamount> trails = hotspot_trails(plates, g, in.seed, in.continents, in.gravity, SPAN_MYR);
+    // (An icy crust keeps its rock, and its volcanoes, far below.)
+    const std::vector<Seamount> trails = in.ice < 0.5 ? hotspot_trails(plates, g, in.seed, in.continents, in.gravity, SPAN_MYR)
+                                                     : std::vector<Seamount>{};
     auto uplift = [&](double t, std::vector<float> *arc) {
         if (active <= 0) {   // no plates: no belts to lift, only a lid's plumes
             if (arc)

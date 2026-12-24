@@ -159,7 +159,8 @@ void islands(Device &device, const std::string &worlds)
     const std::vector<float> round = box_faces(green, n, 17);
     each_texel(n, [&](std::size_t t, const Vec3 &, double a) {
         if (b.height[t * 4] / 1000 <= st.sea_level_km + 0.001) {
-            sea += a, shoals += a * (green[t] > 1.5f * round[t]);
+            if (held.height[t] < st.sea_level_km - 1)   // the deep floor, not a continent's shelf
+                sea += a, shoals += a * (green[t] > 1.5f * round[t]);
             return;
         }
         land += a;
