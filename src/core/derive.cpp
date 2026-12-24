@@ -93,6 +93,7 @@ constexpr double ROCK_ALBEDO = 0.12, ICE_ALBEDO = 0.1, DUST_ALBEDO = 0.12;
 constexpr double FROST_K = 200, FROST_SPAN_K = 40, CAPS_AIR_BAR = 0.001, CAPS_DRY_KM = 0.2;
 constexpr double CLOUDS_MAX = 0.6, CLOUDS_WET_KM = 0.5, CLOUDS_AIR_BAR = 0.3;
 constexpr double STORMS_MAX = 2, STORMS_THICK_BAR = 0.5;
+constexpr double DRIED_BY_GYR = 1;   // a world that dries does by about then (Mars's seas and lakes: gone ~3.5 Gyr ago)
 constexpr double VALLEYS_MAX = 0.6, VALLEYS_WARM_K = 150, VALLEYS_SPAN_K = 50, VALLEYS_HOT_K = 400, VALLEYS_HOT_SPAN = 100;
 constexpr double EROSION_WET_KM = 0.2, EROSION_AIR_BAR = 0.3;
 
@@ -281,6 +282,7 @@ std::map<std::string, double> derive_rock_knobs(const World &world)
                        smooth01((t0 - VALLEYS_WARM_K) / VALLEYS_SPAN_K) * (1 - smooth01((t_air - VALLEYS_HOT_K) / VALLEYS_HOT_SPAN));
     k["valleys"] = VALLEYS_MAX * ran;
     k["salt"] = ran;
+    k["dried_gyr"] = age - std::min(DRIED_BY_GYR, 0.5 * age);   // its water went early, with its air
     k["erosion"] = smooth01(water / EROSION_WET_KM) * smooth01(bar / EROSION_AIR_BAR);
     return k;
 }

@@ -114,6 +114,9 @@ struct RockyStats {
     double lake_share = 0;   // the share of the surface under crater lakes
     int lakes = 0;           // craters holding one
     int lake_texels = 0;     // texels under them
+    double salt_share = 0;   // the share of the surface still showing an old sea's salt
+    int later_craters = 0;   // craters drawn that landed since that sea dried
+    int later_salted = 0;    // of those, with salt at their centres
     int lake_dry_texels = 0; // of those, in a band where evaporation beats rain (a wide lake's edge only)
 };
 
@@ -133,6 +136,12 @@ void prefilter(double *v, int n, int stride);
 // The level, km, that holds water_km of water spread over the whole world
 // (area: each height's share of the sphere): the sea's, or an old sea's.
 double level_holding(const std::vector<float> &h, const std::vector<double> &area, double water_km);
+// An old sea of water_km (over the whole world), gathered in one body from the
+// lowest ground of `broad` (the height, smoothed) and spilling over the lowest
+// pass each time: its depth at each texel of `h`, km (0: dry). Pits apart from
+// it stay dry.
+std::vector<float> old_sea_depth(const std::vector<float> &h, const std::vector<float> &broad,
+                                 const std::vector<double> &area, int n, double water_km);
 // One crater's lake on a height grid of n a face (km): each texel's lake
 // surface, or -1e30 where it holds none (for tests).
 std::vector<float> crater_lake(const std::vector<float> &h, int n, double R, const Vec3 &c, double radius_km,

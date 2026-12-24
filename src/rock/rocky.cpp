@@ -25,6 +25,8 @@
 namespace ecumene::rock {
 
 constexpr double SALT_SEA_KM = 0.08;   // the old sea at rock.salt = 1, km over the world
+constexpr double SALT_BURIED_KM = 0.05;    // ground dug or raised by this much shows no salt (a crust is metres thick)
+constexpr double SALT_COVERED_GYR = 1.5;   // dust and gardening cover the salt by this e-fold (Mars's chlorides, ~3.5 Gyr old, show in patches)
 
 namespace detail {
 
@@ -123,6 +125,8 @@ const std::vector<RockParam> PARAMS = {
     {"atmosphere", 0, 0, 0, 0, 1, false, false, false, "Brightness of a thin air in the lab; 0 airless."},
     {"valleys", 0, 0, 0, 0, 1, false, false, true, "Old river networks carved downhill through the highlands."},
     {"salt", 0, 0, 0, 0, 1, false, false, true, "Evaporite flats: the dried beds of old seas in the lowest basins, crusted with salt. How much water the old seas held, 0 to 1 (0.08 km over the world at 1)."},
+    {"dried_gyr", 3.5, 0, 4, 0, 13, false, false, true,
+     "How long ago those old seas dried, Gyr: what landed or erupted since lies over their salt, and dust buries it with time."},
     {"clouds", 0, 0, 0, 0, 1, false, false, true, "Thin ice cloud: streaks, polar hoods, and plumes behind tall volcanoes."},
     {"dust_storms", 0, 0, 0, 0, 4, false, true, true, "Regional dust storms, a tan cloud deck over part of the world."},
     {"sulfur", 0, 0, 0, 0, 1, false, false, true, "A tidally heated volcanic surface: yellow, white and orange sulfur compounds."},
@@ -389,6 +393,18 @@ std::vector<Crater> crater_record(const CraterInputs &in, double rmin_drawn, dou
     return out;
 }
 
+// Each texel's solid angle, all six faces.
+std::vector<double> solid_angles(int n)
+{
+    std::vector<double> area;
+    area.reserve(std::size_t(6) * std::size_t(n) * std::size_t(n));
+    for (int f = 0; f < 6; f++)
+        for (int j = 0; j < n; j++)
+            for (int i = 0; i < n; i++)
+                area.push_back(cube_texel_solid_angle(i, j, n));
+    return area;
+}
+
 // The texel of a one-channel grid a direction falls in.
 std::size_t texel_of(const Vec3 &d, int n)
 {
@@ -492,6 +508,61 @@ std::vector<float> crater_lakes(const std::vector<float> &h, int n, double R, co
 }   // namespace
 
 namespace detail {
+
+std::vector<float> old_sea_depth(const std::vector<float> &h, const std::vector<float> &broad,
+                                 const std::vector<double> &area, int n, double water_km)
+{
+    using Entry = std::pair<float, uint32_t>;   // (height, texel): the lowest shore first
+    std::priority_queue<Entry, std::vector<Entry>, std::greater<Entry>> shore;
+    std::vector<uint8_t> seen(h.size(), 0);
+    std::vector<uint32_t> under;
+    double sphere = 0;
+    for (double a : area)
+        sphere += a;
+    const uint32_t start = uint32_t(std::min_element(broad.begin(), broad.end()) - broad.begin());
+    shore.push({h[start], start});
+    seen[start] = 1;
+    // The level rises with the lowest shore; past a pass, lower ground beyond
+    // it fills before it rises again. held: the water under it so far.
+    double level = h[start], held = 0, wet = 0;
+    const double want = water_km * sphere;
+    while (!shore.empty()) {
+        const auto [height, t] = shore.top();
+        if (height > level) {
+            const double more = (height - level) * wet;
+            if (held + more >= want) {
+                level += (want - held) / wet;
+                held = want;
+                break;
+            }
+            held += more;
+            level = height;
+        }
+        shore.pop();
+        under.push_back(t);
+        held += (level - height) * area[t];
+        wet += area[t];
+        if (held >= want)
+            break;
+        const int f = int(t / uint32_t(n * n)), j = int(t / uint32_t(n)) % n, i = int(t % uint32_t(n));
+        const int di[4] = {1, -1, 0, 0}, dj[4] = {0, 0, 1, -1};
+        for (int k = 0; k < 4; k++) {
+            const int a = i + di[k], b = j + dj[k];
+            const std::size_t u = a >= 0 && a < n && b >= 0 && b < n
+                                      ? (std::size_t(f) * std::size_t(n) + std::size_t(b)) * std::size_t(n) + std::size_t(a)
+                                      : texel_of(cube_texel_direction(f, a, b, n), n);
+            if (!seen[u]) {
+                seen[u] = 1;
+                shore.push({h[u], uint32_t(u)});
+            }
+        }
+    }
+    std::vector<float> depth(h.size(), 0.0f);
+    for (uint32_t t : under)
+        depth[t] = float(std::max(level - h[t], 0.0));
+    return depth;
+}
+
 std::vector<float> crater_lake(const std::vector<float> &h, int n, double R, const Vec3 &c, double radius_km,
                                double sea_km)
 {
@@ -899,13 +970,18 @@ BakedWorld bake_rocky(Device &device, const RockyDescription &desc, int size, Ro
                                               : sample_age_myr(1 - d("flood_time"), exposure_eff, cin.system_gyr),
                  rays_myr = d("rays") * 4500;
     const double degrade = d("degradation");
+    // An old sea's salt is laid when it dried, over the ground of that time.
+    const bool salted = d("salt") > 0 && climate < 1;
+    const double dried_myr = 1000 * d("dried_gyr");
+    std::vector<float> bed_km, bed_h;   // that sea's depth, and the ground it lay on
     std::vector<std::vector<int>> runs(1);
     // Events between the runs, oldest first: the flood, and the fractures in
     // batches by age (those older than the flood, those younger), each at its
     // median age -- craters older are drawn before it, younger after.
+    constexpr int FLOOD = -1, SEA_DRIES = -2;
     struct Event {
         double age_myr;
-        int batch;   // -1: the flood
+        int batch;   // FLOOD, SEA_DRIES, or a batch of fractures
         std::size_t run = std::size_t(-1);
     };
     std::vector<Event> events;
@@ -937,7 +1013,9 @@ BakedWorld bake_rocky(Device &device, const RockyDescription &desc, int size, Ro
             }
         }
         if (floods)
-            events.push_back({flood_myr, -1});
+            events.push_back({flood_myr, FLOOD});
+        if (salted)
+            events.push_back({dried_myr, SEA_DRIES});
         std::stable_sort(events.begin(), events.end(),
                          [](const Event &a, const Event &b) { return a.age_myr > b.age_myr; });
     }
@@ -1126,7 +1204,12 @@ BakedWorld bake_rocky(Device &device, const RockyDescription &desc, int size, Ro
         for (const Event &e : events) {
             if (e.run != r)
                 continue;
-            if (e.batch < 0) {
+            if (e.batch == SEA_DRIES) {
+                bed_h = height.read<float>();
+                const int wide = std::max(3, n / 12) | 1;
+                bed_km = detail::old_sea_depth(bed_h, box_faces(bed_h, n, wide), solid_angles(n), n,
+                                               d("salt") * SALT_SEA_KM);
+            } else if (e.batch == FLOOD) {
                 std::vector<float> h = height.read<float>(), m = marks.read<float>(), fl = noise.read<float>();
                 flood(h, m, more_cpu, fl, n, d("volcanism"), d("dichotomy"), &buried);
                 height.upload(h);
@@ -1332,21 +1415,43 @@ BakedWorld bake_rocky(Device &device, const RockyDescription &desc, int size, Ro
     // climate's weight grows with the water, so dry worlds are unchanged.
     // Seas boil away as the world warms past ~340 K (mean): the climate's
     // weight falls with them, gone by ~380 K.
-    double sea = -1e9, paleo_sea = -1e9;
+    double sea = -1e9;
     // Each climate band's water balance: rain against open water's
     // evaporation, 1 where the rain wins (crater lakes stand there).
     std::vector<char> band_wet;
     bool rivers_on = false;
-    if (d("salt") > 0 && climate < 1) {
-        // Evaporite flats: the level an old sea of salt * SALT_SEA_KM stood at,
-        // dried now; the shader crusts the ground below it with salt.
-        std::vector<float> h = height.read<float>();
-        std::vector<double> area(texels);
-        for (int f = 0, t = 0; f < 6; f++)
-            for (int j = 0; j < n; j++)
-                for (int i = 0; i < n; i++, t++)
-                    area[std::size_t(t)] = cube_texel_solid_angle(i, j, n);
-        paleo_sea = detail::level_holding(h, area, d("salt") * SALT_SEA_KM);
+    if (!bed_km.empty()) {
+        // What still shows of the salt: none where the ground was dug, buried
+        // or remade since (a crust is metres thick), and of the rest what dust
+        // has not covered -- the thickest, where the last brine pooled, longest.
+        const std::vector<float> h = height.read<float>(), fl = noise.read<float>();
+        const std::vector<double> area = solid_angles(n);
+        std::vector<std::pair<float, uint32_t>> thick;
+        double bed = 0, kept = 0, sphere = 0;
+        for (std::size_t t = 0; t < texels; t++) {
+            sphere += area[t];
+            bed_km[t] *= float(1 - smooth01(std::abs(double(h[t]) - bed_h[t]) / SALT_BURIED_KM));
+            if (surface_myr[t] < dried_myr)
+                bed_km[t] = 0;
+            if (bed_km[t] > 0) {
+                bed += area[t];
+                thick.push_back({float(bed_km[t] * std::exp(0.6 * fl[t * 4] + 0.5 * fl[t * 4 + 1])), uint32_t(t)});
+            }
+        }
+        std::sort(thick.begin(), thick.end(), std::greater<>());
+        const double shown = bed * std::exp(-d("dried_gyr") / SALT_COVERED_GYR);
+        for (const auto &[score, t] : thick) {
+            if (kept >= shown)
+                bed_km[t] = 0;
+            else
+                kept += area[t];
+        }
+        st.salt_share = kept / sphere;
+        for (std::size_t k = 0; k < record.size(); k++)
+            if (landed[k] && !carved_in[k] && record[k].age_myr < dried_myr) {
+                st.later_craters++;
+                st.later_salted += bed_km[texel_of(record[k].c, n)] > 0;
+            }
     }
     if (climate > 0) {
         std::vector<float> h = height.read<float>();
@@ -1555,7 +1660,7 @@ BakedWorld bake_rocky(Device &device, const RockyDescription &desc, int size, Ro
             float sea, climate, tmean, hadley;
             float heat_on, crust, lapse, surface_km;
             float tilt, season_on, season, belt_shift;
-            float tidal_lock, star_temp_k, salt, paleo_sea;
+            float tidal_lock, star_temp_k, salt, pad4;
             float model, season_step, daily_swing, life_k;
             float boil_k, ice_off, ice_tone, pad5;
         } u = {float(R), float(d("iron")), float(d("mare_dark")), float(d("ice")), float(d("dust")), float(d("rust")),
@@ -1563,7 +1668,7 @@ BakedWorld bake_rocky(Device &device, const RockyDescription &desc, int size, Ro
                float(rivers_on ? 1 : 0),
                float(sea), float(climate), float(tmean), float(hadley), 1, 0, float(lapse), float(surface_km),
                float(sky.tilt), float(sky.on), float(sky.season), float(sky.shift),
-               float(d("tidally_locked") > 0.5 ? 1.0 : 0.0), float(d("star_temp_k")), float(d("salt") * (1 - climate)), float(paleo_sea),
+               float(d("tidally_locked") > 0.5 ? 1.0 : 0.0), float(d("star_temp_k")), float(d("salt") * (1 - climate)), 0,
                float(model_on ? 1 : 0), float(season_step),
                float(d("daily_swing_k")), float(model_on ? st.climate_mean_k : 288.0),
                float(d("boiling_k")), 0, 1, 0};   // crust: set once the scale is known
@@ -1574,8 +1679,14 @@ BakedWorld bake_rocky(Device &device, const RockyDescription &desc, int size, Ro
         Kernel surface(device, "rock_surface", layout);
         Buffer climate_table(device, table.size() * sizeof(float));
         climate_table.upload(table);
-        Buffer lake_buf(device, lakes.size() * sizeof(float));
-        lake_buf.upload(lakes);
+        std::vector<float> beds(texels * 2, 0.0f);   // a crater lake's surface; an old sea's depth where its salt shows
+        for (std::size_t t = 0; t < texels; t++) {
+            beds[t * 2] = lakes[t];
+            if (!bed_km.empty())
+                beds[t * 2 + 1] = bed_km[t];
+        }
+        Buffer lake_buf(device, beds.size() * sizeof(float));
+        lake_buf.upload(beds);
         Bindings b;
         b.read_buffers = {&lattice, &height, &marks, &more, &noise, &climate_buf, &climate_table, &lake_buf};
         b.written = {&albedo, &normal, &hcube, &orm, &emission, &detail, &detail2};
