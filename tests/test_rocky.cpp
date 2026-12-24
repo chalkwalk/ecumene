@@ -79,14 +79,15 @@ double plant_luminance(const BakedWorld &w)
     return c > 0 ? s / c : 0;
 }
 
-// Life tuned to its world's climate (Task 4): on the coldest Earth that stays
-// open, low dark mats; on a hot one, sparse pale plants; none without liquid water.
+// Life tuned to its world's climate (Task 4): on a cold Earth that stays open
+// (0.92 of the sunlight: the ice runs away by 0.87, and at 0.90 a few percent
+// more land moves the mean by 7 K), low dark mats; on a hot one, sparse pale plants; none without liquid water.
 void life_tests(Device &device, const std::string &worlds)
 {
     const int n = 128;
     rock::RockyStats se, sc, sh, sn;
     const BakedWorld earth = rock::bake_rocky(device, earth_at(worlds, 1.0), n, &se),
-                     cold = rock::bake_rocky(device, earth_at(worlds, 0.9), n, &sc),
+                     cold = rock::bake_rocky(device, earth_at(worlds, 0.92), n, &sc),
                      hot = rock::bake_rocky(device, earth_at(worlds, 1.5), n, &sh);
     rock::RockyDescription none = earth_at(worlds, 1.0);
     none.values["boiling_k"] = 0;   // no liquid at the surface's pressure, on an otherwise warm world
