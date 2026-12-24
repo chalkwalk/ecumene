@@ -47,6 +47,9 @@ constexpr float NO_FLOW = 1e30f;
 std::vector<float> lava_flows(std::vector<float> height, const std::vector<float> &rough, int n, double radius_km,
                               const std::vector<Vent> &vents, int count, double span_myr, double typical_km2,
                               StampRandom &rng);
+// The flow over a direction, on lava_flows' grid of n a face: its age (or
+// NO_FLOW), with the edge between two flows drawn smoothly through the grid.
+float flow_at(const std::vector<float> &age, int n, const Vec3 &dir);
 void valleys(Fields &f, double strength, StampRandom &rng);
 void calderas(Fields &f, int count, StampRandom &rng);
 void lineae(Fields &f, int count, StampRandom &rng);

@@ -150,16 +150,26 @@ void islands(Device &device, const std::string &worlds)
     History held;
     const int n = 256;
     const BakedWorld b = rock::bake_rocky(device, rocky_description(w), n, &st, false, &held);
-    double rings = 0, land = 0;
+    double rings = 0, land = 0, shoals = 0, sea = 0;
+    // The sea's green over its surroundings': shallows are pale beside the deep.
+    std::vector<float> green(b.albedo.size() / 4);
+    for (std::size_t t = 0; t < green.size(); t++)
+        green[t] = b.albedo[t * 4 + 1];
+    const std::vector<float> round = box_faces(green, n, 17);
     each_texel(n, [&](std::size_t t, const Vec3 &, double a) {
-        if (b.height[t * 4] / 1000 <= st.sea_level_km + 0.001)
+        if (b.height[t * 4] / 1000 <= st.sea_level_km + 0.001) {
+            sea += a, shoals += a * (green[t] > 1.5f * round[t]);
             return;
+        }
         land += a;
         rings += a * (held.height[t] < st.sea_level_km - 0.05);
     });
     std::fprintf(stderr, "islands: %.4f of the land is crater rims standing in the sea (ocean %.2f)\n", rings / land, st.ocean_share);
     CHECK(land > 0);
     CHECK(rings / land < 0.002);
+    // Nor a ring of pale shallows: cut at the ice ages' low seas, and sunk since.
+    std::fprintf(stderr, "islands: rims in the deep sea make pale shoals of %.4f of it\n", shoals / sea);
+    CHECK(shoals / sea < 0.005);
 }
 
 // deep_sea_opaque: sunlight fades within ~200 m of water, so past a shelf the
@@ -298,6 +308,20 @@ void lava(Device &device, const std::string &worlds)
     CHECK(covered / sphere > 0.001 && covered / sphere < 0.1);
     CHECK(oldest <= 300);
     CHECK(south > north);
+    // edges_smooth: read off its coarse grid, a flow's straight edge is no staircase.
+    std::vector<float> coarse(std::size_t(6) * 32 * 32, 5.0f);
+    each_texel(32, [&](std::size_t t, const Vec3 &d, double) {
+        const FacePoint p = cube_face_point(d);
+        coarse[t] = p.a + 0.4 * p.b < 0.013 ? 5.0f : 90.0f;
+    });
+    double wrong = 0;
+    for (int k = 0; k < 20000; k++) {
+        const FacePoint p{4, rng.uniform() * 1.8 - 0.9, rng.uniform() * 1.8 - 0.9};
+        wrong += (rock::flow_at(coarse, 32, cube_direction(p)) == 5.0f) != (p.a + 0.4 * p.b < 0.013);
+    }
+    const double stray = wrong / 20000 * 1.8 * 32 / 2 * 0.93;   // the mean distance astray, cells
+    std::fprintf(stderr, "lava: a straight edge strays %.3f cells on average\n", stray);
+    CHECK(stray < 0.2);   // the nearest cell: 0.24
     World w = load_world(worlds + "/twins/mars_twin.toml");
     rock::RockyStats old_, hot;
     rock::bake_rocky(device, rocky_description(w), 128, &old_);
@@ -349,39 +373,60 @@ void dust(Device &device, const std::string &worlds)
     World w = load_world(worlds + "/twins/mars_twin.toml");
     rock::RockyDescription d = rocky_description(w);
     d.values["salt"] = 0, d.values["caps"] = 0, d.values["clouds"] = 0, d.values["dust_storms"] = 0;
-    const int n = 256;
-    const BakedWorld b = rock::bake_rocky(device, d, n);
-    auto height_at = [&](const Vec3 &v) {
-        const FacePoint p = cube_face_point(v);
-        const int i = std::clamp(int((p.a * 0.5 + 0.5) * n), 0, n - 1), j = std::clamp(int((p.b * 0.5 + 0.5) * n), 0, n - 1);
-        return double(b.height[(std::size_t(p.face * n + j) * n + std::size_t(i)) * 4]) / 1000;
-    };
-    std::vector<double> tone, high, hollow;
-    each_texel(n, [&](std::size_t t, const Vec3 &v, double) {
-        if (t % 37 || std::abs(lat_deg(v)) > 70)
-            return;
-        // The mean height round it, at ~100 km and ~600 km.
-        double near = 0, far = 0;
-        const double cl = std::sqrt(1 - v.y * v.y);
-        const Vec3 e{v.z / cl, 0, -v.x / cl}, u{v.y * e.z - v.z * e.y, v.z * e.x - v.x * e.z, v.x * e.y - v.y * e.x};
-        for (int k = 0; k < 16; k++) {
-            const double a = k * M_PI / 8, c = std::cos(a), s = std::sin(a);
-            auto at = [&](double r) {
-                Vec3 q{v.x + r * (c * e.x + s * u.x), v.y + r * (c * e.y + s * u.y), v.z + r * (c * e.z + s * u.z)};
-                const double l = std::sqrt(dot(q, q));
-                return height_at({q.x / l, q.y / l, q.z / l});
-            };
-            near += at(100.0 / 3390) / 16, far += at(600.0 / 3390) / 16;
-        }
-        tone.push_back(b.albedo[t * 4] * 0.2126 + b.albedo[t * 4 + 1] * 0.7152 + b.albedo[t * 4 + 2] * 0.0722);
-        high.push_back(far);
-        hollow.push_back(near - b.height[t * 4] / 1000);
-    });
-    const double with_height = correlation(tone, high), with_hollow = correlation(tone, hollow);
-    std::fprintf(stderr, "dust: brightness against broad height %.2f, against hollows %.2f\n", with_height, with_hollow);
+    // Over four worlds: one world's great winds would hide or feign it.
+    const int n = 128, worlds_n = 4;
+    double with_height = 0, with_hollow = 0;
+    for (int k = 0; k < worlds_n; k++) {
+        d.seed = 11 + k;
+        const BakedWorld b = rock::bake_rocky(device, d, n);
+        auto height_at = [&](const Vec3 &v) {
+            const FacePoint p = cube_face_point(v);
+            const int i = std::clamp(int((p.a * 0.5 + 0.5) * n), 0, n - 1), j = std::clamp(int((p.b * 0.5 + 0.5) * n), 0, n - 1);
+            return double(b.height[(std::size_t(p.face * n + j) * n + std::size_t(i)) * 4]) / 1000;
+        };
+        std::vector<double> tone, high, hollow;
+        each_texel(n, [&](std::size_t t, const Vec3 &v, double) {
+            if (t % 11 || std::abs(lat_deg(v)) > 70)
+                return;
+            // The mean height round it, at ~100 km and ~600 km.
+            double near = 0, far = 0;
+            const double cl = std::sqrt(1 - v.y * v.y);
+            const Vec3 e{v.z / cl, 0, -v.x / cl}, u{v.y * e.z - v.z * e.y, v.z * e.x - v.x * e.z, v.x * e.y - v.y * e.x};
+            for (int k = 0; k < 16; k++) {
+                const double a = k * M_PI / 8, c = std::cos(a), s = std::sin(a);
+                auto at = [&](double r) {
+                    Vec3 q{v.x + r * (c * e.x + s * u.x), v.y + r * (c * e.y + s * u.y), v.z + r * (c * e.z + s * u.z)};
+                    const double l = std::sqrt(dot(q, q));
+                    return height_at({q.x / l, q.y / l, q.z / l});
+                };
+                near += at(100.0 / 3390) / 16, far += at(600.0 / 3390) / 16;
+            }
+            tone.push_back(b.albedo[t * 4] * 0.2126 + b.albedo[t * 4 + 1] * 0.7152 + b.albedo[t * 4 + 2] * 0.0722);
+            high.push_back(far);
+            hollow.push_back(near - b.height[t * 4] / 1000);
+        });
+        const double r = correlation(tone, high), q = correlation(tone, hollow);
+        std::fprintf(stderr, "dust: world %d, brightness against broad height %.2f, against hollows %.2f\n", k, r, q);
+        with_height += r / worlds_n, with_hollow += q / worlds_n;
+    }
+    std::fprintf(stderr, "dust: mean, against broad height %.2f, against hollows %.2f\n", with_height, with_hollow);
     CHECK(with_height > 0.2);
     CHECK(with_height < 0.9);   // the winds' own regions too, not a height map
     CHECK(with_hollow < -0.1);
+    // storms_are_the_dust: a storm is as red as the ground it was raised from.
+    auto storm_red = [&](double rust) {
+        d.values["dust_storms"] = 3, d.values["rust"] = rust;
+        const BakedWorld s = rock::bake_rocky(device, d, 64);
+        double red = 0, blue = 0;
+        for (std::size_t t = 0; t < s.clouds.size() / 4; t++)
+            if (s.clouds[t * 4 + 3] > 0.5)
+                red += s.clouds[t * 4], blue += s.clouds[t * 4 + 2];
+        return red / blue;
+    };
+    const double grey = storm_red(0), red = storm_red(1);
+    std::fprintf(stderr, "dust: storms' red over blue %.2f over unrusted ground, %.2f over rust\n", grey, red);
+    CHECK(grey < 1.4);
+    CHECK(red > 2.5);
 }
 
 }   // namespace

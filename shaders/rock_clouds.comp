@@ -39,7 +39,8 @@ layout(set = 2, binding = 1) uniform Clouds {
     vec4 uComma[4];   // an extratropical storm's centre (xyz) and signed angular radius (w: + north)
     int uCommas;
     float uModel;     // 1: the climate model's rain sets the cloud's share
-    float uPad1, uPad2;
+    float uRust;      // how red the dust is, as the ground's (rock_surface.comp)
+    float uPad2;
 };
 
 // A cloud's cover from how far the air there is past saturation, x (0: none;
@@ -186,6 +187,7 @@ void main()
         tan_ = max(tan_, smooth01((1.0 - x) / 0.25) * (0.7 + 0.3 * tanh(fbm(d, 9.0, 4, 0.6))));
     }
     float dusty = 0.92 * tan_ / max(ice + 0.92 * tan_, 1e-4);   // the colour of whichever cloud is there
-    vec3 rgb = mix(vec3(0.95, 0.96, 1.0), vec3(0.46, 0.26, 0.16), dusty);   // dust storms: the dust's own red and albedo (linear)
+    vec3 dust = mix(vec3(0.44, 0.41, 0.37), vec3(0.47, 0.24, 0.13), uRust);   // the ground's own dust, raised (linear; Mars's 0.46, 0.26, 0.15)
+    vec3 rgb = mix(vec3(0.95, 0.96, 1.0), dust, dusty);
     imageStore(uCloudsOut, t.xy, vec4(rgb, max(ice, 0.92 * tan_)));
 }

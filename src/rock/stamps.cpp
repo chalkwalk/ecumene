@@ -227,14 +227,36 @@ std::vector<float> lava_flows(std::vector<float> height, const std::vector<float
             height[t] += THICK_KM;
             const int f = int(t / uint32_t(n * n)), j = int(t / uint32_t(n)) % n, i = int(t % uint32_t(n));
             covered += cube_texel_solid_angle(i, j, n) * radius_km * radius_km;
-            const int di[4] = {1, -1, 0, 0}, dj[4] = {0, 0, 1, -1};
-            for (int q = 0; q < 4; q++) {
-                const Vec3 d = cube_texel_direction(f, i + di[q], j + dj[q], n);
-                push(texel_of(d, n), d);
-            }
+            for (int q = 0; q < 9; q++)   // the diagonals too, or its channels follow the grid
+                if (q != 4) {
+                    const Vec3 d = cube_texel_direction(f, i + q % 3 - 1, j + q / 3 - 1, n);
+                    push(texel_of(d, n), d);
+                }
         }
     }
     return youngest;
+}
+
+float flow_at(const std::vector<float> &age, int n, const Vec3 &dir)
+{
+    // The four cells round it vote, each by its bilinear weight.
+    const FacePoint p = cube_face_point(dir);
+    const double x = std::clamp((p.a * 0.5 + 0.5) * n - 0.5, 0.0, n - 1.0), y = std::clamp((p.b * 0.5 + 0.5) * n - 0.5, 0.0, n - 1.0);
+    const int i = std::min(int(x), n - 2), j = std::min(int(y), n - 2);
+    const double u = x - i, v = y - j, weight[4] = {(1 - u) * (1 - v), u * (1 - v), (1 - u) * v, u * v};
+    float cell[4];
+    for (int k = 0; k < 4; k++)
+        cell[k] = age[(std::size_t(p.face) * std::size_t(n) + std::size_t(j + k / 2)) * std::size_t(n) + std::size_t(i + k % 2)];
+    float best = NO_FLOW;
+    double most = -1;
+    for (int k = 0; k < 4; k++) {
+        double votes = 0;
+        for (int q = 0; q < 4; q++)
+            votes += cell[q] == cell[k] ? weight[q] : 0;
+        if (votes > most)
+            most = votes, best = cell[k];
+    }
+    return best;
 }
 
 // Water that once ran downhill, cutting as it went, where it has not been buried.

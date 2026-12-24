@@ -671,7 +671,7 @@ void flood(std::vector<float> &h, std::vector<float> &marks, const std::vector<f
         if (broad[t] < level)
             deep.push_back(h[t]);
     }
-    double low = quantile(deep, 0.85);
+    double low = quantile(deep, 0.6);
     for (std::size_t t = 0; t < texels; t++) {
         double in = inside[t];
         const double shore = smooth01((in - 0.15) / 0.5);
@@ -1438,9 +1438,9 @@ BakedWorld bake_rocky(Device &device, const RockyDescription &desc, int size, Ro
         // Past FLOWS_MAX the older ones lie buried under the rest.
         const double span = std::min({FLOWS_SHOW_MYR, 1000 * age_gyr, FLOWS_MAX / std::max(rate, 1e-6)});
         const int count = int(std::lround(rate * span));
-        // Run on a grid of 128 a face whatever the bake's size (a flow field
+        // Run on a grid of 256 a face whatever the bake's size (a flow field
         // is tens of km wide), over its broad ground; its edges roughened after.
-        constexpr int FLOWS_N = 128;
+        constexpr int FLOWS_N = 256;
         const std::vector<float> h = box_faces(height.read<float>(), n, std::max(1, n / 64) | 1), fl = noise.read<float>();
         std::vector<float> ground_h, rough;
         for (int f = 0; f < 6; f++)
@@ -1469,8 +1469,8 @@ BakedWorld bake_rocky(Device &device, const RockyDescription &desc, int size, Ro
             for (int j = 0; j < n; j++)
                 for (int i = 0; i < n; i++, t++) {
                     const Vec3 c = cube_texel_direction(f, i, j, n);
-                    const double jx = fl[std::size_t(t) * 4 + 1], jy = fl[(std::size_t(t) * 4 + 5) % (texels * 4)], w = 0.6 / FLOWS_N;
-                    const float a = age[texel_of(normalized({c.x + w * jx, c.y + w * jy, c.z - w * jx}), FLOWS_N)];
+                    const double jx = fl[std::size_t(t) * 4 + 1], jy = fl[(std::size_t(t) * 4 + 5) % (texels * 4)], w = 1.5 / FLOWS_N;
+                    const float a = flow_at(age, FLOWS_N, normalized({c.x + w * jx, c.y + w * jy, c.z - w * jx}));
                     fresh_lava[std::size_t(t)] = a < NO_FLOW ? float(std::exp(-double(a) / FLOWS_FADE_MYR)) : 0.0f;
                     // Ground no flow reached is lava too on a young lid, as old as its crust.
                     if (lid && a >= NO_FLOW) {
@@ -1533,18 +1533,37 @@ BakedWorld bake_rocky(Device &device, const RockyDescription &desc, int size, Ro
                 for (int i = 0; i < n; i++, t++)
                     sphere += area[std::size_t(t)] = cube_texel_solid_angle(i, j, n);
         sea = detail::level_holding(h, area, d("water_km"));   // the level that holds the water
-        // Crater rims standing in the sea are loose rock: waves plane them to
-        // their base in far less time than most have stood (the plates' and
-        // volcanoes' own islands are the history's, and stay).
+        // Rock standing alone in the sea is cut down by waves, at the ice ages'
+        // low seas ~0.13 km down, in far less time than most has stood, and has
+        // sunk since, as guyots have. That is a crater's rim that landed after
+        // the history (its own coasts it wore itself), and where no plates
+        // rebuild them, any islet whose surroundings are deep but a volcano.
         if (!history_h.empty()) {
-            constexpr double WAVE_BASE_KM = 0.08;
+            constexpr double WAVE_BASE_KM = 0.25, DEEP_KM = 0.2, ISLET_KM = 250;
+            const double cut = sea - WAVE_BASE_KM;
+            const std::vector<float> round = box_faces(h, n, std::max(3, int(std::lround(2 * ISLET_KM / R * n / (PI / 2)))) | 1);
             bool planed = false;
-            for (std::size_t t = 0; t < texels; t++)
-                if (history_h[t] < sea - 0.02 && h[t] > sea - WAVE_BASE_KM && h[t] > history_h[t]) {
-                    const double base = std::max(sea - WAVE_BASE_KM, double(history_h[t]));
-                    h[t] = float(h[t] + climate * (base - h[t]));
-                    planed = true;
-                }
+            for (int f = 0, t = 0; f < 6; f++)
+                for (int j = 0; j < n; j++)
+                    for (int i = 0; i < n; i++, t++) {
+                        const std::size_t k = std::size_t(t);
+                        if (h[k] <= cut)
+                            continue;
+                        double w = history_h[k] < sea - 0.02 && h[k] > history_h[k] ? 1 : 0;
+                        double base = w > 0 ? std::max(cut, double(history_h[k])) : cut;
+                        double alone = lid ? smooth01((cut - round[k]) / DEEP_KM) : 0;
+                        if (alone > 0) {
+                            const Vec3 c = cube_texel_direction(f, i, j, n);
+                            for (const Vent &v : vents)
+                                alone = std::min(alone, smooth01(angle_between(c, v.c) / std::max(v.radius_rad, 1e-3) - 1));
+                        }
+                        if (alone > w)
+                            w = alone, base = cut;
+                        else if (alone > 0)
+                            base += alone * (cut - base);
+                        if (w > 0)
+                            h[k] = float(h[k] + climate * w * (base - h[k])), planed = true;
+                    }
             if (planed)
                 height.upload(h);
         }
@@ -1858,8 +1877,9 @@ BakedWorld bake_rocky(Device &device, const RockyDescription &desc, int size, Ro
             float eye[4];          // each cyclone's eye radius, radians
             float comma[4][4];     // an extratropical storm: centre, signed angular radius (+ north)
             int32_t commas;
-            float model, pad1, pad2;
+            float model, rust, pad2;
         } u = {};
+        u.rust = float(d("rust"));
         u.model = float(model_on ? 1 : 0);
         u.sea = float(sea), u.climate = float(climate), u.hadley = float(hadley), u.shift = float(sky.shift);
         u.monsoon = float(sky.on * std::clamp(sky.season, -1.0, 1.0));
