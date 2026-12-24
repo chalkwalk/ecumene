@@ -162,14 +162,17 @@ knobs it means to override, and `ecumene derive` shows each one as derived or se
 | internal heat: size and `body.tidal_heating` over the world's life, size and `body.age_gyr` now | `history.volcanism` and `history.tectonics` defaults; `volcanism`, `flood_time`, `shields`, `rift`, `continents` |
 | `body.age_gyr`, `history.crater_density` (a multiplier), `history.impact_rate`, resurfacing (as an age), tides | `age_gyr`, `surface_age_gyr`, `craters`, `impact_rate`, `degradation`, `rays` (an age); the air's and the sea's filter, and wear, come from the bake |
 | `composition.ice` (default: the ice line, from the airless temperature; tides drive it out) | `ice`, `albedo`; no silicate lava in an icy crust; smoother relief |
+| how fresh the ice is: tides, cold, warmth | `albedo` (a young shell is frost, warm old ice hides under its own dark lag) |
 | gravity | `roughness` |
 | air, water, temperature, `composition.atmosphere` | `dust`, `rust` (oxidising gas), `caps`, `clouds`, `dust_storms`, `valleys`, `erosion` |
-| a giant's cloud-top temperature, mass, gravity and age | `turbulence` (what it emits), `activity` (the share from inside), `haze` (cold tops, weak gravity, thinned by convection) |
+| a giant's cloud-top temperature, mass, gravity and age | `turbulence` (what it emits), `activity` (the share from inside), `haze` (cold tops, weak gravity, thinned by convection), `cirrus`, `plume_bright`, `oval_white` (white ice cloud: none above ~400 K) |
 | thick clear air on a rocky world (the air's own depth; not a haze, not an envelope) | the flow's cloud deck instead of a plain veil, fading in: tops at a bright deck's temperature, sulfuric over warm CO2 or SO2 |
 | tides on a dry crust | `sulfur`, `paterae` (the lava under the sulfur) |
 | tides flexing an ice shell, not too warm | `lineae` (more on a larger world), `chaos` |
 | the cold (airless below ~60 K, on an icy world) | `nitrogen` (convecting in the deepest basin); with any air, `tholins` |
-| water that once ran on a world dry now (the same conditions as `valleys`) | `salt`: the beds of its old seas, the level that would hold `salt` × 0.08 km, crusted pale with a mud fringe at the old shore |
+| water that once ran on a world dry now (the same conditions as `valleys`) | `salt`, `dried_gyr`: the bed of its old sea (`salt` × 0.08 km of water, one body in the broadest low), laid when it dried over the ground of that time, crusted pale with a mud fringe; what lands or erupts later covers it, and dust buries it with age |
+| the crust's iron, and a magma ocean floating bright highlands on a small world | `mare_dark`: strong maria on the Moon, plains that barely show on Mercury |
+| `body.age_gyr` again | `dust`, `rust`, `salt`, `valleys` take ~0.5 Gyr to grow: a newborn world shows its rock |
 
 `ecumene draw SEED` (`src/core/draw.cpp`) writes a whole world of physical keys only,
 drawn in formation order: the star, a class (airless, icy, dusty, wet, volcanic, veiled,
@@ -327,11 +330,21 @@ erosion, dust and ice.
 Outputs: height, and material fractions (fresh rock, weathered rock, regolith,
 lava, sand, ice, salt) that the materials layer reads (§6.7).
 
+Two of a dry world's covers already follow the ground (`rock_surface.comp`,
+`lava_flows`). **Dust** stays on high ground, where the air is too thin to lift
+it again, and in the lee of what stands up; dark sand gathers in hollows; slopes
+shed both; the great winds favour some regions. **Lava** of the last few hundred
+Myr runs down from the volcanoes and from fissures, as many flows as the world's
+heat makes (its cube), later ones round earlier; on a hot young lid it is the
+whole surface.
+
 ### 6.2 Water and climate
 
 - **Sea level** from the water budget over the terrain's hypsometry: a world can
-  be dry, have lakes, seas, or a global ocean. Past the shelves the sea is a shade
-  lighter over rises and arcs than over the abyss, never brighter than the shelf.
+  be dry, have lakes, seas, or a global ocean. Light fades within
+  ~200 m of water, so past the shelves the sea's colour is its plankton's (blue where
+  warm and starved, greener where cold or fed by upwelling), not its floor's. Waves
+  plane the rims of craters that struck the sea.
 - **Sea level** falls by the water the climate locks in land ice (ice sheets by
   Nye's profile), and the model runs again on the coasts that exposes.
 - **Climate** (`src/rock/climate.*`; the design in
@@ -345,7 +358,9 @@ lava, sand, ice, salt) that the materials layer reads (§6.7).
   (each band's temperatures through the year, ice, rain and evaporation's
   demand) sets the surface's temperature, ice, wetness and seasons. Tidally
   locked worlds keep their own day side and night side -- an eyeball world's
-  open sea under its star.
+  open sea under its star, round on a slow spinner and stretched on a fast one
+  (a tongue east along the equator, lobes to the west: Matsuno-Gill waves), its
+  surface winds blowing toward noon.
 - **Across longitude**, what the bands cannot say: wind-driven gyres warm the
   western side of a basin in the subtropics and its eastern side in the
   subpolar gyre (and chill the others), scaled by the model's equator-to-pole
@@ -360,7 +375,8 @@ lava, sand, ice, salt) that the materials layer reads (§6.7).
   its forms follow the regime (sparse and pale past ~40 C, low dark mats below
   0 C, crusts below -20 C), but it needs liquid water and covers the ground by
   how warm the summer is (the Arctic's CAVM subzones), which no adapting changes.
-- **Clouds and storms** from the climate: cover follows the model's rain;
+- **Clouds and storms** from the climate: cover is tau / (tau + 13) of a steeply
+  varying optical depth, so most cloud is part-clear, under thin cirrus; it follows the model's rain;
   tropical cyclones only over sea warmer than 26.5 C at 5-20 degrees, with an
   eye 15-30 km across; comma storms in the storm tracks.
 - **Later**: a 2-D model (the user's choice after this one), a runaway or moist

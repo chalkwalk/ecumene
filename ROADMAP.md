@@ -232,16 +232,16 @@ plan, ending with the twins' and the drawn sheet's renders and a blind round.
       - Big carves on a swell keep some relief under its lava plains.
       - Venus's 512 bake is at the 60 s budget (59.7 s); Earth's is 61 s on main too.
       - The Moon now runs a history (its slight contraction), so its basins are carved there.
-      - The vertical seam on drawn 18, 34 and 39 (traced 2026-12-23) is no seam: they are
-        tidally locked, and it is the round sea-ice edge seen edge-on. `rock_surface.comp`
-        frays the edge with eddies only where the climate model runs, which skips locked
-        worlds. Eddies there fray it; the edge stays a circle until ocean heat transport
-        shapes it.
-      - A real vertical step in land colour (drawn 57, 79 and 101 E): `rock_moisture.comp`'s
-        monsoon looks for sea along one ray toward the equator, so a coast casts a straight
-        shadow up its meridian. A fan of directions removes it (spiked, not merged).
-      - Drawn 57's right-angled coast is chance: it is in the crust field itself, and value
-        noise gives no more corners than a random field of the same spectrum.
+      - Traced 2026-12-23: the "seam" on drawn 18, 34 and 39 was the round sea-ice edge of
+        locked worlds; drawn 57's right-angled coast is chance. Both real faults found on the
+        way (that edge, and the monsoon's vertical step) are fixed below.
+- [ ] The inspection's fixes (2026-12-24, branch `inspect-fixes`; round `2026-12-24-inspect`):
+      salt laid in its time, the monsoon's fan, an opaque deep sea, locked worlds' heat and
+      winds, dust by wind and ground, lava flows, plains by iron, clouds by optical depth,
+      icy worlds by their frost, waves planing crater rims, no ice cloud on hot giants. Open:
+      - Hot locked giants still show bands, not day-to-night flow (the catalogue).
+      - Cold giants (drawn 7) are short grainy streaks; veiled worlds (drawn 8) a blank ball.
+      - Maria still fill smooth round shapes: the flood's level is a blurred height.
 - [x] Impacts in time (the user, 2026-11-24): an impact flux that falls over the
       system's life, a heavy early bombardment decaying roughly exponentially as the
       debris is swept up, then a low near-steady rate (the lunar chronology's shape),
@@ -263,8 +263,6 @@ plan, ending with the twins' and the drawn sheet's renders and a blind round.
         lower in contrast than before; rays only on craters under ~1.1 Gyr.
       - Crater lakes show only where craters are a few texels wide (wet worlds
         with big old basins); Earth's are below the bake's scale.
-      - Mars's derived salt flats (`rock.salt`) whiten closed crater floors at
-        every latitude; real chloride deposits are small and few (round 2026-11-26).
 - [ ] 4. Pass 3's framework and Earth's agents: water and soil, ice
 - [ ] 5. Mars: lid tectonics by process, wind, frost, an early wet epoch
 - [ ] 6. Venus: episodic overturn, coronae, hot relaxation, gas weathering
