@@ -252,6 +252,14 @@ plan, ending with the twins' and the drawn sheet's renders and a blind round.
         out by ~15 % (Denevi et al. 2009); ice lasts in deep craters short of Mars's caps.
       - Done: an old sea's salt, 80 times too much on Mars, is covered with age to its real
         ~1e-4 (Osterloo et al. 2010); a sea lately dried still leaves its white bed.
+      Round `2026-12-24-notes` scored 2026-12-24: the notes' changes preferred in 5 of 7 (Europa
+      twice, Mercury, Mars's pole and salt), the old continent a tie, the Earth-like world lost. Open:
+      - Coasts are too clean now, with no shelf: an icy age lowers the sea, rivers cut to it, and
+        the sea's return drowns their valleys (inlets, estuaries) and floods a shallow shelf. It
+        should follow from the climate's ice: ragged on worlds that swing, clean on those that don't.
+        (It would also bring the Earth twin's 64 % of sea nearer 71 %.)
+      - Polar caps are plain white: real ones are banded by dark, spiralling troughs, with dunes
+        round them and frost patchy past the edge (generic: wind and sun on layered ice).
 - [x] Impacts in time (the user, 2026-11-24): an impact flux that falls over the
       system's life, a heavy early bombardment decaying roughly exponentially as the
       debris is swept up, then a low near-steady rate (the lunar chronology's shape),

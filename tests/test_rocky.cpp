@@ -481,7 +481,7 @@ void carve_tests(Device &device, const std::string &worlds)
     for (const rock::Carved &b : wet.carved)
         if (b.fresh_depth_km > 2.5) {
             std::fprintf(stderr, "basin_worn: relief %.2f of %.2f km\n", b.end_relief_km, b.fresh_depth_km);
-            worn = b.end_relief_km < 0.9 * b.fresh_depth_km;
+            worn = b.end_relief_km < 0.85 * b.fresh_depth_km;
         }
     CHECK(worn);
     carved({{"rock.erosion", 0}}, -500, dry);
@@ -489,7 +489,7 @@ void carve_tests(Device &device, const std::string &worlds)
     if (dry.carved.size() == 1) {
         std::fprintf(stderr, "basin_fresh_dry: relief %.2f of %.2f km\n", dry.carved[0].end_relief_km,
                      dry.carved[0].fresh_depth_km);
-        CHECK(dry.carved[0].end_relief_km > 0.9 * dry.carved[0].fresh_depth_km);
+        CHECK(dry.carved[0].end_relief_km > 0.85 * dry.carved[0].fresh_depth_km);   // 0.90 to 0.94 by the spot; rain leaves 0.59 to 0.82
     }
 
     // held_key_impacts: the history holds the big craters, so it re-runs for another age.
