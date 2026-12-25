@@ -7,22 +7,13 @@
 
 ## Active focus
 
-*(2026-11-02)*
+*(2026-12-25)*
 
-Decided: SDL3 GPU, GPLv3, real erosion as its own step, and a viewer written
-fresh rather than ported from another renderer (`DESIGN.md §14`). The kick-start
-is mostly done: the empty bake runs headless on the GPU, end to end. Order from
-here:
-
-1. **Kick-start** -- the rest: the sources file, KTX2.
-2. **The lift** -- the flow solver from `fluid_advect`, reproducing its planets.
-3. **The viewer** -- so every later step is reviewed in Ecumene itself.
-4. **Rocky worlds on the GPU**, then **detail tiles**.
-5. **Wet worlds** -- Earth-like first, then **erosion**.
-6. **The catalogue** -- dwarf planets, exotic giants, volcanic and lava worlds.
-7. **The triad** -- shared conventions early (kick-start); skies, meshes and
-   hand-offs in the viewer once it exists.
-8. **The interface.**
+The breadth work below, on branch `breadth`: different descriptions should give
+different-looking worlds. Its planned items are done; what is open is marked there.
+Next: score the two rounds of 2026-12-25 (`giants-weather`, `ground-and-skies`),
+decide on a 16-bit glow map, merge. Then ammonia-water worlds and detail tiles by
+rock kind.
 
 ---
 
