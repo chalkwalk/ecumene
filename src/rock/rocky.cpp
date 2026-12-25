@@ -173,6 +173,8 @@ const std::vector<RockParam> PARAMS = {
     {"heat", 0.5, 0, 0, 0, 10, false, false, true, "the world's heat now, Earth = 1 (derive's heat_now): the lid's thickness"},
     {"daily_swing_k", 10, 0, 0, 0, 1000, false, false, true, "day to night at the equator, K (Conditions)"},
     {"year_days", 365.25, 0, 0, 1, 1e6, false, false, true, "the year, days (Spin)"},
+    {"mean_k", -1, 0, 0, -1, 20000, false, false, true, "the mean surface temperature under the world's own air, K (core/air.hpp; -1: Earth's air at its pressure)"},
+    {"lapse", -1, 0, 0, -1, 200, false, false, true, "colder with height, K a km, under its own air and gravity (-1: Earth's)"},
     {"life", 1, 0, 0, 0, 1, false, false, true, "history.life: how far life covers what could bear it (derive's life)"},
     {"boiling_k", 373.15, 0, 0, 0, 1000, false, false, true, "water's boiling point at the surface, K; 0 no liquid (Conditions)"},
 };
@@ -762,7 +764,7 @@ double model_mean_k(const RockyDescription &desc)
                 return p.value;
         throw std::logic_error(std::string("no rocky parameter ") + k);
     };
-    const double tmean = mean_surface_k(d("insolation"), d("atmosphere_bar"));
+    const double tmean = d("mean_k") > 0 ? d("mean_k") : mean_surface_k(d("insolation"), d("atmosphere_bar"));
     if (!(climate_weight(d("water_km"), tmean) > 0 && d("tidally_locked") < 0.5))
         return 0;
     ClimateInput ci = climate_input_of(d, tmean, hadley_edge_deg(d("rotation_h"), d("insolation")));
@@ -799,7 +801,7 @@ BakedWorld bake_rocky(Device &device, const RockyDescription &desc, int size, Ro
     }
 
     // The climate, which the history's rain needs.
-    const double tmean = mean_surface_k(d("insolation"), d("atmosphere_bar"));
+    const double tmean = d("mean_k") > 0 ? d("mean_k") : mean_surface_k(d("insolation"), d("atmosphere_bar"));
     const double climate = climate_weight(d("water_km"), tmean);
     const double hadley = hadley_edge_deg(d("rotation_h"), d("insolation"));
     // A lid world runs it too, dry or not, for its own processes (plumes,
@@ -1753,7 +1755,7 @@ BakedWorld bake_rocky(Device &device, const RockyDescription &desc, int size, Ro
     // Colder with height, 6.5 K a km under air like Earth's (none airless),
     // about the world's mean surface (the sea's surface over the sea), so
     // the mean temperature stays tmean however much water there is.
-    const double lapse = lapse_k_per_km(d("atmosphere_bar"));
+    const double lapse = d("lapse") >= 0 ? d("lapse") : lapse_k_per_km(d("atmosphere_bar"));
     double surface_km = 0;
     std::vector<float> lakes;   // each texel's crater lake surface, km (NO_LAKE: none)
     {

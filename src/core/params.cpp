@@ -51,7 +51,7 @@ void add_rock_params(std::vector<Param> &params)
         std::string k = r.key;
         if (k == "radius_km" || k == "gravity" || k == "water_km" || k == "insolation" || k == "rotation_h" ||
             k == "atmosphere_bar" || k == "obliquity_deg" || k == "season" || k == "tidally_locked" ||
-            k == "star_temp_k" || k == "basement_plates" || k == "basement_continents" || k == "heat" || k == "daily_swing_k" || k == "life" || k == "year_days" ||
+            k == "star_temp_k" || k == "basement_plates" || k == "basement_continents" || k == "heat" || k == "daily_swing_k" || k == "life" || k == "mean_k" || k == "lapse" || k == "year_days" ||
             k == "boiling_k")
             continue;
         keys.push_back("rock." + k);
@@ -134,8 +134,10 @@ const std::vector<Param> &world_params()
          "(about 4). It veils the surface and turns a plain veil from blue to orange.",
          true},
         {"composition.atmosphere", K::Text, "", 0, 0,
-         "The main gas: \"co2\", \"n2\", \"h2\", ... Oxidising air (co2, o2, h2o, so2) rusts the dust; "
-         "reducing (h2, ch4, nh3) doesn't.",
+         "The main gas: \"n2\", \"o2\", \"co2\", \"h2o\", \"ch4\", \"nh3\", \"so2\" or \"h2\". Sets how well the air "
+         "holds heat (CO2 and steam far better than nitrogen; hydrogen when thick), the colour and depth of its "
+         "veil, how fast it cools with height, and whether it rusts the dust (co2, o2, h2o, so2 do; h2, ch4, nh3 "
+         "don't). `check` warns of a gas that would freeze out, rain out or escape. Unset: Earth's mix.",
          true},
         {"composition.ice", K::Number, "", 0, 1,
          "Ice in the crust, 0 rock to 1 ice. Default: from how cold the world is without air (the ice line), "

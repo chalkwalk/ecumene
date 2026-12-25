@@ -11,6 +11,7 @@
 #include <vector>
 
 #include "check.hpp"
+#include "core/air.hpp"
 #include "core/bake.hpp"
 #include "core/conditions.hpp"
 #include "core/derive.hpp"
@@ -174,6 +175,52 @@ void sizes()
     // planets radiate at ~1000 K); old, it is as cold as its light has it.
     const double young = giant_top_k(0.0005, 5, 0.02), old = giant_top_k(0.0005, 5, 10);
     CHECK(young > 1000 && young < 1600 && old < 250);
+}
+
+// Gases are data (core/air.cpp): each warms, scatters, cools with height and
+// freezes as measured.
+void gases()
+{
+    auto air = [](const std::string &gas, double bar, double s, double r = 6371, double g = 9.81, double water = 0) {
+        char b[320];
+        std::snprintf(b, sizeof b, "[body]\nradius_km = %g\ngravity = %g\ntidally_locked = false\nrotation_hours = 24\n[star]\ninsolation = %g\n[composition]\natmosphere_bar = %g\nwater = %g\n",
+                      r, g, s, bar, water);
+        return physical_world(b + (gas.empty() ? std::string() : "atmosphere = \"" + gas + "\"\n"));
+    };
+    auto K = [&](const std::string &gas, double bar, double s, double r = 6371, double g = 9.81) { return mean_surface_k(air(gas, bar, s, r, g)); };
+    // anchors: Earth, Mars, Venus, Titan; twice the nitrogen +4 to 5 K
+    CHECK_NEAR(K("", 1, 1), 288, 1e-9);
+    CHECK_NEAR(K("n2", 1, 1), 288, 1);
+    CHECK(std::abs(K("co2", 0.006, 0.431, 3390, 3.71) - 208) < 4 && std::abs(K("co2", 92, 1.91, 6052, 8.87) - 740) < 15);
+    CHECK(std::abs(K("n2", 1.5, 0.011, 2575, 1.35) - 94) < 4);
+    CHECK(K("n2", 2, 1) - 288 > 3 && K("n2", 2, 1) - 288 < 7);
+    // co2_warms_more_than_n2; hydrogen_keeps_a_far_world_warm (40 bar, a hundredth of Earth's light)
+    CHECK(K("co2", 30, 0.1) > K("n2", 30, 0.1) + 50);
+    CHECK(std::abs(K("h2", 40, 0.01, 9500, 17) - 280) < 15);
+    // every gas warms more the more of it there is, without a jump at 1 bar
+    for (const std::string &g : gas_names()) {
+        double last = K(g, 0, 1);
+        for (double p = 1e-4; p < 300; p *= 1.05) {
+            const double t = K(g, p, 1);
+            CHECK(t >= last && t < last * 1.06);
+            last = t;
+        }
+        // saturation_round_trip, at 1 atm: N2 77 K, CO2 195, H2O 373, CH4 112, NH3 240, SO2 263
+        CHECK_NEAR(condenses_k(gas_of(g), saturation_bar(gas_of(g), 0.8 * gas_of(g).critical_k)), 0.8 * gas_of(g).critical_k, 0.01);
+    }
+    for (auto [g, t] : {std::pair{"n2", 77.4}, {"co2", 194.7}, {"h2o", 373.2}, {"ch4", 111.7}, {"nh3", 239.8}, {"so2", 263.1}, {"o2", 90.2}})
+        CHECK(std::abs(condenses_k(gas_of(g), 1.013) / t - 1) < 0.02);
+    // doubts: air that freezes out, or escapes; none for the real worlds
+    CHECK(doubts(air("n2", 0.1, 0.0009)).size() == 1 && doubts(air("co2", 5, 0.05, 6371, 9.81)).size() == 1);
+    CHECK(doubts(air("n2", 50, 650, 1000, 1)).size() == 1);
+    CHECK(doubts(air("co2", 0.006, 0.431, 3390, 3.71)).empty() && doubts(air("n2", 1.5, 0.011, 2575, 1.35)).empty() &&
+          doubts(air("co2", 92, 1.91, 6052, 8.87)).empty() && doubts(air("n2", 1, 1, 6371, 9.81, 2.7)).empty());
+    CHECK(doubts(air("methane", 1, 1)).size() == 1);   // unknown_gas_said
+    // boiled_seas_are_steam: they join the air, once, and cloud it white
+    const World hot = settled(air("n2", 1, 4, 6371, 9.81, 3)), twice = settled(hot);
+    CHECK(steam_share(hot) > 0.9 && hot.numbers.at("composition.water") < 0.3 && twice.numbers == hot.numbers);
+    CHECK(mean_surface_k(hot) > 1000 && derive_giant_family(hot) == "water" && deck_weight(hot) > 0.9);
+    CHECK(settled(air("n2", 1, 1, 6371, 9.81, 3)).numbers.count("air.steam_bar") == 0);
 }
 
 void life_and_warnings()
@@ -466,7 +513,7 @@ void draws()
             CHECK(q > 0.005);
         }
         if (d.cls == DrawClass::Wet) {   // draw_wet_is_temperate
-            const double t = mean_surface_k(S, P);
+            const double t = mean_surface_k(w);   // under its own gas
             CHECK(t >= 260 && t <= 330);
         }
         if (d.cls == DrawClass::Icy)   // draw_icy_is_cold
@@ -696,6 +743,7 @@ int main(int argc, char **argv)
     derived();
     knobs();
     sizes();
+    gases();
     life_and_warnings();
     heat_and_age();
     ice_air_water();

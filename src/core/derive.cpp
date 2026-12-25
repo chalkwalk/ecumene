@@ -4,6 +4,7 @@
 #include <cmath>
 #include <cstdio>
 
+#include "core/air.hpp"
 #include "core/bake.hpp"
 #include "core/conditions.hpp"
 #include "core/glow.hpp"
@@ -39,7 +40,6 @@ constexpr double ALL_GAS_FROM_KM = 16000, ALL_GAS_SPAN_KM = 6000, TOO_SMALL_KM =
 // S^0.1: Van Eylen et al. 2018).
 constexpr double VALLEY_LIGHT_EXP = 0.1;
 constexpr double EARTH_G = 9.81, G_PER_RHO_KM = 2.796e-4;   // m/s^2 per g/cm^3 per km of radius
-constexpr double CLEAR_TAU_PER_BAR = 0.1;
 constexpr double DEEPEST_CRATER_KM = 12;       // at the Moon's gravity; scales as g^0.7
 constexpr double MOON_G = 1.62;
 // Life covering the land takes time: the first billion years are bare.
@@ -131,19 +131,8 @@ constexpr double LINEAE_EUROPA = 400, EUROPA_KM = 1561, CHAOS_MAX = 0.5, CHAOS_T
 constexpr double NITROGEN_MAX = 0.05, NITROGEN_K = 60, NITROGEN_SPAN = 15, NITROGEN_KM = 800;
 constexpr double THOLINS_MAX = 0.8, THOLINS_K = 80, THOLINS_SPAN = 30, THOLINS_BAR = 2e-6;
 
-// How far the main gas oxidises (rusts) iron-bearing dust: 1 oxidising, 0 reducing.
-double oxidising(const World &world)
-{
-    auto it = world.texts.find("composition.atmosphere");
-    if (it == world.texts.end())
-        return 0.5;
-    const std::string &g = it->second;
-    if (g == "co2" || g == "o2" || g == "h2o" || g == "so2")
-        return 1;
-    if (g == "h2" || g == "ch4" || g == "nh3")
-        return 0;
-    return 0.5;
-}
+// How far the air oxidises (rusts) iron-bearing dust: 1 oxidising, 0 reducing.
+double oxidising(const World &world) { return gas_of(world).oxidises / 2.0; }
 
 }   // namespace
 
@@ -200,7 +189,7 @@ Regime regime_now(const World &world)
 {
     if (tectonics(world) >= PLATES_REGIME)
         return Regime::Plates;
-    const double k = mean_surface_k(physical(world, "star.insolation"), physical(world, "composition.atmosphere_bar"));
+    const double k = mean_surface_k(world);
     return heat_now(world) >= EPISODIC_HEAT && k >= EPISODIC_K ? Regime::Episodic : Regime::Stagnant;
 }
 
@@ -292,7 +281,7 @@ std::map<std::string, double> derive_rock_knobs(const World &world)
     k["roughness"] = std::pow(MOON_GRAVITY / physical(world, "body.gravity"), ROUGH_GRAVITY_EXP) * (1 - ICE_SMOOTHS * ice);
 
     const double ins = physical(world, "star.insolation");
-    const double t_air = mean_surface_k(ins, bar);
+    const double t_air = mean_surface_k(world);
     const double weathered = 1 - std::exp(-age / WEATHERED_GYR);
     const double dust = DUST_MAX * weathered * smooth01(bar / DUST_AIR_BAR) * (1 - smooth01(water / DUST_WET_KM)) *
                         (1 - smooth01((bar - DUST_THICK_BAR) / DUST_THICK_SPAN));
@@ -343,8 +332,10 @@ std::string derive_giant_family(const World &world)
 {
     if (deck_weight(world) <= 0)
         return "";
-    auto it = world.texts.find("composition.atmosphere");
-    const bool sulfur_air = it != world.texts.end() && (it->second == "co2" || it->second == "so2");
+    const std::string gas = gas_of(world).name;
+    if (steam_share(world) > 0.5 || gas == "h2o")
+        return "water";   // steam's own cloud, white
+    const bool sulfur_air = gas == "co2" || gas == "so2";
     return sulfur_air && deck_top_k(world) > SULFURIC_FROM_K ? "sulfuric" : "";
 }
 
@@ -479,7 +470,7 @@ Visibility surface_visibility(const World &world)
 {
     Visibility v;
     double bar = number(world, "composition.atmosphere_bar", 0), haze = number(world, "composition.haze", 0);
-    v.tau = bar * (CLEAR_TAU_PER_BAR + haze);
+    v.tau = clear_tau(world) + bar * haze;
     v.envelope = envelope_share(world);
     v.visible = std::exp(-2 * v.tau) * (1 - v.envelope);
     v.haze_share = v.tau > 0 ? bar * haze / v.tau : 0;
@@ -515,7 +506,7 @@ Early early(const World &world)
     e.water_km = 0.5 * smooth01((2.5 - S) / 1.5) * big;
     e.air_bar = 1.0 * big;
     e.by_escape = 1 - smooth01((escape_q(physical(world, "body.gravity"), R, S) - 0.15) / 0.2);
-    e.boiled = smooth01((mean_surface_k(S, physical(world, "composition.atmosphere_bar")) - 340) / 40);
+    e.boiled = smooth01((mean_surface_k(world) - 340) / 40);
     e.aged = smooth01(physical(world, "body.age_gyr") / 1);
     return e;
 }
@@ -540,10 +531,11 @@ double air_lost_bar(const World &world)
 
 double air_molar_mass(const World &world)
 {
-    auto it = world.texts.find("composition.atmosphere");
-    const std::string gas = it == world.texts.end() ? "" : it->second;
-    const bool giant = is_giant(world) && !is_rocky(world);
-    return gas == "co2" ? 44 : gas == "h2" ? 2.3 : gas == "n2" ? 28 : giant ? 2.3 : 29;
+    const Gas &gas = gas_of(world);
+    if (!*gas.name && is_giant(world) && !is_rocky(world))
+        return 2.3;
+    const double steam = steam_share(world);
+    return (1 - steam) * gas.molar_mass + steam * gas_of("h2o").molar_mass;
 }
 
 double scale_height_km(const World &world, double t_k)
@@ -558,8 +550,9 @@ double life(const World &world)
     return smooth01((physical(world, "body.age_gyr") - LIFE_FROM_GYR) / LIFE_SPAN_GYR);
 }
 
-std::string derive_report(const World &world)
+std::string derive_report(const World &given)
 {
+    const World world = settled(given);
     std::string out;
     char line[256];
     auto add = [&](const char *fmt, auto... args) {
@@ -620,7 +613,7 @@ std::string derive_report(const World &world)
         add("%-26s %.1f%%", "surface seen", 100 * vis.visible);
         if (vis.visible < 0.999)
             add("%-26s %s", "seen through", (giant || vis.envelope > 0) && vis.visible < 0.99 ? "the flow's cloud deck" : "a plain veil");
-        const double mean_k = mean_surface_k(insolation, number(world, "composition.atmosphere_bar", 0));
+        const double mean_k = mean_surface_k(world);
         const double hadley = hadley_edge_deg(sp.rotation_h, insolation);
         const double eq = surface_k_at(mean_k, hadley, 0), pole = surface_k_at(mean_k, hadley, 1);
         add("%-26s %.0f K (equator %.0f, poles %.0f)", "mean surface temperature", mean_k, eq, pole);
@@ -639,7 +632,9 @@ std::string derive_report(const World &world)
             add("%-26s %.3g %.3g %.3g (white under the Sun = 1)", "glow at the equator, rgb", glow[0], glow[1],
                 glow[2]);
         const double air = number(world, "composition.atmosphere_bar", 0);
-        add("%-26s %.2g K a km above the mean surface", "lapse rate", lapse_k_per_km(air));
+        if (steam_share(world) > 0)
+            add("%-26s %.4g bar, its seas' (%.0f%% of the air)", "steam", steam_share(world) * air, 100 * steam_share(world));
+        add("%-26s %.2g K a km above the mean surface", "lapse rate", lapse_k_per_km(world));
         const double g = surface_gravity(world);
         add("%-26s %.0f km; basins relax toward %.1f km deep", "complex craters from", crater_transition_km(g),
             deepest_crater_km(g));

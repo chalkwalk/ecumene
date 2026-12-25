@@ -74,6 +74,7 @@ add_library(ecumene_core STATIC
   src/core/snis.cpp
   src/core/sweep.cpp
   src/core/bake.cpp
+  src/core/air.cpp
   src/core/derive.cpp
   src/core/draw.cpp
   src/core/star.cpp

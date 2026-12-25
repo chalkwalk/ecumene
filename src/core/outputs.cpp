@@ -8,6 +8,7 @@
 #include <iomanip>
 #include <sstream>
 
+#include "core/air.hpp"
 #include "core/bake.hpp"
 #include "core/conditions.hpp"
 #include "core/cube.hpp"
@@ -296,8 +297,9 @@ std::string describe(const World &world, const BakedWorld &b)
 
 }   // namespace
 
-std::vector<std::string> write_world(const World &world, const BakedWorld &b, const OutputOptions &opt)
+std::vector<std::string> write_world(const World &given, const BakedWorld &b, const OutputOptions &opt)
 {
+    const World world = settled(given);
     namespace fs = std::filesystem;
     fs::create_directories(opt.dir);
     std::vector<std::string> files;

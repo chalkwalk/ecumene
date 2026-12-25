@@ -7,6 +7,7 @@
 #include <cstdio>
 #include <stdexcept>
 
+#include "core/air.hpp"
 #include "core/cube.hpp"
 #include "core/derive.hpp"
 #include "core/conditions.hpp"
@@ -43,7 +44,6 @@ constexpr double VEIL_ALBEDO_HAZE = 0.3;
 constexpr double EMISSION_FLOOR = 1e-4;
 
 double luminance(const float *rgb) { return 0.2126 * rgb[0] + 0.7152 * rgb[1] + 0.0722 * rgb[2]; }
-constexpr double VEIL_GAS[3] = {0.45, 0.62, 1.0};   // Rayleigh: the sky's blue seen from above
 constexpr double VEIL_HAZE[3] = {0.80, 0.45, 0.12};   // Titan's butterscotch, as Cassini saw it
 
 float srgb_decode(float v)
@@ -184,14 +184,14 @@ BakedWorld bake_giant(Device &device, const World &world, int size, const BakeOp
 }
 
 // A deck of uniform haze over the whole world.
-BakedWorld plain_veil(int size, double haze_share)
+BakedWorld plain_veil(int size, double haze_share, const double *clear)
 {
     BakedWorld v;
     v.size = size;
     const std::size_t n = std::size_t(6) * std::size_t(size) * std::size_t(size);
     double c[3], lum = 0;
     for (int k = 0; k < 3; k++)
-        c[k] = VEIL_GAS[k] + (VEIL_HAZE[k] - VEIL_GAS[k]) * haze_share;
+        c[k] = clear[k] + (VEIL_HAZE[k] - clear[k]) * haze_share;
     lum = 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2];
     const double albedo = VEIL_ALBEDO_GAS + (VEIL_ALBEDO_HAZE - VEIL_ALBEDO_GAS) * haze_share;
     v.albedo.resize(n * 4);
@@ -315,6 +315,8 @@ rock::RockyDescription rocky_description(const World &world)
     }
     d.values["gravity"] = surface_gravity(world);
     d.values["life"] = life(world);
+    d.values["mean_k"] = mean_surface_k(world);
+    d.values["lapse"] = lapse_k_per_km(world);
     const Spin sp = spin(world);   // the file's, else the seed's
     d.values["rotation_h"] = sp.rotation_h;
     d.values["obliquity_deg"] = sp.obliquity_deg;
@@ -396,8 +398,9 @@ static void add_ring(const World &world, BakedWorld &out)
                  out.ring.inner, out.ring.outer, out.ring.roche, out.ring.ice);
 }
 
-BakedWorld bake_world(Device &device, const World &world, int size, const BakeOptions &options)
+BakedWorld bake_world(Device &device, const World &given, int size, const BakeOptions &options)
 {
+    const World world = settled(given);
     if (size < 8 || size > 8192)
         throw std::invalid_argument("face size must be 8 to 8192 texels");
     if (is_rocky(world)) {
@@ -425,16 +428,17 @@ BakedWorld bake_world(Device &device, const World &world, int size, const BakeOp
         if (env > 0)
             std::fprintf(stderr, "%s: hydrogen envelope %.2f\n", world.name.c_str(), env);
         if (visible < VEIL_SKIPPED_ABOVE) {
+            const double *veil = steam_share(world) > 0.5 ? gas_of("h2o").veil : gas_of(world).veil;
             bool flow = (is_giant(world) || env > 0 || deck_weight(world) > 0) && visible < DECK_SKIPPED_ABOVE;
             BakedWorld deck = flow ? bake_giant(device, world, size, options)
-                                   : plain_veil(size, vis.haze_share);
+                                   : plain_veil(size, vis.haze_share, veil);
             // Under a thin envelope what is seen over the ground is mostly
             // the air's own veil, as with none: the deck comes in by its share.
             const double by_deck = env > 0 && !is_giant(world)
                                        ? std::max(env / (1 - visible), smooth01(deck_weight(world) / 0.1))
                                        : 1.0;
             if (flow && by_deck < 1)
-                compose(deck, plain_veil(size, vis.haze_share), by_deck);
+                compose(deck, plain_veil(size, vis.haze_share, veil), by_deck);
             if (options.bake_down) {
                 compose(out, deck, visible);
                 if (env > 0 && !deck.height.empty())

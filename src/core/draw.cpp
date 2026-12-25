@@ -4,6 +4,7 @@
 #include <cmath>
 #include <cstdio>
 
+#include "core/air.hpp"
 #include "core/conditions.hpp"
 #include "core/derive.hpp"
 
@@ -127,7 +128,7 @@ Drawn draw_world(uint32_t seed)
         double lo = 1e-4, hi = 5000;
         for (int i = 0; i < 80; i++) {
             const double mid = std::sqrt(lo * hi);
-            (mean_surface_k(mid, b.bar) < want ? lo : hi) = mid;
+            (mean_surface_k(mid, b.bar, gas_of(b.gas), b.g) < want ? lo : hi) = mid;
         }
         b.s = std::sqrt(lo * hi);
         hold_air(4000, 9000, 4.5, 6);

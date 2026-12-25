@@ -6,6 +6,7 @@
 #include <filesystem>
 #include <fstream>
 
+#include "core/air.hpp"
 #include "core/bake.hpp"
 #include "core/cube.hpp"
 #include "core/conditions.hpp"
@@ -100,8 +101,9 @@ double number(const World &w, const std::string &key, double fallback)
 Vec3 snis_from_ecumene(const Vec3 &e) { return {e.x, -e.z, e.y}; }
 Vec3 ecumene_from_snis(const Vec3 &g) { return {g.x, g.z, -g.y}; }
 
-std::vector<std::string> write_snis(const World &world, const BakedWorld &b, const std::string &dir, int size)
+std::vector<std::string> write_snis(const World &given, const BakedWorld &b, const std::string &dir, int size)
 {
+    const World world = settled(given);
     namespace fs = std::filesystem;
     fs::create_directories(dir);
     std::vector<std::string> files;
@@ -297,7 +299,7 @@ std::vector<std::string> write_snis(const World &world, const BakedWorld &b, con
     // The air the limb shows: over a deck, the cold air above the cloud tops
     // (Venus's upper haze at ~230 K, not its 740 K surface).
     const double tk = giant ? top_k
-                            : deck * top_k + (1 - deck) * mean_surface_k(number(world, "star.insolation", 1), bar);
+                            : deck * top_k + (1 - deck) * mean_surface_k(world);
     // The column of molecules over Earth's: pressure over gravity, by the
     // molecules' mass.
     const double column = giant ? 0.3 : bar * (9.81 / g) * (29 / mu);

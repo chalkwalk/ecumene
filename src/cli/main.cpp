@@ -9,6 +9,7 @@
 #include <string>
 #include <vector>
 
+#include "core/air.hpp"
 #include "core/bake.hpp"
 #include "core/outputs.hpp"
 #include "core/params.hpp"
@@ -65,6 +66,8 @@ void report_warnings(const ecumene::World &w)
 {
     for (const std::string &m : w.warnings)
         std::fprintf(stderr, "warning: %s\n", m.c_str());
+    for (const std::string &m : ecumene::doubts(w))
+        std::fprintf(stderr, "doubtful: %s\n", m.c_str());
 }
 
 int cmd_bake(int argc, char **argv)
@@ -138,7 +141,7 @@ int cmd_check(int argc, char **argv)
     ecumene::World world = ecumene::load_world(argv[0]);
     report_warnings(world);
     std::printf("%s: look %d, seed %u, %s\n", world.name.c_str(), world.look, world.seed,
-                world.warnings.empty() ? "no problems" : "see warnings");
+                world.warnings.empty() && ecumene::doubts(world).empty() ? "no problems" : "see above");
     return 0;
 }
 

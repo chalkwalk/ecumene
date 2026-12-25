@@ -6,6 +6,7 @@
 #include <cstdint>
 #include <limits>
 
+#include "core/air.hpp"
 #include "core/bake.hpp"
 #include "core/derive.hpp"
 #include "core/star.hpp"
@@ -124,7 +125,7 @@ Conditions conditions(const World &world)
     const Spin sp = spin(world);
     const double S = physical(world, "star.insolation"), bar = physical(world, "composition.atmosphere_bar");
     Conditions c;
-    c.mean_k = mean_surface_k(S, bar);
+    c.mean_k = mean_surface_k(world);
     if (sp.locked) {
         c.solar_day_h = std::numeric_limits<double>::infinity();
         c.daily_swing_k = 0.75 * subsolar_k(S) * damp(bar);
