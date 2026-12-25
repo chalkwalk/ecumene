@@ -63,3 +63,6 @@ and summaries, not in full, except where a figure is given.
   thermal phase curves (arXiv:2010.06934). Strong day-night contrast, a hot spot east of
   noon, cloudy nights. Read as a summary: the strengths and angles in derive.cpp, giant.cpp
   and bake.cpp are ours.
+- Morley, C. V. et al. (2012). Neglected clouds in T and Y dwarf atmospheres. *ApJ* 756, 172
+  (arXiv:1206.4313). Na2S, KCl, ZnS and other clouds from 400 to 1300 K. Read as a summary:
+  spectrum.cpp's temperatures, colour and shares for a clear giant's salts are ours.

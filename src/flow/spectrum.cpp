@@ -258,6 +258,21 @@ SpectrumColours spectrum_colours(const SpectrumWorld &w, const std::string &fami
     SpectrumColours out;
     out.zone = colour(w, *f, 1.0, 0.0, 1.0);
     out.belt = colour(w, *f, f->belt_deck, f->belt_stain, 1.0);
+    // Sinking air dries the belts, and the gaps in their cloud show the clear
+    // gas far below, blue (as Jupiter's clearings do, there over a lower deck).
+    // Clear giants keep a little cloud where air rises, thin and pale: salts
+    // (KCl, ZnS, Na2S; Morley et al. 2012), here from 450 to 1000 K. Shares ours.
+    auto over = [](std::array<double, 3> a, const std::array<double, 3> &b, double share) {
+        for (std::size_t k = 0; k < 3; k++)
+            a[k] += (b[k] - a[k]) * share;
+        return a;
+    };
+    if (family == "water")
+        out.belt = over(out.belt, colour(w, *find("clear"), 1.0, 0.0, 1.0), 0.4 * w.air.hydrogen);
+    if (family == "clear") {
+        const double up = std::clamp((w.t1bar - 450) / 150, 0.0, 1.0), down = std::clamp((1000 - w.t1bar) / 150, 0.0, 1.0);
+        out.zone = over(out.zone, {0.85, 0.83, 0.78}, 0.4 * std::min(up, down) * w.air.hydrogen);
+    }
     out.pole = colour(w, *f, 1.0, 0.0, 2.0);   // polar stratospheric haze
     out.storm = colour(w, *f, f->storm_deck, f->storm_stain, 1.0);
     return out;

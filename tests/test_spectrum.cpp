@@ -77,6 +77,17 @@ int main()
     check(lum(sd) > 0.25 && sd[0] > sd[2], "silicate Class V bright warm mineral");
 
     // every family, temperatures across its range: finite, in [0, 1], and smooth
+    {
+        // water_belts_show_blue_gaps, and salts pale a clear giant's zones
+        SpectrumWorld g{280, 20, 70000, 0.2, {}};
+        const auto c = spectrum_colours(g, "water");
+        check(c.belt[0] < 0.8 * c.zone[0] && c.belt[2] / c.belt[0] > 1.1 * c.zone[2] / c.zone[0], "water belts show blue gaps");
+        g.t1bar = 700;
+        const auto s = spectrum_colours(g, "clear");
+        g.gravity = 5, g.haze = 0.1;
+        const auto t = spectrum_colours(g, "clear");
+        check(t.zone[0] / t.zone[2] > 1.2 * t.belt[0] / t.belt[2] && s.zone[0] > s.belt[0], "salts pale a clear giant's zones");
+    }
     const char *families[] = {"methane", "ammonia", "water", "clear", "alkali", "silicate", "sulfuric", "hydrocarbon"};
     for (const char *f : families) {
         SpectrumColours prev{};
