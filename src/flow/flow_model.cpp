@@ -31,6 +31,9 @@ void centre(float lat, float lon, float c[3]) {
   c[1] = std::sin(lat);
   c[2] = std::cos(lat) * std::cos(lon);
 }
+// Time the core of a Gaussian vortex takes to turn once: its rate is 2 Gamma / (a b).
+float turnTime(const FlowModel::Vortex& v) { return 2 * kPi * 0.858f * v.a / (2 * std::max(v.vmax, 1e-3f)); }
+
 float angleBetween(const FlowModel::Vortex& a, const FlowModel::Vortex& b) {
   float p[3], q[3];
   centre(a.lat, a.lon, p);
@@ -505,6 +508,7 @@ void FlowModel::makeStorm(Vortex& v, bool initial) {
   v.storm = true;
   v.gen = nextGen_++;
   v.area0 = v.a * v.b;
+  v.eddyLife = turnTime(v);
 }
 
 void FlowModel::makeDarkSpot(Vortex& v, float lat, float size, float life, bool initial) {
@@ -525,6 +529,7 @@ void FlowModel::makeDarkSpot(Vortex& v, float lat, float size, float life, bool 
   v.height = -0.4f;
   v.storm = true;
   v.gen = nextGen_++;
+  v.eddyLife = turnTime(v);
 }
 
 void FlowModel::spawnSmallVortex(Vortex& v, bool initial) {
@@ -736,6 +741,10 @@ void FlowModel::pack(FlowUBO& u) const {
     g.k[1] = 1 / (v.b * v.b);
     g.k[2] = v.sign * v.vmax * v.b / 0.858f * env;
     g.k[3] = paint;
+    if (p_.stormStir && v.eddyLife > 0) {
+      g.e[3] = v.eddyLife;
+      g.n[3] = 11.0f * float(v.gen % 97);
+    }
     std::memcpy(u.vortCol[i], v.col, sizeof(v.col));
   }
   for (int i = 0; i < nw; ++i) {

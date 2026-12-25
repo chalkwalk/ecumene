@@ -16,7 +16,8 @@
 #define MAX_LAYERS 8
 
 struct Vortex {
-  vec4 c, e, n;  // centre (w: height painted into the core), local east, local north
+  vec4 c, e, n;  // centre (w: height painted into the core), local east (w: how long an eddy
+                 // inside a storm lives; 0: arms painted as fluid_advect did), local north (w: seed)
   vec4 k;        // 1/a^2, 1/b^2, Gamma, paint rate
 };
 

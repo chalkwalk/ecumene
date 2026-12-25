@@ -66,7 +66,7 @@ const std::vector<GiantParam> &giant_params()
     {"storm_tone", -0.3, false, -1, 1, -1, 1, false, false, "Storm colour from the planet's own bands: -1 a darker, richer belt, +1 a paler zone."},
     {"storm_chroma", 0.3, false, 0, 0.6, 0, 1, false, false, "How far storms go to the cloud family's chromophore colour; less on low-contrast planets."},
     {"ink_fade", 30, true, 15, 60, 10, 150, false, false, "Model time for what storms shed to take the band's colour. Long: ink stains."},
-    {"storm_spiral", 0.3, false, 0.05, 0.5, 0, 0.7, false, false, "Contrast of the spiral arms inside storms."},
+    {"storm_spiral", 0.3, false, 0.05, 0.5, 0, 0.7, false, false, "Contrast of the eddies stirred up inside storms: patches of thicker and thinner cloud."},
     {"oval_size", 1, true, 0.6, 1.8, 0.4, 2.5, false, false, "Multiplies the small ovals' radii."},
     {"oval_tail", 1, true, 0.3, 1, 0, 1, false, false, "Ovals from alike in size to a power law."},
     {"outbreaks", 0, true, 0, 1, 0, 3, true, false, "Bright heads lagging a jet, trailing a wake along it."},
@@ -866,8 +866,10 @@ GiantOptions Derivation::run()
     }
     if (d("storm_life") > 0)
         conf.push_back({"storm-life", s("storm_life")});
-    if (!compat_)
+    if (!compat_) {
         conf.push_back({"softness", "0.95"});
+        conf.push_back({"storm-stir", "1"});
+    }
     if (!trains.empty()) {
         std::string v;
         for (const auto &t : trains) {
@@ -1008,6 +1010,7 @@ void apply_options(const std::string &options, SimParams &p)
         else if (a == "--storm-colour-spread") f.stormColourSpread = num();
         else if (a == "--storm-spiral") f.stormSpiral = num();
         else if (a == "--oval-size") f.ovalSize = num();
+        else if (a == "--storm-stir") f.stormStir = std::atoi(next()) != 0;
         else if (a == "--storm-life") f.stormLife = num();
         else if (a == "--polar-calm") {
             auto v = tuples(next(), 2);

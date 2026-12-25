@@ -17,9 +17,10 @@ sky (banded cream over plain blue: kept blue, since nothing there can make cloud
 white water-cloud giant, and a Saturn-like one for the fault below.
 The glow map's PNG is 16-bit now.
 Next:
-- [ ] Storms wind their colour into neat rings, like a target or a spiral (drawn_95, and
-      drawn_347 before the change): "the concentric circles are what make me question
-      R's reality". A real storm's inside is stirred, not coiled.
+- [x] Storms no longer show neat rings ("the concentric circles are what make me question
+      R's reality"). The wind was not to blame: a two-armed spiral was painted into every
+      great storm, from `fluid_advect`. Now eddies rise inside, ride the storm's own turning
+      and are torn apart within about one turn (`stormEddies`, `shaders/advect.comp`).
 - [ ] Ammonia-water worlds; detail tiles by rock kind.
 
 ---

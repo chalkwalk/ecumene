@@ -101,6 +101,27 @@ vec2 convectiveEvent(vec3 p, float omega) {
   return vec2(exp(-d2) * sin(PI * tau / (T * activeFrac)), sgn);
 }
 
+// Eddies stirred up inside a storm: patches of thicker and thinner cloud, about
+// -1..1, at (x, y) in units of the storm's radii. An eddy rises, is carried round
+// at the storm's own rate where it sits, and is torn apart by the shear between
+// its inner and outer edge within about one turn of the core (V.e.w), while
+// others rise: it leaves short commas, never a coil. In these units the
+// storm's flow is a pure rotation at -2 psi / (a b), so a point is traced back
+// exactly to where its eddy rose. Two sets half a life apart, each faded in and out.
+float stormEddies(Vortex V, vec2 q) {
+  float rate = -2.0 * V.k.z * sqrt(V.k.x * V.k.y) * exp(-dot(q, q));
+  float sum = 0.0;
+  for (int L = 0; L < 2; ++L) {
+    float t = uMisc.x / V.e.w + 0.5 * float(L);
+    float age = fract(t), th = -rate * age * V.e.w;
+    vec2 r = vec2(cos(th) * q.x - sin(th) * q.y, sin(th) * q.x + cos(th) * q.y);
+    float birth = V.n.w + 7.3 * mod(floor(t), 64.0) + 3.7 * float(L);
+    float n = 0.7 * snoiseGrad(vec3(2.6 * r, birth)).w + 0.7 * snoiseGrad(vec3(5.5 * r, birth + 29.0)).w;
+    sum += n * sin(PI * age);  // the squares of the two weights sum to 1
+  }
+  sum *= 1.8;  // simplex noise is mostly within a third of its range
+  return sum / sqrt(1.0 + sum * sum);  // never past -1..1
+}
 
 void main() {
   int i = int(gl_GlobalInvocationID.x);
@@ -250,9 +271,10 @@ void main() {
     float w = exp(-2.0 * Q);
     float k2 = 1.0 - exp(-uDt * V.k.w * w);
     vec4 ink = uVortCol[k];
-    // Great storms (material that keeps its colour) paint a two-armed spiral of
-    // lighter and darker stripes, which their own flow winds into a coil.
-    if (ink.a == 0.0) ink.rgb *= 1.0 + uStyle.y * sin(10.0 * sqrt(Q) + 2.0 * atan(dn, de));
+    // Great storms (material that keeps its colour) are stirred inside.
+    if (ink.a == 0.0 && V.e.w > 0.0) ink.rgb *= 1.0 + uStyle.y * stormEddies(V, vec2(de * sqrt(V.k.x), dn * sqrt(V.k.y)));
+    else if (ink.a == 0.0)  // fluid_advect's painted two-armed spiral, kept to check against its output
+      ink.rgb *= 1.0 + uStyle.y * sin(10.0 * sqrt(Q) + 2.0 * atan(dn, de));
     if (uDayNight > 0.0) {
       // A storm's cloud boils away over the hot side like any other.
       float hot = uDayNight * smoothstep(-0.5, 0.6, p.x * uHotX + p.z * uHotZ);

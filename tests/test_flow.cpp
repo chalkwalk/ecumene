@@ -68,6 +68,38 @@ int first_difference(const void *a, const void *b, std::size_t bytes)
     return -1;
 }
 
+// storms_are_stirred: with stormStir every great storm carries the life of the
+// eddies inside it, one turn of its core at the rate its own flow turns there,
+// and nothing else in the flow changes; without it, no storm does.
+void storms_are_stirred()
+{
+    FlowParams p;
+    p.storms = 3;
+    FlowUBO off, on;
+    FlowModel a, b;
+    a.init(p);
+    a.pack(off);
+    p.stormStir = true;
+    b.init(p);
+    b.pack(on);
+    int storms = 0;
+    for (std::size_t i = 0; i < b.vortices().size(); ++i) {
+        const VortexGPU &v = on.vort[i];
+        CHECK(off.vort[i].e[3] == 0);
+        const bool great = b.vortices()[i].kind == kStorm;
+        CHECK((v.e[3] > 0) == great);
+        if (!great)
+            continue;
+        storms++;
+        const double rate = 2 * std::fabs(v.k[2]) * std::sqrt(double(v.k[0]) * v.k[1]);
+        CHECK(std::fabs(v.e[3] * rate / (2 * M_PI) - 1) < 1e-3);
+    }
+    CHECK(storms == 3);
+    for (std::size_t i = 0; i < b.vortices().size(); ++i)
+        on.vort[i].e[3] = on.vort[i].n[3] = 0;
+    CHECK(std::memcmp(&on, &off, sizeof on) == 0);
+}
+
 }   // namespace
 
 int main(int argc, char **argv)
@@ -76,6 +108,7 @@ int main(int argc, char **argv)
         std::fprintf(stderr, "usage: test_flow REFERENCE.bin\n");
         return 2;
     }
+    storms_are_stirred();
     std::vector<Reference> refs = load(argv[1]);
     if (refs.empty())
         return test_result("flow");

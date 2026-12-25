@@ -81,7 +81,7 @@
 | `giant.storm_tone` | number |  | -1 to 1 | Storm colour from the planet's own bands: -1 a darker, richer belt, +1 a paler zone. |
 | `giant.storm_chroma` | number |  | 0 to 1 | How far storms go to the cloud family's chromophore colour; less on low-contrast planets. |
 | `giant.ink_fade` | number |  | 10 to 150 | Model time for what storms shed to take the band's colour. Long: ink stains. |
-| `giant.storm_spiral` | number |  | 0 to 0.7 | Contrast of the spiral arms inside storms. |
+| `giant.storm_spiral` | number |  | 0 to 0.7 | Contrast of the eddies stirred up inside storms: patches of thicker and thinner cloud. |
 | `giant.oval_size` | number |  | 0.4 to 2.5 | Multiplies the small ovals' radii. |
 | `giant.oval_tail` | number |  | 0 to 1 | Ovals from alike in size to a power law. |
 | `giant.outbreaks` | integer |  | 0 to 3 | Bright heads lagging a jet, trailing a wake along it. |

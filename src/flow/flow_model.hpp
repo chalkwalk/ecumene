@@ -71,7 +71,8 @@ struct FlowParams {
   float stormAspect = 1.8f;     // long axis over short
   float stormLife = -1.0f;      // model time; storms form and die, then reappear elsewhere. < 0: for ever
   float stormColourSpread = 0.0f;  // brightness differences between storms, as a fraction
-  float stormSpiral = 0.3f;     // contrast of the arms painted into storms
+  float stormSpiral = 0.3f;     // contrast inside storms
+  bool stormStir = false;       // eddies inside storms; false: a painted two-armed spiral, as fluid_advect had
   float ovalSize = 1.0f;        // multiplier on the small ovals' radii
   float polarCalm[2] = {0.0f, 0.0f};  // north, south. 1: no forcing or small vortices towards that pole
   // Other kinds of weather, each entry a tuple from the command line.
@@ -95,7 +96,8 @@ constexpr int kLutSize = 1024;  // latitude samples over [-pi/2, pi/2]
 
 // Mirrors `FlowUBO` in shaders/flow.glsl (std140).
 struct VortexGPU {
-  float c[4], e[4], n[4], k[4];  // centre (w: paint height), east, north, (1/a^2, 1/b^2, Gamma, paint rate)
+  // centre (w: paint height), east (w: life of the eddies in a storm), north (w: their seed), (1/a^2, 1/b^2, Gamma, paint rate)
+  float c[4], e[4], n[4], k[4];
 };
 struct FlowUBO {
   float noiseA[kMaxLayers][4];       // domain offset xyz, age of the layer
@@ -155,6 +157,7 @@ class FlowModel {
     bool hasVel;          // vel holds a measured (east, north) velocity
     float vel[2];
     float area0;          // storms: original a*b, caps growth by mergers
+    float eddyLife;       // storms: how long an eddy inside lasts, about one turn of the core
   };
   const std::vector<Vortex>& vortices() const { return vort_; }
   float time() const { return time_; }
