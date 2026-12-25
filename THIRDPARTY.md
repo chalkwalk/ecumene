@@ -5,7 +5,7 @@ to this list in the same change that makes the code depend on it.
 
 | Component | Use | Licence | Obligations |
 |---|---|---|---|
-| SDL3 (submodule `extern/SDL`, `release-3.4.16`) | GPU device and compute (SDL GPU), later window and input | zlib | Notice in documentation appreciated, not required |
+| SDL3 (submodule `extern/SDL`, branch `release-3.4.x` at `faeec8332`, past 3.4.22: its Vulkan memory defragmentation moved buffers still in use, and bakes stopped repeating; go to the next 3.4 release once out) | GPU device and compute (SDL GPU), later window and input | zlib | Notice in documentation appreciated, not required |
 | tinyexr (`extern/tinyexr`, `v3.2.0`: `tinyexr.h`, `exr_reader.hh`, `streamreader.hh`) | OpenEXR output | BSD-3-Clause, with OpenEXR code under ILM's BSD-style licence | Keep the notices (`LICENSE`, the header of `tinyexr.h`) |
 | miniz (`extern/tinyexr`, as bundled with tinyexr `v3.2.0`) | ZIP compression for OpenEXR; zlib streams and CRC for Ecumene's own PNG writer | MIT | Keep the notice (`LICENSE.miniz`) |
 | toml++ (`extern/tomlplusplus`, `v3.4.0`, single header) | World files | MIT | Keep the notice |
