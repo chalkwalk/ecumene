@@ -423,6 +423,7 @@ class Derivation {
         }
         seed_ = desc.seed;
         family_ = desc.family;
+        air_ = desc.air;
     }
 
     GiantOptions run();
@@ -553,6 +554,7 @@ class Derivation {
     Random &rng(Stream s) const { return *rng_[std::size_t(s)]; }
     uint32_t seed_;
     std::string family_;
+    SpectrumAir air_;
     std::vector<int> lats_;
     std::optional<double> pole_[2];   // north, south: a polygon pole's jet latitude
 };
@@ -612,7 +614,7 @@ std::string Derivation::storm_colour(const Palette &fam) const
 GiantOptions Derivation::run()
 {
     Palette fam_palette;
-    const SpectrumWorld sw{d("temperature"), d("gravity"), d("radius_km"), d("haze")};
+    const SpectrumWorld sw{d("temperature"), d("gravity"), d("radius_km"), d("haze"), air_};
     auto native_pal = [&](const Family &f) { return physical_palette(f, sw); };
     if (family_.empty() && !compat_) {
         fam_palette = blended_palette(d("temperature"), native_pal);

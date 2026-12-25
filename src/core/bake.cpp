@@ -386,6 +386,17 @@ flow::GiantDescription giant_description(const World &world, bool derive)
         d.family = f->second;
     else if (derive)
         d.family = derive_giant_family(world);
+    if (!is_giant(world) && world.numbers.count("body.radius_km")) {
+        // Clouds in a rocky world's own air, going over to hydrogen's as it takes on an envelope.
+        const double e = envelope_share(world), steam = steam_share(world);
+        const Gas &gas = gas_of(world), &h2 = gas_of("h2");
+        const double own = (1 - steam) * gas.rayleigh + steam * gas_of("h2o").rayleigh;
+        d.air.hydrogen = e;
+        d.air.molar_mass = e * h2.molar_mass + (1 - e) * air_molar_mass(world);
+        d.air.rayleigh = e + (1 - e) * own / h2.rayleigh;
+        d.air.methane = gas.name == std::string("ch4") ? (1 - e) * (1 - steam) : 0;
+        d.air.organic = e + (1 - e) * (1 - steam) * (1 - gas.oxidises / 2.0);
+    }
     return d;
 }
 

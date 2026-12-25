@@ -57,6 +57,15 @@ int main()
 
     // Physical anchors for the remaining optical-property families (Venus, Class IV, Class V)
     auto lum = [](const std::array<double, 3> &x) { return 0.2126 * x[0] + 0.7152 * x[1] + 0.0722 * x[2]; };
+    {
+        // Clouds take the colour of the gas they are in: white in steam, blue-green under methane.
+        SpectrumWorld steam{300, 9.8, 6371, 0.3}, methane = steam;   // hazy: white all the same
+        steam.air = {0, 18, 0.42, 0, 0}, methane.air = {0, 16, 1.5, 1, 1};
+        const auto s = spectrum_disc_rgb(steam, "water"), m = spectrum_disc_rgb(methane, "water");
+        std::printf("%-8s disc %.3f %.3f %.3f  under methane %.3f %.3f %.3f\n", "steam", s[0], s[1], s[2], m[0], m[1], m[2]);
+        check(std::abs(s[0] / s[1] - 1) < 0.06 && std::abs(s[2] / s[1] - 1) < 0.06, "steam's cloud white");
+        check(m[0] < 0.9 * m[1], "cloud under methane blue-green");
+    }
     auto vd = spectrum_disc_rgb(venus, "sulfuric");
     std::printf("%-8s disc %.3f %.3f %.3f  p_V %.3f\n", "venus", vd[0], vd[1], vd[2], lum(vd));
     check(lum(vd) > 0.55 && vd[0] > vd[2], "venus bright warm cream");

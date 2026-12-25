@@ -36,10 +36,10 @@ looking different (`out/review-2026-12-24/REVIEW.md`). In its order, on branch `
       world's rain both level off with heat; `jungle` at 299 K; gravity from size or
       `body.density`; the world's description in `_world.json`; SNIS exports derived dust;
       a key nothing reads warns
-- [ ] Each material at its own brightness: `rock.albedo` scales the dry ground only
-- [ ] A table of gases: greenhouse, veil, lapse rate and export read the gas; air that
+- [x] Each material at its own brightness: `rock.albedo` scales the dry ground only
+- [x] A table of gases: greenhouse, veil, lapse rate and export read the gas; air that
       would freeze out or escape warns
-- [ ] One temperature field for every layer, locked or not
+- [x] One temperature field for every layer, locked or not
 - [ ] Draws between 9000 and 25000 km; rings on drawn giants; giants' weather from heat, spin
       and depth
 - [ ] Surface colour from the rock state (the open "Materials from the state")

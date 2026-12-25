@@ -216,6 +216,8 @@ and where it freezes or condenses. The greenhouse is anchored to Earth (288 K), 
 (~208), Venus (~740) and Titan (~94), and to published models for more nitrogen, thick
 hydrogen and steam. Seas a hot world can't keep (a mean past ~340 to 380 K) go up as
 steam, adding their weight and greenhouse to the air, under white cloud (`settled`).
+Clouds take the colour of the gas they are in (`SpectrumAir`): white in steam or CO2,
+where no organic haze can form, blue-green under methane, a giant's own under hydrogen.
 `check`, `bake` and `derive` say what can't last: air that would freeze onto the ground,
 rain out or escape. They never correct it.
 

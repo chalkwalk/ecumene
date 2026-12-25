@@ -14,6 +14,7 @@
 // Not lifted: --random (drawing a description), rings and moons.
 #pragma once
 
+#include "flow/spectrum.hpp"
 #include <cstdint>
 #include <map>
 #include <string>
@@ -42,6 +43,7 @@ struct GiantDescription {
     std::map<std::string, double> values;
     std::string family;
     uint32_t seed = 1;
+    SpectrumAir air = {};   // the gas over its clouds: a giant's, or a rocky world's own
 };
 
 // What fluid_advect's PBR lab did to the maps (tools/pbr_maps.py), with the

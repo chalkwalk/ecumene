@@ -16,11 +16,22 @@
 
 namespace ecumene::flow {
 
+// The gas over the clouds: a giant's hydrogen, with methane by its mass, unless
+// said otherwise (a rocky world's own air, core/air.hpp).
+struct SpectrumAir {
+    double hydrogen = 1;    // the share that is a giant's envelope: its methane and its collisions
+    double molar_mass = 2.3;
+    double rayleigh = 1;    // scattered by a kilogram, over hydrogen's
+    double methane = 0;     // mole fraction, besides the envelope's
+    double organic = 1;     // how far sunlight can make its brown hazes and stains there: none in oxidising air
+};
+
 struct SpectrumWorld {
     double t1bar = 165;        // K at 1 bar (the giant's temperature key)
     double gravity = 24.79;    // m/s^2
     double radius_km = 71492;
     double haze = 0.2;         // the haze key
+    SpectrumAir air = {};
 };
 
 // Linear RGB (sRGB primaries), each a plane albedo: a Lambert renderer gives

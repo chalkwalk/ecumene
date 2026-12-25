@@ -166,19 +166,19 @@ double reflect(const SpectrumWorld &w, const Family &f, int i, double deck, doub
         return add(l1, a_deck);
     }
 
-    const double a0 = f.albedo * deck, s = f.stain + stain_add;
-    const double pb = deck_pressure(w, f), ph = std::min(SPEC_PH, pb), x = methane_x(w);
+    const double a0 = f.albedo * deck, s = w.air.organic * (f.stain + stain_add);
+    const double pb = deck_pressure(w, f), ph = std::min(SPEC_PH, pb), x = w.air.hydrogen * methane_x(w) + w.air.methane;
     auto gas = [&](double p0, double p1, double &tr, double &tm) {
-        double col = (p1 - p0) * 1e5 / (2.3 * AMU * g);
-        double t_cia = SPEC_CIA * (p1 * p1 - p0 * p0) / g * (165.0 / w.t1bar) * cia(lam);
-        tr = 1.2e-31 * col * std::pow(550.0 / lam, 4);
+        double col = (p1 - p0) * 1e5 / (w.air.molar_mass * AMU * g);
+        double t_cia = w.air.hydrogen * SPEC_CIA * (p1 * p1 - p0 * p0) / g * (165.0 / w.t1bar) * cia(lam);
+        tr = 1.2e-31 * w.air.rayleigh * (w.air.molar_mass / 2.3) * col * std::pow(550.0 / lam, 4);
         tm = SPEC_CH4[i] * x * col / (LOSCHMIDT * 1e3) + t_cia;
     };
     double tr1, tm1, tr2, tm2;
     gas(0.0, ph, tr1, tm1);
     gas(ph, pb, tr2, tm2);
     double tau_h = SPEC_CH * h / (1.0 - h);
-    double dark = SPEC_KH * std::clamp((w.t1bar - SPEC_TC) / 40.0, 0.0, 1.0);
+    double dark = w.air.organic * SPEC_KH * std::clamp((w.t1bar - SPEC_TC) / 40.0, 0.0, 1.0);
     double w_h = 1.0 - dark * std::exp(-(lam - 350.0) / SPEC_WH);
     const double gh = 0.6;
     double th_s = tau_h * (1 - w_h * gh), sc_h = th_s * w_h * (1 - gh) / (1 - w_h * gh);
