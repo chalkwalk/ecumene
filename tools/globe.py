@@ -5,7 +5,7 @@
 # Physically based where the bake says so: Lambert diffuse times the
 # occlusion, and GGX specular (Smith masking, Schlick Fresnel) from the ORM
 # map's roughness, so a sea shows the sun's glint and rough land none.
-import json, os
+import json, os, struct, zlib
 import numpy as np
 from PIL import Image
 
@@ -20,6 +20,24 @@ def load(path, srgb_encoded):
     if srgb_encoded:
         a[..., :3] = lin(a[..., :3])
     return a
+
+def load16(path):
+    # A 16-bit RGB PNG as Ecumene writes it (no row filters): Pillow keeps only 8 bits of it.
+    data = open(path, 'rb').read()
+    w, h, bits, kind = struct.unpack('>IIBB', data[16:26])
+    packed, at = b'', 8
+    while at < len(data):
+        size, = struct.unpack('>I', data[at:at + 4])
+        if data[at + 4:at + 8] == b'IDAT':
+            packed += data[at + 8:at + 8 + size]
+        at += size + 12
+    rows = np.frombuffer(zlib.decompress(packed), np.uint8).reshape(h, -1)
+    if (bits, kind) != (16, 2) or rows[:, 0].any():
+        raise ValueError(f'{path}: not a plain 16-bit RGB PNG')
+    return rows[:, 1:].copy().view('>u2').reshape(h, w, 3) / 65535.0
+
+def load_glow(path, bits):   # bakes before 2026-12-25 hold 8 bits, and say no `bits`
+    return lin(load16(path)) if bits == 16 else load(path, True)[..., :3]
 
 def sample(img, lat, lon):
     h, w = img.shape[:2]
@@ -62,7 +80,7 @@ def globe(bake_dir, name, n=480, lon0=0.0, relief=1.0, night=False, glow_exposur
     clouds = load(p('clouds'), False) if os.path.exists(p('clouds')) and not bare else None
     emission = None
     if 'emission' in meta['maps'] and os.path.exists(p('emission')):   # a stale file has no entry
-        emission = load(p('emission'), True)[..., :3] * meta['maps']['emission']['scale']
+        emission = load_glow(p('emission'), meta['maps']['emission'].get('bits')) * meta['maps']['emission']['scale']
     u = (np.arange(n) + 0.5) / n * 2 - 1
     x, y = np.meshgrid(u, -u)
     r2 = x * x + y * y
@@ -137,7 +155,7 @@ def globe(bake_dir, name, n=480, lon0=0.0, relief=1.0, night=False, glow_exposur
         if emission is not None:
             emission = sample(emission, lat, lon) * (1 - ca)
         if 'emission' in air['maps']:
-            ae = sample(load(q('emission'), True)[..., :3] * air['emission_scale'], lat, lon) * ca
+            ae = sample(load_glow(q('emission'), air.get('emission_bits')) * air['emission_scale'], lat, lon) * ca
             emission = ae if emission is None else emission + ae
         glow_sampled = emission is not None
     else:

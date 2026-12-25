@@ -2,6 +2,8 @@
 // with the CPU's, every map holds what it should, and every file is written.
 // Skipped (77) when no GPU device can be made.
 
+#include <fstream>
+#include <iterator>
 #include <cmath>
 #include <filesystem>
 
@@ -68,6 +70,29 @@ int main()
     for (const auto &f : files)
         CHECK(std::filesystem::file_size(f) > 0);
     std::filesystem::remove_all(dir);
+
+    // glow_16_bits: a glow 20000 times fainter than the brightest beside it still
+    // shows (8 bits lost it), and the description says how it is held.
+    {
+        BakedWorld lit = b;
+        lit.emission.assign(texels * 4, 20.0f / 20000);
+        lit.emission[0] = lit.emission[1] = lit.emission[2] = 20;
+        lit.emission_max = 20;
+        write_world(world, lit, opt);
+        auto bytes = [](const std::filesystem::path &p) {
+            std::ifstream f(p, std::ios::binary);
+            return std::string(std::istreambuf_iterator<char>(f), {});
+        };
+        const std::string png = bytes(dir / (world.name + "_emission_px.png")), json = bytes(dir / (world.name + "_world.json"));
+        CHECK(png.size() > 26 && png[24] == 16 && png[25] == 2);
+        CHECK(json.find("\"emission\": {\"encoding\": \"srgb\", \"bits\": 16") != std::string::npos);
+        BakedWorld dark = lit;
+        for (std::size_t i = 4; i < dark.emission.size(); i++)
+            dark.emission[i] = 0;
+        write_world(world, dark, opt);
+        CHECK(bytes(dir / (world.name + "_emission_px.png")) != png);
+        std::filesystem::remove_all(dir);
+    }
 
     // An export profile: its names, its maps, and what it can't use folded in.
     {

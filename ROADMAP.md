@@ -11,9 +11,16 @@
 
 The breadth work below, on branch `breadth`: different descriptions should give
 different-looking worlds. Its planned items are done; what is open is marked there.
-Next: score the two rounds of 2026-12-25 (`giants-weather`, `ground-and-skies`),
-decide on a 16-bit glow map, merge. Then ammonia-water worlds and detail tiles by
-rock kind.
+Rounds of 2026-12-25, scored the same day: `giants-weather` 5 new, 2 old, 1 tie;
+`ground-and-skies` 5 new, 1 old, 1 tie. The old was preferred for a dry deep nitrogen
+sky (banded cream over plain blue: kept blue, since nothing there can make cloud), a
+white water-cloud giant, and a Saturn-like one for the fault below.
+The glow map's PNG is 16-bit now.
+Next:
+- [ ] Storms wind their colour into neat rings, like a target or a spiral (drawn_95, and
+      drawn_347 before the change): "the concentric circles are what make me question
+      R's reality". A real storm's inside is stirred, not coiled.
+- [ ] Ammonia-water worlds; detail tiles by rock kind.
 
 ---
 

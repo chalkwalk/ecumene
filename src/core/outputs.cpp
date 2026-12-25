@@ -25,7 +25,7 @@ namespace ecumene {
 
 namespace {
 
-enum class Encoding { Srgb8, Linear8, Linear16 };
+enum class Encoding { Srgb8, Srgb16, Linear8, Linear16 };
 
 struct MapSpec {
     const char *name;
@@ -40,7 +40,9 @@ const MapSpec MAPS[] = {
     {"height", &BakedWorld::height, 1, Encoding::Linear16},
     {"orm", &BakedWorld::orm, 3, Encoding::Linear8},
     {"clouds", &BakedWorld::clouds, 4, Encoding::Linear8},   // only if baked
-    {"emission", &BakedWorld::emission, 3, Encoding::Srgb8}, // only if baked; PNG over its scale
+    // Only if baked; PNG over its scale. 16 bits: a dim glow beside a bright one
+    // has hardly any of 8 bits' steps, and shows them as outlines or dots.
+    {"emission", &BakedWorld::emission, 3, Encoding::Srgb16},
     {"detail_mask", &BakedWorld::detail, 4, Encoding::Linear8},    // rocky worlds: rock, soil, ice, grass
     {"detail_mask2", &BakedWorld::detail2, 3, Encoding::Linear8},  // rocky worlds: forest, water, clearcoat
     {"state", &BakedWorld::state, 3, Encoding::Srgb8},   // only with --state: the rock's kind and its age
@@ -78,34 +80,22 @@ void write_png_image(const std::string &path, const MapSpec &m, const BakedWorld
                      const std::vector<float> &texels)
 {
     const std::size_t n = static_cast<std::size_t>(width) * height;
-    if (m.encoding == Encoding::Linear16) {
+    const bool curved = m.encoding == Encoding::Srgb8 || m.encoding == Encoding::Srgb16;
+    auto held = [&](std::size_t i, int c) {
+        const double v = stored(m, b, &texels[4 * i], c);
+        return curved ? srgb_encode(v) : clamp01(v);
+    };
+    if (m.encoding == Encoding::Linear16 || m.encoding == Encoding::Srgb16) {
         std::vector<uint16_t> px(n * m.channels);
         for (std::size_t i = 0; i < n; ++i)
             for (int c = 0; c < m.channels; ++c)
-                px[i * m.channels + c] =
-                    static_cast<uint16_t>(std::lround(clamp01(stored(m, b, &texels[4 * i], c)) * 65535.0));
+                px[i * m.channels + c] = static_cast<uint16_t>(std::lround(held(i, c) * 65535.0));
         write_png16(path, width, height, m.channels, px);
     } else {
         std::vector<uint8_t> px(n * m.channels);
-        // A dim glow beside a bright one gets a few of 8 bits' steps, whose
-        // edges show as outlines: an ordered dither (Jimenez 2014, interleaved
-        // gradient noise) breaks them up. What doesn't glow stays black.
-        const bool dither = m.data == &BakedWorld::emission;
-        for (std::size_t i = 0; i < n; ++i) {
-            double nudge = 0;
-            if (dither) {
-                const double x = double(i % std::size_t(width)), y = double(i / std::size_t(width));
-                const double a = 0.06711056 * x + 0.00583715 * y, f = 52.9829189 * (a - std::floor(a));
-                nudge = f - std::floor(f) - 0.5;
-            }
-            for (int c = 0; c < m.channels; ++c) {
-                double v = stored(m, b, &texels[4 * i], c);
-                v = m.encoding == Encoding::Srgb8 ? srgb_encode(v) : clamp01(v);
-                if (v > 0)
-                    v = clamp01(v + nudge / 255.0);
-                px[i * m.channels + c] = static_cast<uint8_t>(std::lround(v * 255.0));
-            }
-        }
+        for (std::size_t i = 0; i < n; ++i)
+            for (int c = 0; c < m.channels; ++c)
+                px[i * m.channels + c] = static_cast<uint8_t>(std::lround(held(i, c) * 255.0));
         write_png8(path, width, height, m.channels, px);
     }
 }
@@ -455,7 +445,7 @@ std::vector<std::string> write_world(const World &given, const BakedWorld &baked
       << (b.state.empty() ? "" : ",\n    \"state\": {\"encoding\": \"srgb\", \"channels\": \"rock kind as colour, darker the older\", \"for\": \"review\"}")
       << (b.emission.empty()
               ? std::string()
-              : ",\n    \"emission\": {\"encoding\": \"srgb\", \"channels\": \"rgb\", \"scale\": " +
+              : ",\n    \"emission\": {\"encoding\": \"srgb\", \"bits\": 16, \"channels\": \"rgb\", \"scale\": " +
                     std::to_string(emission_scale(b)) + ", \"unit\": \"white surface under the Sun at Earth\"}")
       << (tiles.size == 0
               ? std::string()
@@ -482,7 +472,7 @@ std::vector<std::string> write_world(const World &given, const BakedWorld &baked
         if (!air.height.empty())
             j << ", \"height_min_m\": " << air.height_min_m << ", \"height_max_m\": " << air.height_max_m;
         if (!air.emission.empty())
-            j << ", \"emission_scale\": " << emission_scale(air);
+            j << ", \"emission_bits\": 16, \"emission_scale\": " << emission_scale(air);
         j << ", \"compose\": \"surface * (1 - cover) + air * cover; the surface's clouds thin by 1 - cover\"}";
     }
     j << "\n"
