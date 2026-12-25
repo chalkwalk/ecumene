@@ -379,6 +379,16 @@ void giants()
         const auto n = G("[body]\nradius_km = 24764\ngravity = 11.15\n[star]\ninsolation = 0.00111\n");
         CHECK(n.at("equator") < 0 && n.at("band_contrast") < 0.45);
     }
+    {
+        // only_locked_giants_have_a_night_side, and hotter ones a deeper one
+        const std::string body = "[body]\nradius_km = 90000\ngravity = 15\ntidally_locked = ";
+        const auto at = [&](const char *locked, const char *light) {
+            const auto k = G(body + locked + "\n[star]\ninsolation = " + light + "\n");
+            return k.count("day_night") ? k.at("day_night") : 0.0;
+        };
+        CHECK(at("false", "1000") == 0);
+        CHECK(at("true", "40") >= 0.25 && at("true", "2000") > at("true", "300") && at("true", "300") > at("true", "40"));
+    }
     // cold_light_giant_hazier
     auto saturn = G("[body]\nradius_km = 60268\ngravity = 10.44\n[star]\ninsolation = 0.011\n");
     auto hot = G("[body]\nradius_km = 71492\ngravity = 24.79\n[giant]\ntemperature = 1650\n");

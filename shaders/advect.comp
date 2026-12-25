@@ -51,6 +51,8 @@ layout(std140, set = 2, binding = 1) uniform Advect {
   float uDeckDepth;    // lower deck, in height units below the band's level
   float uCloudThick;   // height units an opaque upper deck adds
   float uCloudDiffuse; // 1/time: upper-cloud opacity blends towards the local (coarse mip) one
+  float uDayNight;     // a locked giant's day against its night, 0..1
+  float uHotX, uHotZ;  // towards its hottest longitude
 };
 
 const vec3 kLum = vec3(0.3, 0.55, 0.15);
@@ -205,9 +207,17 @@ void main() {
     // One deck: band material drifts back to its band's colour and height,
     // offset by its own anomaly (brighter is higher), as in the first blind round.
     vec3 target = anomalyColour(lat, anomaly);
+    float warm = 0.0;
+    if (uDayNight > 0.0) {
+      // Clouds boil away over the hot side, baring dark deep gas, and gather
+      // again, pale and high, in the cold; faster than a band forgets itself.
+      warm = uDayNight * smoothstep(-0.5, 0.6, p.x * uHotX + p.z * uHotZ + 0.12 * anomaly);
+      target = mix(target, vec3(0.62, 0.60, 0.57), 0.6 * (uDayNight - warm)) * (1.0 - 0.5 * warm);
+      relax = max(relax, 1.0 - exp(-uDt * 0.35 * col.a));
+    }
     col.rgb = mix(col.rgb, target, kev);
     col.rgb = mix(col.rgb, target, max(relax, segregated * col.a));
-    height = mix(height, band.a + 0.4 * anomaly, max(relax, kev));
+    height = mix(height, band.a + 0.4 * anomaly - warm, max(relax, kev));
   }
   col.a = mix(col.a, 1.0, 1.0 - exp(-uDt * uRecover));
 

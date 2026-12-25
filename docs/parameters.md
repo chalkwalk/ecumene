@@ -88,6 +88,7 @@
 | `giant.polar_north` | integer |  | 0 to 3 | 0 banded, 1 polygon wave, 2 ring of cyclones, 3 calm cap. |
 | `giant.polar_south` | integer |  | 0 to 3 | As polar_north. |
 | `giant.cirrus` | number |  | 0 to 1 | High white cloud above the deck, thresholded at 4 - 2 x this deviations. |
+| `giant.day_night` | number |  | 0 to 1 | A locked giant's day against its night: heat drives the flow from one to the other, clouds clear by day and gather by night. 0: none. |
 | `giant.rings` | integer |  | 0 to 1 | 1: this planet has a ring. Drawn with chance 0.4. |
 | `giant.ring_tau` | number |  | 0.01 to 5 | Typical optical depth: 0.01 a ghost, 1 half hides what is behind it, 3 opaque. |
 | `giant.ring_inner` | number |  | 1.05 to 2.8 | Inner edge, planet radii. In the lab anything inside 1.54 is cut. |

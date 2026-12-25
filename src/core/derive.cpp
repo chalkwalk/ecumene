@@ -373,6 +373,12 @@ static void giant_weather(const World &world, double mass, double emitted, std::
     k["equator"] = spin(world).locked ? std::max(east, 2.0) : west + (east - west) * gas;
     k["equator_width"] = std::clamp(22 - 5 * gas + draw(-6, 8), 8.0, 30.0);
     k["jet_speed"] = std::clamp((240 - 135 * gas) * log_draw(0.75, 1.4), 60.0, 300.0);
+    if (spin(world).locked) {
+        // The hotter, the faster gas cools before the wind can carry its heat
+        // round, so the more day and night differ; 700 to 2000 K, ours.
+        const double top = 165 * std::pow(emitted, 0.25);
+        k["day_night"] = 0.25 + 0.75 * smooth01((top - 700) / 1300);
+    }
     k["asymmetry"] = draw(0, 0.45);
     k["band_variety"] = draw(0.15, 0.7);
     k["jet_jitter"] = draw(0.1, 0.4);

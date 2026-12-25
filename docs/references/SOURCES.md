@@ -59,3 +59,7 @@ and summaries, not in full, except where a figure is given.
   of the post-runaway greenhouse state on rocky exoplanets. *ApJ* 919, 130
   (arXiv:2107.14150). Hot ground under steam radiates through the air's windows; past
   ~2000 K in the visible. Read as a summary: the ceiling's numbers in air.cpp are ours.
+- Parmentier, V., Showman, A. P. and Fortney, J. J. (2020). The cloudy shape of hot Jupiter
+  thermal phase curves (arXiv:2010.06934). Strong day-night contrast, a hot spot east of
+  noon, cloudy nights. Read as a summary: the strengths and angles in derive.cpp, giant.cpp
+  and bake.cpp are ours.

@@ -64,6 +64,8 @@ struct SimParams {
     float rotationHours = 9.925f;
     float gravity = 24.79f;       // m/s^2
     float jetPeakMs = 150.0f;     // real speed of the fastest model jet
+    float dayNight = 0.0f;        // a locked giant's day against its night, 0..1
+    float hotEastDeg = 0.0f;      // how far east of noon (+X) it is hottest
     bool solver = false;          // barotropic solver instead of meanders, turbulence and eddies
     SolverParams solverParams;
 };
@@ -96,6 +98,7 @@ struct AdvectUniforms {
     float event_rate, event_size, event_bright, segregate;
     int32_t decks;
     float cloud_gain, deck_depth, cloud_thick, cloud_diffuse;
+    float day_night, hot_x, hot_z;
 };
 
 class Sim {

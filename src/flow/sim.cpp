@@ -218,6 +218,9 @@ void Sim::step(int substeps)
     u.cloud_gain = p.cloudGain;
     u.deck_depth = p.deckDepth;
     u.cloud_thick = p.cloudThick;
+    u.day_night = p.dayNight;
+    u.hot_x = std::cos(p.hotEastDeg * kPi / 180);
+    u.hot_z = -std::sin(p.hotEastDeg * kPi / 180);   // east of +X is -Z
     u.cloud_diffuse = p.cloudDiffuseTime > 0 ? 1 / p.cloudDiffuseTime : 0.0f;
 
     Bindings b;

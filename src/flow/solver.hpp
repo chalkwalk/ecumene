@@ -20,6 +20,8 @@ struct SolverParams {
     int res = 256;               // cells per face edge
     float deformRadius = 0.04f;  // radians; a property of the planet
     float dragTime = 30.0f;      // damping of q'
+    float dayNight = 0.0f;       // a locked giant's heating by its star, 0..1
+    float jetSpeed = 0.5f;       // radians per time unit, the scale of that flow
     float force = 0.5f;          // 1/time: pull of q' towards the convective spots' vorticity
 };
 

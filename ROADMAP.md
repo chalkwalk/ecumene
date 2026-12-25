@@ -53,7 +53,10 @@ looking different (`out/review-2026-12-24/REVIEW.md`). In its order, on branch `
       short grainy streaks on the cold ones.
 - [ ] Surface colour from the rock state (the open "Materials from the state")
 - [ ] Liquids and frosts other than water, methane first; steam worlds
-- [ ] Day-to-night flow on hot locked giants
+- [ ] Day-to-night flow on hot locked giants. Done: `giant.day_night` heats the flow, clears
+      clouds by day and gathers them by night, and swings the glow, hottest east of noon.
+      Open: the cooler ones (~700 K) barely show it; faint outlines on the hottest night
+      sides; a storm there is cut off at a hard edge.
 - [ ] Separate seeds for terrain, craters and weather; presets; export profiles
 
 ## Foundations

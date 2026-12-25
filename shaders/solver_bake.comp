@@ -25,6 +25,7 @@ layout(std430, set = 1, binding = 0) writeonly buffer Out { vec4 outv[]; };
 layout(set = 2, binding = 1) uniform Bake {
     int uN;
     float uForce;
+    float uHeating;   // a locked giant's star: PV per time, 0 for none
 };
 
 const float kMeanSpot2 = 0.024 * 0.024;   // mean squared radius of the spots, for psi -> vorticity
@@ -42,5 +43,9 @@ void main()
     if (uForce > 0.0 && uMisc.y > 0.0)
         F = -uForce * 4.0 * outbreak(p) * beltEddies(p, flow_latitude(clamp(p.y, -1.0, 1.0))).w /
             (kMeanSpot2 * uStyle.w * uStyle.w);
+    // Heated by day and cooled by night, gas rises and spreads: highs either side
+    // of the equator by day, lows by night, whose winds feed an eastward equator
+    // (Showman and Polvani 2011). The star stands over +X.
+    F -= uHeating * p.x * p.y;
     outv[i] = vec4(u, F);
 }

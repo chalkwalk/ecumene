@@ -154,7 +154,10 @@ BakedWorld bake_giant(Device &device, const World &world, int size, const BakeOp
     auto tk = desc.values.find("temperature");
     const double t_top = tk == desc.values.end() ? 150.0 : tk->second;
     const auto glow_top = blackbody_glow(t_top);
-    if (glow_top[0] > EMISSION_FLOOR) {
+    // A locked giant's own heat map: +-28% at most, hottest east of noon.
+    const double swing = 0.28 * p.dayNight, he = p.hotEastDeg * M_PI / 180;
+    if (glow_top[0] > EMISSION_FLOOR || blackbody_glow(t_top * (1 + swing))[0] > EMISSION_FLOOR) {
+        const std::vector<float> dir = directions(size);
         double mean = 0, mean_h = 0, var_h = 0;
         for (std::size_t t = 0; t < n; t++) {
             mean += luminance(&out.albedo[t * 4]);
@@ -173,7 +176,8 @@ BakedWorld bake_giant(Device &device, const World &world, int size, const BakeOp
             const double trough = std::clamp((mean_h - out.height[t * 4]) / (2.5 * sd_h) + 0.3, 0.0, 1.0);
             const double thin = std::clamp(0.75 * dark + 0.25 * trough, 0.0, 1.0);
             const double gap = thin * thin;
-            const auto g_deep = blackbody_glow(t_top + 340.0 * gap);
+            const double noon = dir[t * 4] * std::cos(he) - dir[t * 4 + 2] * std::sin(he);
+            const auto g_deep = blackbody_glow(t_top * (1 + swing * noon) + 340.0 * gap);
             const double atten = 0.08 + 0.92 * gap;
             for (int k = 0; k < 3; k++)
                 out.emission[t * 4 + std::size_t(k)] = float(g_deep[std::size_t(k)] * atten);

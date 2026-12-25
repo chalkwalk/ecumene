@@ -170,8 +170,8 @@ void Solver::step(float dt, const Buffer &jet, const Buffer &palette, const Buff
     {
         struct {
             int32_t n;
-            float force;
-        } u{N, p_.force};
+            float force, heating;
+        } u{N, p_.force, p_.dayNight * 0.6f * p_.jetSpeed * (6 + kappa2_) * std::max(1 / p_.dragTime, p_.jetSpeed)};
         Bindings b;
         b.sampled = {{cube_.get(), Filter::Linear}};
         b.read_buffers = {&jet, &palette, &flow, vel_[cur_vel_].get(), vel_[1 - cur_vel_].get()};

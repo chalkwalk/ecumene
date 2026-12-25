@@ -77,6 +77,7 @@ const std::vector<GiantParam> &giant_params()
     {"polar_north", 0, true, 0, 3, 0, 3, true, false, "0 banded, 1 polygon wave, 2 ring of cyclones, 3 calm cap."},
     {"polar_south", 0, true, 0, 3, 0, 3, true, false, "As polar_north."},
     {"cirrus", 0.3, false, 0, 0.8, 0, 1, false, false, "High white cloud above the deck, thresholded at 4 - 2 x this deviations."},
+    {"day_night", 0, true, 0, 0, 0, 1, false, false, "A locked giant's day against its night: heat drives the flow from one to the other, clouds clear by day and gather by night. 0: none."},
     {"rings", 0, true, 0, 0, 0, 1, true, true, "1: this planet has a ring. Drawn with chance 0.4."},
     {"ring_tau", 0.8, false, 0.03, 2.5, 0.01, 5, false, true, "Typical optical depth: 0.01 a ghost, 1 half hides what is behind it, 3 opaque."},
     {"ring_inner", 1.3, false, 1.15, 1.9, 1.05, 2.8, false, true, "Inner edge, planet radii. In the lab anything inside 1.54 is cut."},
@@ -856,6 +857,12 @@ GiantOptions Derivation::run()
         double veil = std::min({1.2 * haze, 0.75, 0.0375 / d("haze_scale")});
         conf.push_back({"veil", fmt("%.3f", veil) + ":" + fmt("%.4f", d("haze_scale"))});
     }
+    if (d("day_night") > 0) {
+        // The hottest place lies east of noon, less so the faster the gas cools
+        // (the hotter it is); degrees, ours.
+        const double cools = std::clamp((d("temperature") - 700) / 1300, 0.0, 1.0);
+        conf.push_back({"day-night", fmt("%.3f", d("day_night")) + ":" + fmt("%.1f", 40 - 28 * cools)});
+    }
     if (d("storm_life") > 0)
         conf.push_back({"storm-life", s("storm_life")});
     if (!compat_)
@@ -1017,6 +1024,10 @@ void apply_options(const std::string &options, SimParams &p)
         } else if (a == "--polar-rings") {
             for (const auto &t : tuples(next(), 4))
                 f.polarRings.push_back({t[0], int(t[1]), t[2], t[3]});
+        } else if (a == "--day-night") {
+            auto v = tuples(next(), 2);
+            p.dayNight = p.solverParams.dayNight = v[0][0];
+            p.hotEastDeg = v[0][1];
         } else if (a == "--veil") {
             auto v = tuples(next(), 2);
             p.veil = v[0][0];
