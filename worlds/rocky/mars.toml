@@ -16,7 +16,6 @@ tidally_locked = false   # to the Sun, no
 
 [composition]
 atmosphere_bar = 0.006   # CO2, 6 mbar
-atmosphere = "co2"
 
 [rock]
 albedo = 0.25
@@ -36,4 +35,3 @@ clouds = 0           # no white cloud to speak of; its dust storms are red
 dust_storms = 1
 rust = 1.0
 caps = 80.0
-atmosphere = 0.08

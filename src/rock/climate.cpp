@@ -79,6 +79,18 @@ double rain_shape(double lat, double hadley, double dT)
 
 }   // namespace
 
+double evaporative_demand(double t_k)
+{
+    // d ln E / dT = 0.06 / (1 + e^x), x = 0.06 (T - 288): 0.75 of the slope
+    // near 270 K, half at 288, a quarter at 306.
+    return 2 / (1 + std::exp(-0.06 * (t_k - EARTH_K)));
+}
+
+double total_rain(double dT)
+{
+    return dT < 0 ? std::exp(0.07 * dT) : 1 + 0.5 * (1 - std::exp(-0.04 * dT));
+}
+
 double sheet_thickness_km(double half_width_km, double gravity)
 {
     return std::sqrt(2 * TAU0_PA * std::max(half_width_km, 0.0) * 1000 / (RHO_ICE * std::max(gravity, 0.01))) / 1000;
@@ -269,16 +281,13 @@ ClimateBands run_climate(const ClimateInput &in)
         wsum += cosb[b];
     }
     out.global_mean_k = sum / wsum;
-    // Rain: its pattern, times the smaller of two limits on the total: the
-    // energy to evaporate it (~2%/K) and the water the air can hold
-    // (Clausius-Clapeyron, ~7%/K), so cold worlds are very dry. The demand on
-    // it: evaporation's, rising steeply with heat.
+    // Rain: its pattern times the world's total. The demand on it: evaporation's.
     const double dT = out.global_mean_k - EARTH_K;
-    const double total = std::min(std::exp(0.02 * dT), std::exp(0.07 * dT));
+    const double total = total_rain(dT);
     const double days = std::max(in.year_days, 1.0) / S;
     for (int b = 0; b < N; b++) {
         out.rain[b] = float(total * rain_shape(band_lat_deg(b), in.hadley_deg, dT));
-        out.demand[b] = float(std::exp(0.065 * (annual[b] - EARTH_K)));
+        out.demand[b] = float(evaporative_demand(annual[b]));
         // Snow on the land: what falls below freezing, less what melts above it.
         double net = 0;
         for (int st = 0; st < S; st++) {

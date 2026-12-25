@@ -6,12 +6,14 @@
 #include <filesystem>
 #include <fstream>
 
+#include "core/bake.hpp"
 #include "core/cube.hpp"
 #include "core/conditions.hpp"
 #include "core/derive.hpp"
 #include "core/detail.hpp"
 #include "core/outputs.hpp"
 #include "core/png.hpp"
+#include "rock/rocky.hpp"
 
 namespace ecumene {
 
@@ -270,32 +272,36 @@ std::vector<std::string> write_snis(const World &world, const BakedWorld &b, con
     // height, its ring.
     const bool giant = !is_rocky(world);
     const double radius = number(world, "body.radius_km", giant ? 69911 : 6371);
-    const double g = number(world, "body.gravity", 9.81);
+    const double g = surface_gravity(world);
     const double bar = number(world, "composition.atmosphere_bar", giant ? 1 : 0);
     const double water = number(world, "composition.water", 0);
     const Visibility vis = surface_visibility(world);
+    // The knobs as the bake used them: the file's, else derived.
+    const std::map<std::string, double> rock_knobs = giant ? std::map<std::string, double>{} : rocky_description(world).values;
+    auto rock_knob = [&](const char *k) {
+        auto it = rock_knobs.find(k);
+        return it == rock_knobs.end() ? 0.0 : it->second;
+    };
+    const flow::GiantDescription tops = giant_description(world);
+    const double top_k = tops.values.count("temperature") ? tops.values.at("temperature") : giant_top_k(world);
+    const double dust = rock_knob("dust"), rust = rock_knob("rust");
     std::string kind = "rocky";
     if (giant)
-        kind = number(world, "giant.temperature", giant_top_k(number(world, "star.insolation", 1))) < 100 ? "ice-giant"
-                                                                                                        : "gas-giant";
+        kind = top_k < 100 ? "ice-giant" : "gas-giant";
     // Earthlike: air over ground that shows, wet or not too dusty. A veiled
     // world (Venus's deck, Titan's haze) is seen as its tops, not as ground
     // under Earth's air.
-    else if (bar > 0.05 && vis.visible > 0.5 && (water > 0.1 || number(world, "rock.dust", 0) < 0.7))
+    else if (bar > 0.05 && vis.visible > 0.5 && (water > 0.1 || dust < 0.7))
         kind = "earthlike";
-    std::string gas = world.texts.count("composition.atmosphere") ? world.texts.at("composition.atmosphere") : "";
-    const double mu = gas == "co2" ? 44 : gas == "h2" ? 2.3 : gas == "n2" ? 28 : giant ? 2.3 : 29;
+    const double mu = air_molar_mass(world);
     // The air the limb shows: over a deck, the cold air above the cloud tops
     // (Venus's upper haze at ~230 K, not its 740 K surface).
-    const double top_k = number(world, "giant.temperature", giant_top_k(number(world, "star.insolation", 1)));
-    const double tk = giant ? giant_top_k(number(world, "star.insolation", 1))
+    const double tk = giant ? top_k
                             : deck * top_k + (1 - deck) * mean_surface_k(number(world, "star.insolation", 1), bar);
     // The column of molecules over Earth's: pressure over gravity, by the
     // molecules' mass.
     const double column = giant ? 0.3 : bar * (9.81 / g) * (29 / mu);
     const double haze = giant ? 0.025 : bar > 0 ? number(world, "composition.haze", 0) * bar + 0.025 : 0.0;
-    const double dust = number(world, "rock.dust", 0);
-    const double rust = number(world, "rock.rust", 0);
     std::ofstream t(stem + "-planet.txt");
     t << "# " << world.name << ", for SNIS pbr_lab (--planet-maps " << world.name << "): written by ecumene\n";
     t << "kind " << kind << "\n";
@@ -321,7 +327,7 @@ std::vector<std::string> write_snis(const World &world, const BakedWorld &b, con
     // Over a deck, the haze's droplets decide the colour: sulfuric acid
     // droplets of about a micron (Venus) scatter nearly grey; small organic
     // aggregates (Titan's tholins) leave the limb blue.
-    const std::string family = world.texts.count("giant.family") ? world.texts.at("giant.family") : "";
+    const std::string family = tops.family;
     if (deck > 0)
         whiten = std::max(whiten, deck * (family == "sulfuric" ? 0.9 : 0.6));
     t << "air_density " << air_col << "\n";
@@ -334,7 +340,7 @@ std::vector<std::string> write_snis(const World &world, const BakedWorld &b, con
         const double tb = 0.78 - 0.42 * rust;
         t << "air_haze_tint " << tr << " " << tg << " " << tb << "\n";
     }
-    t << "air_scale_height_km " << 8.314 * tk / (mu / 1000 * g) / 1000 << "\n";
+    t << "air_scale_height_km " << scale_height_km(world, tk) << "\n";
     t << "surface_visible " << vis.visible << "\n";
     t << "cloud_height " << (b.clouds.empty() || deck >= 1 ? 0.0 : CLOUD_TOP_KM / radius) << "\n";
     if (!b.emission.empty())

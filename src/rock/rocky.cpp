@@ -173,6 +173,7 @@ const std::vector<RockParam> PARAMS = {
     {"heat", 0.5, 0, 0, 0, 10, false, false, true, "the world's heat now, Earth = 1 (derive's heat_now): the lid's thickness"},
     {"daily_swing_k", 10, 0, 0, 0, 1000, false, false, true, "day to night at the equator, K (Conditions)"},
     {"year_days", 365.25, 0, 0, 1, 1e6, false, false, true, "the year, days (Spin)"},
+    {"life", 1, 0, 0, 0, 1, false, false, true, "history.life: how far life covers what could bear it (derive's life)"},
     {"boiling_k", 373.15, 0, 0, 0, 1000, false, false, true, "water's boiling point at the surface, K; 0 no liquid (Conditions)"},
 };
 
@@ -1665,7 +1666,7 @@ BakedWorld bake_rocky(Device &device, const RockyDescription &desc, int size, Ro
                 mean[0] = model.t_mean[std::size_t(b)];
                 mean[1] = model.ice[std::size_t(b)];
                 mean[2] = model.rain[std::size_t(b)];
-                mean[3] = float(std::exp(0.065 * (model.t_mean[std::size_t(b)] - earth_k)));
+                mean[3] = float(evaporative_demand(model.t_mean[std::size_t(b)]) / evaporative_demand(earth_k));
                 range[0] = model.t_warm[std::size_t(b)];
                 range[1] = model.t_cold[std::size_t(b)];
                 range[2] = model.snow_net[std::size_t(b)] > 0 ? 1.0f : 0.0f;
@@ -1831,7 +1832,7 @@ BakedWorld bake_rocky(Device &device, const RockyDescription &desc, int size, Ro
             float tidal_lock, star_temp_k, salt, wave_rad;
             float model, season_step, daily_swing, life_k;
             float boil_k, ice_off, ice_tone, sheet;
-            float polar_turn, pad[3];
+            float polar_turn, life, pad[2];
         } u = {float(R), float(d("iron")), float(d("mare_dark")), float(d("ice")), float(d("dust")), float(d("rust")),
                float(d("sulfur")), float(d("lineae")), float(d("chaos")), float(d("caps")), float(d("tholins")),
                float(rivers_on ? 1 : 0),
@@ -1841,7 +1842,7 @@ BakedWorld bake_rocky(Device &device, const RockyDescription &desc, int size, Ro
                float(std::sqrt(WAVE_M_S * d("rotation_h") * 3600 / (4 * PI * R * 1000))),
                float(model_on ? 1 : 0), float(season_step),
                float(d("daily_swing_k")), float(model_on ? st.climate_mean_k : 288.0),
-               float(d("boiling_k")), 0, 1, float(sheet), float(polar_turn), {}};   // crust: set once the scale is known
+               float(d("boiling_k")), 0, 1, float(sheet), float(polar_turn), float(d("life")), {}};   // crust: set once the scale is known
         Kernel::Layout layout;
         layout.read_buffers = 8;
         layout.written = 7;

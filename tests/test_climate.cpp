@@ -247,7 +247,20 @@ void cold_tropics_wettest()
 
 void demand_rises()
 {
-    CHECK(band_value(run_climate(with_insolation(1.3)).demand, 1) > 1.5 * band_value(run_climate(earth()).demand, 1));
+    CHECK(band_value(run_climate(with_insolation(1.3)).demand, 1) > 1.1 * band_value(run_climate(earth()).demand, 1));
+    // Scheff and Frierson 2014: 4.5 % a K in the cold, 3 at Earth's mean, 1.5 in the heat.
+    auto rate = [](double t) { return std::log(evaporative_demand(t + 0.5) / evaporative_demand(t - 0.5)); };
+    CHECK_NEAR(evaporative_demand(288), 1, 1e-9);
+    CHECK(rate(268) > 0.04 && rate(268) < 0.05 && std::abs(rate(288) - 0.03) < 0.002 && rate(306) > 0.012 && rate(306) < 0.018);
+    // aridity_falls_slowly: a hotter world is drier for its rain, but not a
+    // desert (the hot Eocene kept its rain forests), and never wetter.
+    CHECK_NEAR(total_rain(0), 1, 1e-9);
+    double last = 1;
+    for (double dT = 1; dT <= 50; dT++) {
+        const double wet = total_rain(dT) / evaporative_demand(288 + dT);
+        CHECK(wet < last && wet > 0.7);
+        last = wet;
+    }
 }
 
 void sheet_nye()

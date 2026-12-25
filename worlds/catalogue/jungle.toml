@@ -12,7 +12,7 @@ rotation_hours = 24.0   # pinned: the value before the seed drew it
 tidally_locked = false   # pinned: the value before the seed drew it
 
 [star]
-insolation = 1.25
+insolation = 0.86   # ~300 K under this air: hot, wet, short of the heat that thins its forests
 
 [composition]
 water = 3.2

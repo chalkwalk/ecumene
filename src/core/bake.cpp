@@ -263,6 +263,12 @@ void settle_emission(BakedWorld &b)
     b.emission_max = m;
 }
 
+double smooth01(double x)
+{
+    x = std::clamp(x, 0.0, 1.0);
+    return x * x * (3 - 2 * x);
+}
+
 double number(const World &world, const char *key, double fallback)
 {
     auto it = world.numbers.find(key);
@@ -298,8 +304,6 @@ rock::RockyDescription rocky_description(const World &world)
             d.values[k.substr(5)] = v;
         else if (k == "body.radius_km")
             d.values["radius_km"] = v;
-        else if (k == "body.gravity")
-            d.values["gravity"] = v;
         else if (k == "composition.water")
             d.values["water_km"] = v;
         else if (k == "star.insolation")
@@ -309,6 +313,8 @@ rock::RockyDescription rocky_description(const World &world)
         else if (k == "body.season")
             d.values["season"] = v;
     }
+    d.values["gravity"] = surface_gravity(world);
+    d.values["life"] = life(world);
     const Spin sp = spin(world);   // the file's, else the seed's
     d.values["rotation_h"] = sp.rotation_h;
     d.values["obliquity_deg"] = sp.obliquity_deg;
@@ -330,7 +336,8 @@ namespace {
 }   // namespace
 
 // A giant: one with non-ring giant.* keys, or (physical keys first) a world
-// with no rock.* keys that is large enough to keep a hydrogen envelope.
+// with no rock.* keys that is all envelope. One with part of an envelope is
+// rocky, its deck over the ground in step with its share (bake_world).
 bool is_giant(const World &world)
 {
     // A rocky world may wear a giant's ring keys (giant.ring*) and stay rocky;
@@ -343,7 +350,7 @@ bool is_giant(const World &world)
         return false;
     };
     return has_giant_body(world.numbers) || has_giant_body(world.flags) || has_giant_body(world.texts) ||
-           (!rocky && envelope_share(number(world, "body.radius_km", 0)) > 0);
+           (!rocky && world.numbers.count("body.radius_km") && envelope_share(world) >= 1);
 }
 bool is_rocky(const World &world)
 {
@@ -363,17 +370,14 @@ flow::GiantDescription giant_description(const World &world, bool derive)
             d.values[k.substr(6)] = v;
         else if (k == "body.radius_km")
             d.values["radius_km"] = v;
-        else if (k == "body.gravity")
-            d.values["gravity"] = v;
     }
     d.values["rotation_h"] = spin(world).rotation_h;   // the file's, else the seed's
+    if (world.numbers.count("body.radius_km"))
+        d.values["gravity"] = surface_gravity(world);
     // Physical keys first: without giant.temperature, the cloud tops' from
-    // the light received (375 K x insolation^(1/4): Jupiter 164 K, Neptune
-    // 68 K, a hot Jupiter at 1000x Earth's 2100 K; internal heat is in the
-    // constant).
-    auto ins = world.numbers.find("star.insolation");
-    if (!d.values.count("temperature") && ins != world.numbers.end())
-        d.values["temperature"] = giant_top_k(ins->second);
+    // the light received and the heat from inside.
+    if (!d.values.count("temperature") && world.numbers.count("star.insolation"))
+        d.values["temperature"] = giant_top_k(world);
     auto f = world.texts.find("giant.family");
     if (f != world.texts.end())
         d.family = f->second;
@@ -402,6 +406,7 @@ BakedWorld bake_world(Device &device, const World &world, int size, const BakeOp
                                           options.held_history.get());
         std::fprintf(stderr, "%s: rocky world, %d craters (down to %.1f km) in %d passes, %d bright\n",
                      world.name.c_str(), stats.craters, stats.smallest_km, stats.levels, stats.bright);
+        out.sea_level_m = 1000 * stats.sea_level_km, out.sea_share = stats.ocean_share;
         if (stats.ocean_share > 0)
             std::fprintf(stderr, "%s: sea level %.2f km, %.0f%% of the world under water\n", world.name.c_str(),
                          stats.sea_level_km, 100 * stats.ocean_share);
@@ -423,6 +428,13 @@ BakedWorld bake_world(Device &device, const World &world, int size, const BakeOp
             bool flow = (is_giant(world) || env > 0 || deck_weight(world) > 0) && visible < DECK_SKIPPED_ABOVE;
             BakedWorld deck = flow ? bake_giant(device, world, size, options)
                                    : plain_veil(size, vis.haze_share);
+            // Under a thin envelope what is seen over the ground is mostly
+            // the air's own veil, as with none: the deck comes in by its share.
+            const double by_deck = env > 0 && !is_giant(world)
+                                       ? std::max(env / (1 - visible), smooth01(deck_weight(world) / 0.1))
+                                       : 1.0;
+            if (flow && by_deck < 1)
+                compose(deck, plain_veil(size, vis.haze_share), by_deck);
             if (options.bake_down) {
                 compose(out, deck, visible);
                 if (env > 0 && !deck.height.empty())

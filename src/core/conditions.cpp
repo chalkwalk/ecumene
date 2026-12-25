@@ -66,7 +66,7 @@ Spin spin(const World &world)
     // tables say (it is shaped as the giant with the same keys).
     const auto radius = world.numbers.find("body.radius_km");
     const bool giant = (is_giant(world) && !is_rocky(world)) ||
-                       (radius != world.numbers.end() && envelope_share(radius->second) > 0.5);
+                       (radius != world.numbers.end() && envelope_share(world) > 0.5);
 
     Stream rng(uint64_t(world.seed) ^ 0x7370696EULL);   // "spin"
     const double lock_draw = rng.uniform();

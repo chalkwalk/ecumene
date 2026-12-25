@@ -20,7 +20,20 @@
 - `EXT` is `png` (always) or `exr` (linear half float, on by default)
 
 Beside them, `NAME_world.json`: generator, conventions version, look version, seed,
-name, layout, face size, face order, warp, north, and each map's encoding and scale.
+name, layout, face size, face order, warp, north, and each map's encoding and scale;
+and the world's description, as the bake used it, whether the file set it or it was derived:
+
+| Entry | Holds |
+|---|---|
+| `kind` | `rocky`, `giant` or `empty` |
+| `body` | radius (km), gravity (m/s^2), age (Gyr), the share of a hydrogen envelope |
+| `spin` | the day (sidereal) and solar day in hours (`null`: none), tilt, year in days, `tidally_locked`; for a locked world `star_direction`, always `[1, 0, 0]`: noon stands at **+X** |
+| `star` | light received (Earth = 1), temperature, its colour against sunlight's (linear, brightest channel 1) |
+| `mean_albedo` | linear RGB over the sphere, the air's layer included; not the separate `clouds` |
+| `surface` | a rocky world's mean temperature, day-to-night swing, wind, water; `sea_level_m` in `height`'s datum and the sea's share, where there is a sea |
+| `cloud_tops` | a giant's temperature there |
+| `atmosphere` | pressure, optical depth, haze's share of it, how much of the surface shows, gas, molar mass, scale height |
+| `knobs` | every `rock.*` or `giant.*` value the bake used |
 
 ## Axes
 

@@ -26,6 +26,27 @@ here:
 
 ---
 
+## Breadth (the review of 2026-12-24)
+
+An outside review baked 113 worlds and asked what keeps different descriptions from
+looking different (`out/review-2026-12-24/REVIEW.md`). In its order, on branch `breadth`:
+
+- [x] Quick fixes: no switch at 9500 km (kind follows from the envelope, and that from mass
+      and size); giants heated from inside; `history.life`; evaporation's demand and the
+      world's rain both level off with heat; `jungle` at 299 K; gravity from size or
+      `body.density`; the world's description in `_world.json`; SNIS exports derived dust;
+      a key nothing reads warns
+- [ ] Each material at its own brightness: `rock.albedo` scales the dry ground only
+- [ ] A table of gases: greenhouse, veil, lapse rate and export read the gas; air that
+      would freeze out or escape warns
+- [ ] One temperature field for every layer, locked or not
+- [ ] Draws between 9000 and 25000 km; rings on drawn giants; giants' weather from heat, spin
+      and depth
+- [ ] Surface colour from the rock state (the open "Materials from the state")
+- [ ] Liquids and frosts other than water, methane first; steam worlds
+- [ ] Day-to-night flow on hot locked giants
+- [ ] Separate seeds for terrain, craters and weather; presets; export profiles
+
 ## Foundations
 
 ### Kick-start

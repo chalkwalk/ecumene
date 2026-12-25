@@ -17,9 +17,16 @@ namespace ecumene {
 // Earth at 1 bar is 288 K. Venus at 92 bar comes out ~745 K, Titan ~97 K,
 // Mars ~207 K.
 double mean_surface_k(double insolation, double atmosphere_bar);
-// A giant's cloud-top temperature from its light, K (internal heat in the
-// constant): 375 x insolation^(1/4), within 50 to 2000.
-double giant_top_k(double insolation);
+// A giant's cloud-top temperature, K, from its light and the heat it gives
+// off from inside, within 50 to 2000: Jupiter 165, a five-Jupiter world
+// 20 million years old ~1300 however far from its star.
+double giant_top_k(double insolation, double mass_jupiters, double age_gyr);
+double giant_top_k(const World &world);
+// The heat a giant gives off from inside, Jupiter's = 1: mass^0.9 up to
+// Jupiter (Saturn 0.34, Neptune 0.07; measured, 0.27 to 0.37 and 0.06; Uranus,
+// with almost none, is an exception its file sets), mass^1.5
+// past it (Burrows et al. 2001's cooling giants), falling as age^-1.25.
+double giant_inner_heat(double mass_jupiters, double age_gyr);
 // Mean temperature at a latitude (rock_surface.comp's, without the lapse rate).
 double surface_k_at(double mean_k, double hadley, double sin_lat);
 // The Hadley cell's edge, degrees of latitude: 30 on Earth, nearer the
@@ -34,6 +41,15 @@ double lapse_k_per_km(double atmosphere_bar);
 // The share of a hydrogen envelope a world of this radius keeps, 0 to 1
 // (~1.5 to ~2.3 Earth radii).
 double envelope_share(double radius_km);
+// The same for a world: composition.envelope, else by how much larger it is
+// than bare rock of its mass, else (no gravity or density given) by its
+// radius alone, the band moved out by the light that strips envelopes.
+double envelope_share(const World &world);
+// body.gravity, else from body.density, else from what a world of its size,
+// ice and envelope weighs, m/s^2.
+double surface_gravity(const World &world);
+// history.life, else by age: how far life covers a world that could bear it.
+double life(const World &world);
 // Craters: the simple-to-complex diameter, and the depth large basins
 // relax toward, km.
 double crater_transition_km(double gravity);
@@ -90,6 +106,10 @@ const char *regime_name(Regime r);   // "plates", "stagnant lid", "episodic lid"
 Regime regime_basement(const World &world);
 Regime regime_now(const World &world);
 std::map<std::string, double> derive_giant_knobs(const World &world);
+// The main gas's molar mass, g/mol (air's 29 where the file names none, 2.3 on a giant).
+double air_molar_mass(const World &world);
+// The height over which the air thins by e, km, at a temperature.
+double scale_height_km(const World &world, double t_k);
 // A rocky world under thick clear air shows a cloud deck, as Venus does, not a
 // plain veil: how much, 0 to 1 (0 for Earth's air, for a haze-dominated veil
 // such as Titan's, and for a world whose giant keys already make one).

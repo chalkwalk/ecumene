@@ -21,6 +21,8 @@ void read_value(World &w, const std::string &key, const toml::node &node)
         w.warnings.push_back("unknown key `" + key + "` ignored");
         return;
     }
+    if (!p->in_use)
+        w.warnings.push_back("`" + key + "` has no effect yet: nothing reads it");
     auto bad_type = [&](const char *want) {
         throw WorldError("`" + key + "` should be " + want);
     };

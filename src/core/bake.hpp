@@ -37,6 +37,9 @@ struct BakedWorld {
     flow::Ring ring;                // optional: a giant's ring (giant.rings = 1); size 0: none
     std::vector<float> direction;   // each texel's direction, for tests
     double height_min_m = 0, height_max_m = 0;
+    // The sea's level, metres in `height`'s datum, and the share of the world
+    // under it (0: no sea).
+    double sea_level_m = 0, sea_share = 0;
     double emission_max = 0;        // the brightest emission channel (a PNG stores emission over it)
     std::string note;               // what the derivation chose, in a few words (for logs and sweeps)
     // The air over a rocky surface as a layer of its own (a veil, or a giant's

@@ -51,7 +51,7 @@ void add_rock_params(std::vector<Param> &params)
         std::string k = r.key;
         if (k == "radius_km" || k == "gravity" || k == "water_km" || k == "insolation" || k == "rotation_h" ||
             k == "atmosphere_bar" || k == "obliquity_deg" || k == "season" || k == "tidally_locked" ||
-            k == "star_temp_k" || k == "basement_plates" || k == "basement_continents" || k == "heat" || k == "daily_swing_k" || k == "year_days" ||
+            k == "star_temp_k" || k == "basement_plates" || k == "basement_continents" || k == "heat" || k == "daily_swing_k" || k == "life" || k == "year_days" ||
             k == "boiling_k")
             continue;
         keys.push_back("rock." + k);
@@ -79,6 +79,10 @@ const std::vector<Param> &world_params()
          true},
         {"body.gravity", K::Number, "m/s^2", 0.05, 250,
          "Surface gravity. Lower gravity gives taller mountains, wider craters and deeper atmospheres.", true},
+        {"body.density", K::Number, "g/cm^3", 0.1, 30,
+         "Mean density: another way to give the gravity, which wins if both are set. Neither: a world of its "
+         "size, ice and envelope. Earth 5.5, Mars 3.9, the ice moons 1.5 to 2, Jupiter 1.3.",
+         true},
         {"body.rotation_hours", K::Number, "h", 2, 6000,
          "Length of a day. Faster rotation gives more, narrower bands and smaller storms.", true},
         {"body.obliquity_deg", K::Number, "deg", 0, 180,
@@ -92,7 +96,7 @@ const std::vector<Param> &world_params()
         {"body.year_days", K::Number, "d", 0.1, 1e6,
          "The year, in Earth days. Unset: from the star (its spectral type) and the light received, by "
          "Kepler's law. Sets how deep the seasons go and, with the day, the solar day.",
-         false},
+         true},
         {"body.tidally_locked", K::Boolean, "", 0, 0,
          "One face always toward the star: a day side and a night side instead of bands.", true},
         {"body.age_gyr", K::Number, "Gyr", 0.01, 13,
@@ -113,13 +117,17 @@ const std::vector<Param> &world_params()
         {"composition.crust_iron", K::Number, "FeO wt%", 0, 25,
          "The crust's iron: Mercury ~2, Earth ~8, Mars ~18. Unset: from where the world formed (the light it "
          "gets). Sets basalt against pale highland rock, and with oxidising air, rust.",
-         false},
+         true},
         {"composition.water", K::Number, "km", 0, 500,
          "Water as a global layer. From dry, through lakes and seas, to an ocean world.", true},
         {"composition.atmosphere_bar", K::Number, "bar", 0, 1000,
          "Surface pressure. The air veils a rocky surface by its optical depth: Earth's a little, above about "
          "10 bar entirely, so the cloud tops (the `giant.*` deck, or a plain veil) are what is seen. It also warms the "
          "surface by a greenhouse: airless 255 K at Earth's sunlight, Earth 288 K at 1 bar, Venus ~745 K.",
+         true},
+        {"composition.envelope", K::Number, "", 0, 1,
+         "The share of a deep hydrogen envelope: 0 bare ground, 1 a giant. Unset: from how much larger the "
+         "world is than bare rock of its mass; without a mass, from its size and light.",
          true},
         {"composition.haze", K::Number, "per bar", 0, 20,
          "Haze, as optical depth per bar beyond the clear gas's 0.1: photochemical smog such as Titan's "
@@ -134,14 +142,18 @@ const std::vector<Param> &world_params()
          "less with tidal heating. Brightens the crust and softens its relief and craters.",
          true},
 
+        {"history.life", K::Number, "", 0, 1,
+         "How far life covers a world that could bear it: 0 bare ground and clear seas, 1 as green (or as its "
+         "star colours it) as its climate allows. Unset: from its age, none before 0.5 Gyr, full by 2.",
+         true},
         {"history.water_lost", K::Number, "km", 0, 500,
          "Water lost since the world's early epochs, as a global layer. Unset: from size, gravity, light and "
          "age. The early passes run with it: an early wet Mars.",
-         false},
+         true},
         {"history.air_lost", K::Number, "bar", 0, 100,
          "Air lost since the world's early epochs. Unset: from size, gravity, light and age. The early passes "
          "run with it: a thicker early air on a small world.",
-         false},
+         true},
         {"history.crater_density", K::Number, "", 0, 3,
          "The crater count over what the impact flux gives (1). Default: 1.", true},
         {"history.impact_rate", K::Number, "", 0, 10,

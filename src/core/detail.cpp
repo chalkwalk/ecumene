@@ -211,9 +211,14 @@ DetailTiles make_detail_tiles(const World &world, double base_texel_km, int size
                                 ? is_giant(world) || surface_visibility(world).visible < 0.05
                                 : surface == DetailSurface::CloudTops;
     if (cloud_tops) {
-        const double haze = std::clamp(num(world, "giant.haze", 0.2), 0.0, 0.9);
-        const double turb = std::clamp(num(world, "giant.turbulence", 0.75), 0.0, 1.0);
-        const double det = std::clamp(num(world, "giant.detail", 0.6), 0.0, 1.0);
+        const auto knobs = giant_description(world).values;   // the file's, else derived
+        auto knob = [&](const char *k, double fallback) {
+            auto it = knobs.find(k);
+            return it == knobs.end() ? fallback : it->second;
+        };
+        const double haze = std::clamp(knob("haze", 0.2), 0.0, 0.9);
+        const double turb = std::clamp(knob("turbulence", 0.75), 0.0, 1.0);
+        const double det = std::clamp(knob("detail", 0.6), 0.0, 1.0);
         const double clarity = 1.0 - 0.72 * haze;
         auto make_band_tile = [&](int slot, uint64_t s, double stretch_y, double warp_amp, double amp_albedo,
                                   double slope) {

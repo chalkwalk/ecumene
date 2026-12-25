@@ -19,14 +19,32 @@ namespace {
 constexpr double AIRLESS_K = 255;           // at Earth's insolation, with Earth's albedo
 constexpr double EARTH_MEAN_K = 288;        // Earth's mean, at 1 bar
 constexpr double GREENHOUSE_EXPONENT = 0.9; // infrared depth as bar^0.9 (pressure broadening, less than linear)
-constexpr double GIANT_TOP_K = 375;            // a giant's cloud tops at Earth's insolation
+// A giant's cloud tops (about 1 bar) stand at 1.324 times the temperature it
+// radiates at (Jupiter: 165 K over 124.4 K, Li et al. 2012), which balances
+// the light it absorbs (251 K at Earth's distance, albedo 0.34) and the heat
+// from inside (Jupiter's 5.4 W/m^2, ~99 K).
+constexpr double GIANT_TOP_OVER_EFFECTIVE = 1.324, GIANT_LIT_K = 251, JUPITER_INNER_K = 99;
+constexpr double JUPITER_G = 24.79, JUPITER_KM = 71492;
 constexpr double CLIMATE_WATER_KM = 0.2;       // water over which the climate layer grows in
 constexpr double BOIL_FROM_K = 340, BOIL_SPAN_K = 40;
 constexpr double ENVELOPE_FROM_KM = 9500;      // ~1.5 Earth radii
 constexpr double ENVELOPE_SPAN_KM = 5000;      // to ~2.3
+// With its mass known, a world's envelope shows as size its rock can't explain:
+// against a bare rock-iron world of its mass (R = M^0.27, Zeng et al. 2016). A
+// deep ocean swells one by up to ~20 %; hydrogen by far more. Past ~3.5 Earth
+// radii no mix of rock and water reaches. Under ~1.3 no hydrogen lasts.
+constexpr double PUFF_FROM = 1.15, PUFF_SPAN = 0.35, MASS_RADIUS_EXP = 0.27;
+constexpr double ALL_GAS_FROM_KM = 16000, ALL_GAS_SPAN_KM = 6000, TOO_SMALL_KM = 8200, TOO_SMALL_SPAN_KM = 1300;
+// The radius valley moves out with the light that strips envelopes (about
+// S^0.1: Van Eylen et al. 2018).
+constexpr double VALLEY_LIGHT_EXP = 0.1;
+constexpr double EARTH_G = 9.81, G_PER_RHO_KM = 2.796e-4;   // m/s^2 per g/cm^3 per km of radius
 constexpr double CLEAR_TAU_PER_BAR = 0.1;
 constexpr double DEEPEST_CRATER_KM = 12;       // at the Moon's gravity; scales as g^0.7
 constexpr double MOON_G = 1.62;
+// Life covering the land takes time: the first billion years are bare.
+// (Earth's took four; a world picked for its green is given it by two.)
+constexpr double LIFE_FROM_GYR = 0.5, LIFE_SPAN_GYR = 1.5;
 constexpr double LAPSE_K_KM = 6.5;            // Earth's mean lapse rate
 constexpr double LAPSE_FULL_BAR = 0.3;        // air from which it holds in full (thin air: radiative, little)
 
@@ -190,8 +208,9 @@ double physical(const World &world, const char *key)
 {
     static const std::map<std::string, double> defaults = {
         {"body.age_gyr", 4.5},          {"body.tidal_heating", 0},        {"composition.water", 0},
-        {"composition.atmosphere_bar", 0}, {"star.insolation", 1},        {"body.gravity", 1.62},
-        {"body.radius_km", 1737}};
+        {"composition.atmosphere_bar", 0}, {"star.insolation", 1},        {"body.radius_km", 1737}};
+    if (std::string(key) == "body.gravity")
+        return surface_gravity(world);
     auto d = defaults.find(key);
     return number(world, key, d == defaults.end() ? 0.0 : d->second);
 }
@@ -332,13 +351,11 @@ std::string derive_giant_family(const World &world)
 std::map<std::string, double> derive_giant_knobs(const World &world)
 {
     // Jupiter = 1 throughout. What the world emits goes as T^4 at its cloud
-    // tops; its internal heat as mass^0.6 (Saturn 0.49, Neptune 0.17 of
-    // Jupiter's, near their measured ratios), cooling as age^-1.25
-    // (Kelvin-Helmholtz contraction).
-    constexpr double JUPITER_K = 165, JUPITER_G = 24.79, JUPITER_KM = 71492;
+    // tops; its internal heat is giant_inner_heat's.
+    constexpr double JUPITER_K = 165;
     std::map<std::string, double> k;
     const double deck = deck_weight(world);
-    const double lit = world.numbers.count("star.insolation") ? giant_top_k(physical(world, "star.insolation"))
+    const double lit = world.numbers.count("star.insolation") ? giant_top_k(world)
                                                               : 150;   // the model's default
     // A deck's tops go from the giant's toward a bright deck's as it forms.
     const double top = world.numbers.count("giant.temperature") ? physical(world, "giant.temperature")
@@ -346,11 +363,9 @@ std::map<std::string, double> derive_giant_knobs(const World &world)
     if (deck > 0)
         k["temperature"] = top;
     const double r = physical(world, "body.radius_km") / JUPITER_KM;
-    const double g = world.numbers.count("body.gravity") ? physical(world, "body.gravity") : JUPITER_G;
-    const double mass = g / JUPITER_G * r * r;
-    const double age = std::max(physical(world, "body.age_gyr"), 0.01);
+    const double g = world.numbers.count("body.radius_km") || world.numbers.count("body.gravity") ? surface_gravity(world) : JUPITER_G;
     const double emitted = std::pow(top / JUPITER_K, 4);
-    const double inner = std::pow(std::max(mass, 1e-6), 0.6) * std::pow(HEAT_AGE_GYR / age, 1.25);
+    const double inner = giant_inner_heat(g / JUPITER_G * r * r, physical(world, "body.age_gyr"));
     // More power, stronger eddies; more of it from inside, more plumes;
     // cold tops and weak gravity (a tall atmosphere) carry more haze above
     // the clouds (Saturn, the ice giants).
@@ -382,9 +397,24 @@ double mean_surface_k(double insolation, double atmosphere_bar)
     return AIRLESS_K * std::pow(insolation, 0.25) * std::pow(1 + 0.75 * tau, 0.25);
 }
 
-double giant_top_k(double insolation)
+double giant_inner_heat(double mass_jupiters, double age_gyr)
 {
-    return std::clamp(GIANT_TOP_K * std::pow(insolation, 0.25), 50.0, 2000.0);
+    const double m = std::max(mass_jupiters, 1e-6);
+    return std::pow(m, m < 1 ? 0.9 : 1.5) * std::pow(HEAT_AGE_GYR / std::max(age_gyr, 0.01), 1.25);
+}
+
+double giant_top_k(double insolation, double mass_jupiters, double age_gyr)
+{
+    const double lit = std::pow(GIANT_LIT_K, 4) * std::max(insolation, 0.0);
+    const double inner = std::pow(JUPITER_INNER_K, 4) * giant_inner_heat(mass_jupiters, age_gyr);
+    return std::clamp(GIANT_TOP_OVER_EFFECTIVE * std::pow(lit + inner, 0.25), 50.0, 2000.0);
+}
+
+double giant_top_k(const World &world)
+{
+    const double r = physical(world, "body.radius_km") / JUPITER_KM;
+    return giant_top_k(physical(world, "star.insolation"), surface_gravity(world) / JUPITER_G * r * r,
+                       physical(world, "body.age_gyr"));
 }
 
 double hadley_edge_deg(double rotation_h, double insolation)
@@ -401,6 +431,46 @@ double lapse_k_per_km(double atmosphere_bar) { return LAPSE_K_KM * smooth01(atmo
 
 double envelope_share(double radius_km) { return smooth01((radius_km - ENVELOPE_FROM_KM) / ENVELOPE_SPAN_KM); }
 
+double envelope_share(const World &world)
+{
+    if (auto it = world.numbers.find("composition.envelope"); it != world.numbers.end())
+        return std::clamp(it->second, 0.0, 1.0);
+    const double R = number(world, "body.radius_km", 0);
+    if (!world.numbers.count("body.gravity") && !world.numbers.count("body.density"))   // size alone: what most such worlds are
+        return envelope_share(R / std::pow(std::clamp(physical(world, "star.insolation"), 0.01, 1e4), VALLEY_LIGHT_EXP));
+    const double r = R / EARTH_RADIUS_KM, mass = surface_gravity(world) / EARTH_G * r * r;
+    const double puff = r / std::pow(std::max(mass, 1e-9), MASS_RADIUS_EXP);
+    const double light = smooth01((puff - PUFF_FROM) / PUFF_SPAN) * smooth01((R - TOO_SMALL_KM) / TOO_SMALL_SPAN_KM);
+    return 1 - (1 - light) * (1 - smooth01((R - ALL_GAS_FROM_KM) / ALL_GAS_SPAN_KM));
+}
+
+double surface_gravity(const World &world)
+{
+    if (auto it = world.numbers.find("body.gravity"); it != world.numbers.end())
+        return it->second;
+    const auto size = world.numbers.find("body.radius_km");
+    const double R = size == world.numbers.end() ? 1737 : size->second, r = R / EARTH_RADIUS_KM;
+    if (auto it = world.numbers.find("body.density"); it != world.numbers.end())
+        return G_PER_RHO_KM * it->second * R;
+    if (size == world.numbers.end())
+        return MOON_G;
+    // Rock and iron: 3.3 g/cm^3 unsqueezed, Mars 3.9, Earth 5.5, then
+    // squeezed as R = M^0.27 has it; ice in the crust stands for ice within.
+    double rho = r < 1 ? 3.3 + 2.2 * r * r : 5.5 * std::pow(r, 1 / MASS_RADIUS_EXP - 3);
+    const double t0 = mean_surface_k(physical(world, "star.insolation"), 0);
+    const double ice = 0.7 * number(world, "composition.ice", ICE_MAX * smooth01((ICE_LINE_K - t0) / ICE_LINE_SPAN_K));
+    rho = 1 / ((1 - ice) / rho + ice / 1.0);
+    const double rock_mass = rho / 5.5 * r * r * r;
+    // Under an envelope: M = 2.69 R^0.93 (Weiss & Marcy 2014) to ~4 Earth
+    // radii, then up to Jupiter's 318 at 11.2.
+    const double gas_mass = r < 4 ? 2.69 * std::pow(r, 0.93)
+                                  : std::exp(std::log(9.76) + (std::log(318.0) - std::log(9.76)) *
+                                                                  std::min(std::log(r / 4) / std::log(11.22 / 4), 1.0));
+    const double e = envelope_share(world);
+    const double mass = std::exp((1 - e) * std::log(rock_mass) + e * std::log(gas_mass));
+    return EARTH_G * mass / (r * r);
+}
+
 double crater_transition_km(double gravity) { return 20 * MOON_G / gravity; }
 
 double deepest_crater_km(double gravity) { return DEEPEST_CRATER_KM * std::pow(gravity / MOON_G, 0.7); }
@@ -410,7 +480,7 @@ Visibility surface_visibility(const World &world)
     Visibility v;
     double bar = number(world, "composition.atmosphere_bar", 0), haze = number(world, "composition.haze", 0);
     v.tau = bar * (CLEAR_TAU_PER_BAR + haze);
-    v.envelope = envelope_share(number(world, "body.radius_km", 0));
+    v.envelope = envelope_share(world);
     v.visible = std::exp(-2 * v.tau) * (1 - v.envelope);
     v.haze_share = v.tau > 0 ? bar * haze / v.tau : 0;
     return v;
@@ -468,6 +538,26 @@ double air_lost_bar(const World &world)
     return std::max(0.0, e.air_bar * e.by_escape * e.aged - physical(world, "composition.atmosphere_bar"));
 }
 
+double air_molar_mass(const World &world)
+{
+    auto it = world.texts.find("composition.atmosphere");
+    const std::string gas = it == world.texts.end() ? "" : it->second;
+    const bool giant = is_giant(world) && !is_rocky(world);
+    return gas == "co2" ? 44 : gas == "h2" ? 2.3 : gas == "n2" ? 28 : giant ? 2.3 : 29;
+}
+
+double scale_height_km(const World &world, double t_k)
+{
+    return 8.314 * t_k / (air_molar_mass(world) / 1000 * surface_gravity(world)) / 1000;
+}
+
+double life(const World &world)
+{
+    if (auto it = world.numbers.find("history.life"); it != world.numbers.end())
+        return std::clamp(it->second, 0.0, 1.0);
+    return smooth01((physical(world, "body.age_gyr") - LIFE_FROM_GYR) / LIFE_SPAN_GYR);
+}
+
 std::string derive_report(const World &world)
 {
     std::string out;
@@ -487,7 +577,10 @@ std::string derive_report(const World &world)
     add("%-26s %s", "kind", rocky ? (giant ? "rocky, under a giant's deck" : "rocky") : giant ? "giant" : "empty");
     add("%-26s %.4g (Earth = 1)", "insolation", insolation);
     add("%-26s %.0f km", "radius", radius);
-    add("%-26s %.3f", "hydrogen envelope", vis.envelope);
+    add("%-26s %.3f (%s)", "hydrogen envelope", vis.envelope, world.numbers.count("composition.envelope") ? "set" : "derived");
+    if (radius > 0)
+        add("%-26s %.3g m/s^2 (%s; %.2g g/cm^3)", "gravity", surface_gravity(world),
+            world.numbers.count("body.gravity") ? "set" : "derived", surface_gravity(world) / (G_PER_RHO_KM * radius));
     const Spin sp = spin(world);
     auto from = [](bool set) { return set ? "set" : "derived"; };
     add("%-26s %.4g h (%s)", "day", sp.rotation_h, from(sp.rotation_set));
@@ -508,6 +601,7 @@ std::string derive_report(const World &world)
                 number(world, "composition.atmosphere_bar", 0) > 1 ? "no liquid: past the critical point"
                                                                     : "no liquid: below the triple point");
         add("%-26s %.3g FeO wt%% (%s)", "crust iron", crust_iron(world), from(world.numbers.count("composition.crust_iron") > 0));
+        add("%-26s %.2f (%s)", "life", life(world), from(world.numbers.count("history.life") > 0));
         add("%-26s %.3g km (%s)", "water lost", water_lost_km(world), from(world.numbers.count("history.water_lost") > 0));
         add("%-26s %.3g bar (%s)", "air lost", air_lost_bar(world), from(world.numbers.count("history.air_lost") > 0));
         const char *tec = from(world.numbers.count("history.tectonics") > 0);
@@ -546,7 +640,7 @@ std::string derive_report(const World &world)
                 glow[2]);
         const double air = number(world, "composition.atmosphere_bar", 0);
         add("%-26s %.2g K a km above the mean surface", "lapse rate", lapse_k_per_km(air));
-        const double g = number(world, "body.gravity", 1.6);
+        const double g = surface_gravity(world);
         add("%-26s %.0f km; basins relax toward %.1f km deep", "complex craters from", crater_transition_km(g),
             deepest_crater_km(g));
         // Impacts in time (rock/impacts.hpp): the surface's age, the smallest
@@ -578,7 +672,7 @@ std::string derive_report(const World &world)
         auto t = d.values.find("temperature");
         const double top = t == d.values.end() ? 150 : t->second;
         add("%-26s %.0f K%s", "cloud-top temperature", top,
-            world.numbers.count("giant.temperature") ? "" : " (from insolation)");
+            world.numbers.count("giant.temperature") ? "" : " (from its light, mass and age)");
         add("%-26s %s", "cloud family", o.family.c_str());
         add("%-26s %d a hemisphere", "jets", o.jets);
         add("%-26s %.3g rad", "deformation radius", o.deformation);

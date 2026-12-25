@@ -8,9 +8,15 @@
 #include <iomanip>
 #include <sstream>
 
+#include "core/bake.hpp"
+#include "core/conditions.hpp"
 #include "core/cube.hpp"
+#include "core/derive.hpp"
 #include "core/detail.hpp"
+#include "core/glow.hpp"
 #include "core/png.hpp"
+#include "core/star.hpp"
+#include "rock/rocky.hpp"
 #include "tinyexr.h"
 
 namespace ecumene {
@@ -197,6 +203,99 @@ void sample_map(const std::vector<float> &map, int size, double x, double y, dou
                                     (at(i0, j1, c) * (1 - fu) + at(i1, j1, c) * fu) * fv);
 }
 
+namespace {
+
+// What a game needs to place, light and simulate the world (docs/conventions.md,
+// The world's description): everything the bake used, set or derived.
+std::string describe(const World &world, const BakedWorld &b)
+{
+    std::ostringstream j;
+    j << std::setprecision(6);
+    const bool rocky = is_rocky(world), giant = is_giant(world);
+    j << "  \"kind\": \"" << (rocky ? "rocky" : giant ? "giant" : "empty") << "\",\n";
+    if (!rocky && !giant)
+        return j.str();
+    auto flag = [](bool v) { return v ? "true" : "false"; };
+    // JSON has no infinity: a locked world has no solar day.
+    auto num = [](double v) {
+        std::ostringstream o;
+        o << std::setprecision(6);
+        if (std::isfinite(v))
+            o << v;
+        else
+            o << "null";
+        return o.str();
+    };
+    const Spin sp = spin(world);
+    const Conditions c = conditions(world);
+    j << "  \"body\": {\"radius_km\": " << physical(world, "body.radius_km") << ", \"gravity_ms2\": " << surface_gravity(world)
+      << ", \"age_gyr\": " << physical(world, "body.age_gyr") << ", \"envelope\": " << envelope_share(world) << "},\n";
+    j << "  \"spin\": {\"day_hours\": " << sp.rotation_h << ", \"solar_day_hours\": " << num(c.solar_day_h)
+      << ", \"obliquity_deg\": " << sp.obliquity_deg << ", \"year_days\": " << sp.year_days
+      << ", \"tidally_locked\": " << flag(sp.locked);
+    if (sp.locked)
+        j << ", \"star_direction\": [1, 0, 0]";
+    j << "},\n";
+    const auto type = world.texts.find("star.spectral_type");
+    const double star_k = star_temperature_k(type == world.texts.end() ? "" : type->second, "");
+    auto light = blackbody_glow(star_k);
+    const auto sun = blackbody_glow(5778);
+    for (std::size_t k = 0; k < 3; k++)
+        light[k] /= sun[k];
+    const double top = std::max({light[0], light[1], light[2]});
+    j << "  \"star\": {\"insolation\": " << physical(world, "star.insolation") << ", \"temperature_k\": " << star_k
+      << ", \"colour_over_sunlight\": [" << light[0] / top << ", " << light[1] / top << ", " << light[2] / top << "]},\n";
+    // The mean albedo as seen from space, linear: the surface, under its air.
+    double mean[3] = {}, w = 0;
+    const std::size_t n = std::size_t(b.size);
+    for (std::size_t f = 0, t = 0; f < 6; f++)
+        for (std::size_t y = 0; y < n; y++)
+            for (std::size_t x = 0; x < n; x++, t++) {
+                const double a = cube_texel_solid_angle(int(x), int(y), b.size);
+                w += a;
+                for (std::size_t k = 0; k < 3; k++)
+                    mean[k] += a * ((b.air ? 1 - b.air_cover : 1.0) * b.albedo[t * 4 + k] +
+                                    (b.air ? b.air_cover * b.air->albedo[t * 4 + k] : 0.0));
+            }
+    j << "  \"mean_albedo\": [" << mean[0] / w << ", " << mean[1] / w << ", " << mean[2] / w << "],\n";
+    double air_k = c.mean_k;
+    if (rocky) {
+        j << "  \"surface\": {\"mean_k\": " << c.mean_k << ", \"daily_swing_k\": " << num(c.daily_swing_k)
+          << ", \"wind_ms\": " << c.wind_ms << ", \"water_km\": " << physical(world, "composition.water");
+        if (b.sea_share > 0)
+            j << ", \"sea_level_m\": " << b.sea_level_m << ", \"sea_share\": " << b.sea_share;
+        j << "},\n";
+    } else {
+        const auto d = giant_description(world).values;
+        air_k = d.count("temperature") ? d.at("temperature") : 150;
+        j << "  \"cloud_tops\": {\"temperature_k\": " << air_k << "},\n";
+    }
+    const double bar = physical(world, "composition.atmosphere_bar");
+    if (!rocky || bar > 0) {
+        const Visibility v = surface_visibility(world);
+        const auto gas = world.texts.find("composition.atmosphere");
+        j << "  \"atmosphere\": {";
+        if (rocky)
+            j << "\"surface_bar\": " << bar << ", \"optical_depth\": " << v.tau << ", \"haze_share\": " << v.haze_share
+              << ", \"surface_seen\": " << v.visible << ", ";
+        j << "\"gas\": \"" << (gas == world.texts.end() ? (rocky ? "" : "h2") : json_escape(gas->second))
+          << "\", \"molar_mass\": " << air_molar_mass(world) << ", \"scale_height_km\": " << scale_height_km(world, air_k)
+          << "},\n";
+    }
+    // The knobs the bake used, the file's or derived.
+    const auto knobs = rocky ? rocky_description(world).values : giant_description(world).values;
+    j << "  \"knobs\": {";
+    const char *comma = "";
+    for (const auto &[k, v] : knobs) {
+        j << comma << "\"" << k << "\": " << num(v);
+        comma = ", ";
+    }
+    j << "},\n";
+    return j.str();
+}
+
+}   // namespace
+
 std::vector<std::string> write_world(const World &world, const BakedWorld &b, const OutputOptions &opt)
 {
     namespace fs = std::filesystem;
@@ -255,7 +354,7 @@ std::vector<std::string> write_world(const World &world, const BakedWorld &b, co
       << "  \"look\": " << world.look << ",\n"
       << "  \"seed\": " << world.seed << ",\n"
       << "  \"name\": \"" << json_escape(world.name) << "\",\n"
-      << "  \"layout\": \"cube\",\n"
+      << describe(world, b) << "  \"layout\": \"cube\",\n"
       << "  \"face_size\": " << b.size << ",\n"
       << "  \"faces\": [\"px\", \"nx\", \"py\", \"ny\", \"pz\", \"nz\"],\n"
       << "  \"warp\": \"" << (opt.warped ? "equi-angular" : "none") << "\",\n"

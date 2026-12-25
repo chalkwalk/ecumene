@@ -19,6 +19,17 @@ constexpr int CLIMATE_STEPS = 48;   // through the year
 constexpr double ICE_AGE_COOLING_K = 6 / 2.1;
 constexpr double ICE_AGE_MOST_KM = 0.2;   // water, over the world: past this the rain has frozen too, and no river cuts
 
+// What the air would evaporate from open water at a temperature, Earth's mean
+// (288 K) = 1. Penman and Monteith's demand rises with the vapour pressure's
+// slope (6 % a K) times the share of the energy that isn't yet going into
+// evaporation, 0.75 in the cold to 0.25 in the heat (Scheff and Frierson
+// 2014): once nearly all of it is, more heat can't evaporate more.
+double evaporative_demand(double t_k);
+// The world's rain, Earth's = 1, for a mean dT warmer: held by the water cold
+// air can carry (7 %/K), then by the energy to evaporate it (2 %/K at Earth's
+// mean, levelling at half as much again: O'Gorman and Schneider 2008).
+double total_rain(double dT);
+
 struct ClimateInput {
     double insolation = 1, obliquity_deg = 23.44, rotation_h = 24, atmosphere_bar = 1;
     double gravity = 9.81, mean_k = 288;   // mean_k: mean_surface_k(insolation, bar)

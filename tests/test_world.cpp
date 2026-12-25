@@ -106,7 +106,10 @@ void derived()
     CHECK(near(climate_weight(2.7, 288), 1));
     CHECK(climate_weight(0, 288) == 0 && climate_weight(2.7, 400) == 0);
     CHECK(envelope_share(6371) == 0 && envelope_share(71492) == 1);
-    CHECK(giant_top_k(1e6) == 2000 && giant_top_k(1e-9) == 50);
+    CHECK(giant_top_k(1e6, 1, 4.5) == 2000 && giant_top_k(1e-9, 1e-6, 13) == 50);
+    CHECK(std::abs(giant_top_k(0.0369, 1, 4.5) - 165) < 3);             // Jupiter
+    CHECK(std::abs(giant_top_k(0.011, 0.3, 4.55) - 130) < 8);           // Saturn, 134
+    CHECK(std::abs(giant_top_k(0.00111, 0.054, 4.5) - 72) < 12);        // Neptune
     double last = 0;
     for (double r = 8000; r <= 16000; r += 50) {   // no jumps across the radius valley
         double e = envelope_share(r);
@@ -124,6 +127,66 @@ void derived()
 World physical_world(const std::string &body)
 {
     return parse_world("look = 1\n" + body, "t");
+}
+
+// Size is no switch: a world's kind follows from its envelope, and that from
+// its mass (or, without one, its size and light); the review of 2026-12-24.
+void sizes()
+{
+    auto body = [](double r, double g, const std::string &more = "") {
+        return physical_world("[body]\nradius_km = " + std::to_string(r) + "\ngravity = " + std::to_string(g) + "\n" + more);
+    };
+    // super_earth_stays_rocky, stripped_core_is_bare
+    for (double r : {9400.0, 9600.0, 11000.0}) {
+        const World w = body(r, 9.81 * r / 6371 * 1.25);
+        CHECK(is_rocky(w) && !is_giant(w) && envelope_share(w) < 0.05);
+    }
+    CHECK(envelope_share(body(11000, 23.07, "[star]\ninsolation = 2000\n")) == 0);
+    // puffy_is_gas: Neptune, and a world too light for its size; a brown dwarf's mass doesn't bare it
+    CHECK(envelope_share(body(24764, 11.15)) == 1 && envelope_share(body(71492, 24.79 * 12)) == 1);
+    CHECK(envelope_share(body(14000, 10)) > 0.6 && is_rocky(body(14000, 10)));
+    // the solar system's solid worlds have none
+    for (auto [r, g] : {std::pair{6371.0, 9.81}, {6052.0, 8.87}, {3390.0, 3.71}, {2575.0, 1.35}, {252.0, 0.113}})
+        CHECK(envelope_share(body(r, g)) == 0);
+    // envelope_no_jumps, in size at a fixed density and in gravity at a fixed size
+    double last = -1;
+    for (double r = 6000; r < 26000; r *= 1.004) {
+        const double e = envelope_share(body(r, 2.796e-4 * 3 * r));
+        CHECK(last < 0 || std::abs(e - last) < 0.05);
+        last = e;
+    }
+    CHECK(last == 1);
+    // envelope_key_wins
+    CHECK(envelope_share(body(14000, 10, "[composition]\nenvelope = 0\n")) == 0);
+    CHECK(is_giant(body(14000, 10, "[composition]\nenvelope = 1\n")));
+    // gravity_from_size: within a tenth or so of the real ones
+    auto g_of = [](const std::string &b) { return surface_gravity(physical_world("[body]\n" + b)); };
+    CHECK(std::abs(g_of("radius_km = 6371\n") / 9.81 - 1) < 0.02);
+    CHECK(std::abs(g_of("radius_km = 3390\n") / 3.71 - 1) < 0.08);
+    CHECK(std::abs(g_of("radius_km = 1737\n") / 1.62 - 1) < 0.08);
+    CHECK(std::abs(g_of("radius_km = 2410\n[star]\ninsolation = 0.0369\n") / 1.24 - 1) < 0.1);   // Callisto
+    CHECK(std::abs(g_of("radius_km = 24764\n[star]\ninsolation = 0.0011\n") / 11.15 - 1) < 0.5);   // its kind spans a factor of a few
+    CHECK(std::abs(g_of("radius_km = 71492\n") / 24.79 - 1) < 0.1);
+    CHECK(std::abs(g_of("radius_km = 6371\ndensity = 3\n") - 2.796e-4 * 3 * 6371) < 1e-9);
+    CHECK(g_of("radius_km = 6371\ndensity = 3\ngravity = 7\n") == 7);
+    CHECK(rocky_description(physical_world("[body]\nradius_km = 6371\n")).values.at("gravity") > 9);
+    // young_giant_glows: heat from inside, however far its star (HR 8799's
+    // planets radiate at ~1000 K); old, it is as cold as its light has it.
+    const double young = giant_top_k(0.0005, 5, 0.02), old = giant_top_k(0.0005, 5, 10);
+    CHECK(young > 1000 && young < 1600 && old < 250);
+}
+
+void life_and_warnings()
+{
+    auto L = [](const std::string &b) { return life(physical_world(b)); };
+    CHECK(L("[body]\nage_gyr = 0.3\n") == 0 && L("[body]\nage_gyr = 4.5\n") == 1 && L("") == 1);
+    CHECK(L("[history]\nlife = 0\n") == 0);
+    CHECK(rocky_description(physical_world("[body]\nradius_km = 6371\n[history]\nlife = 0.4\n")).values.at("life") == 0.4);
+    // unused_key_warns: a key nothing reads says so
+    CHECK(physical_world("[body]\nyear_days = 300\n").warnings.empty());
+    for (const Param &p : world_params())
+        if (!p.in_use && p.kind == ParamKind::Text)
+            CHECK(!parse_world(std::string("look = 1\n") + p.key + " = \"x\"\n", "t").warnings.empty());
 }
 
 void knobs()
@@ -227,7 +290,7 @@ void giants()
     // cold_light_giant_hazier
     auto saturn = G("[body]\nradius_km = 60268\ngravity = 10.44\n[star]\ninsolation = 0.011\n");
     auto hot = G("[body]\nradius_km = 71492\ngravity = 24.79\n[giant]\ntemperature = 1650\n");
-    CHECK(saturn.at("haze") > j.at("haze") && j.at("haze") > hot.at("haze"));
+    CHECK(saturn.at("haze") > j.at("haze") && j.at("haze") >= hot.at("haze"));
     // young_giant_more_active
     CHECK(G("[body]\nradius_km = 71492\ngravity = 24.79\nage_gyr = 0.5\n[star]\ninsolation = 0.0369\n").at("activity") >
           j.at("activity"));
@@ -632,6 +695,8 @@ int main(int argc, char **argv)
     table();
     derived();
     knobs();
+    sizes();
+    life_and_warnings();
     heat_and_age();
     ice_air_water();
     giants();

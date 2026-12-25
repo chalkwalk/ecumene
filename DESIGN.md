@@ -163,8 +163,11 @@ knobs it means to override, and `ecumene derive` shows each one as derived or se
 | `body.age_gyr`, `history.crater_density` (a multiplier), `history.impact_rate`, resurfacing (as an age), tides | `age_gyr`, `surface_age_gyr`, `craters`, `impact_rate`, `degradation`, `rays` (an age); the air's and the sea's filter, and wear, come from the bake |
 | `composition.ice` (default: the ice line, from the airless temperature; tides drive it out) | `ice`, `albedo`; no silicate lava in an icy crust; smoother relief |
 | how fresh the ice is: tides, cold, warmth | `albedo` (a young shell is frost, warm old ice hides under its own dark lag) |
-| gravity | `roughness` |
+| gravity (`body.gravity`, else `body.density`, else what a world of its size, ice and envelope weighs) | `roughness`, and everything that reads gravity |
+| radius and mass (how much larger the world is than bare rock of its mass; without a mass, its radius and light) | the hydrogen envelope's share, 0 to 1 (`composition.envelope` sets it). A world partly enveloped is a rocky one under a deck; only a full envelope makes a giant (2026-12-24: it was any body over 9500 km) |
+| `body.age_gyr`, or `history.life` | how far life covers the land and seas: none before 0.5 Gyr, full by 2 |
 | air, water, temperature, `composition.atmosphere` | `dust`, `rust` (oxidising gas), `caps`, `clouds`, `dust_storms`, `valleys`, `erosion` |
+| a giant's light, mass and age | its cloud-top temperature: absorbed light and heat from inside, together (a young massive one glows far from any star) |
 | a giant's cloud-top temperature, mass, gravity and age | `turbulence` (what it emits), `activity` (the share from inside), `haze` (cold tops, weak gravity, thinned by convection), `cirrus`, `plume_bright`, `oval_white` (white ice cloud: none above ~400 K) |
 | thick clear air on a rocky world (the air's own depth; not a haze, not an envelope) | the flow's cloud deck instead of a plain veil, fading in: tops at a bright deck's temperature, sulfuric over warm CO2 or SO2 |
 | tides on a dry crust | `sulfur`, `paterae` (the lava under the sulfur) |
