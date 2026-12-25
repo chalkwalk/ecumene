@@ -839,7 +839,8 @@ GiantOptions Derivation::run()
         {"oval-mix", s("oval_white")},
         {"storms", std::to_string(int(d("storms")))},
         {"storm-colour", storm_colour(*fam)},
-        {"events", py_repr(py_round(2 * std::pow(8.0, act), 3))},
+        // Plumes rise under the haze, which hides them as it does the bands.
+        {"events", py_repr(py_round(2 * std::pow(8.0, act) * (compat_ ? 1.0 : 1 - 0.9 * std::clamp(haze - 0.1, 0.0, 1.0)), 3))},
         {"event-rate", py_repr(py_round(0.05 + 0.25 * act, 3))},
         {"event-bright", s("plume_bright")},
         {"blur", py_repr(py_round(1.0 + 0.4 * haze, 2))},
