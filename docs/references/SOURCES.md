@@ -55,6 +55,10 @@ and summaries, not in full, except where a figure is given.
   sub-Neptunes. *ApJ* 792, 1 (arXiv:1311.0329). Its equation 3, read in the preprint: an
   envelope's thickness by mass, share, light and age (1 to 20 Earths; rough, ~0.1 dex).
 - Fulton, B. et al. (2017), arXiv:1703.10375. The gap in planet sizes near 1.8 Earth radii.
+- Abe, Y., Abe-Ouchi, A., Sleep, N. H. and Zahnle, K. J. (2011). Habitable zone limits for
+  dry planets. *Astrobiology* 11(5), 443-460. A land planet freezes over at 77 % of the
+  Sun's light, a sea planet at 90 %: less water for cloud, snow and ice. Read as a summary:
+  the sea share the snow and cloud fade below (climate.cpp) is ours.
 - Boukrouche, R., Lichtenberg, T. and Pierrehumbert, R. (2021). Beyond runaway: initiation
   of the post-runaway greenhouse state on rocky exoplanets. *ApJ* 919, 130
   (arXiv:2107.14150). Hot ground under steam radiates through the air's windows; past

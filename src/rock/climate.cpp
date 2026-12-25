@@ -19,6 +19,7 @@ constexpr double ALBEDO_LAND = 0.25, ALBEDO_SEA = 0.08, ALBEDO_ICE = 0.6;
 constexpr double CLOUD_ALBEDO = 0.34, CLOUD_SHARE = 0.5;   // Earth at 288 K
 constexpr double ALBEDO_P2 = 0.08;        // the low sun's extra reflection toward the poles (North 1975's a2)
 constexpr double ICE_K = 263, ICE_SPAN_K = 10;   // ice half-way at -10 C (North 1975's ice line)
+constexpr double SNOWY_SEA = 0.3;         // with less of the world sea than this, too little snow falls to whiten the land
 constexpr int MAX_YEARS = 60;
 constexpr double EARTH_K = 288;
 constexpr double RAIN_MM_YR = 2000;       // rain's unit: the equator's, about 2 m a year on Earth
@@ -164,6 +165,13 @@ ClimateBands run_climate(const ClimateInput &in)
         phi[b] = band_lat_deg(b) * PI / 180;
         cosb[b] = std::cos(phi[b]);
     }
+    // Snow needs a sea to come from. On a nearly dry world less falls than the
+    // dry air takes up again, and frozen ground stays bare (Antarctica's dry
+    // valleys), so such worlds resist freezing over (Abe et al. 2011). Cloud thins with it.
+    double sea = 0, all = 0;
+    for (int b = 0; b < N; b++)
+        sea += cosb[b] * (1 - land[b]), all += cosb[b];
+    const double snowy = smooth01(sea / all / SNOWY_SEA);
     // Diffusion grows with the air's mass and with the Hadley cell's reach
     // (a slow spin carries heat further).
     const double D = D_EARTH * std::pow(in.hadley_deg / 30, 2) * std::sqrt(std::max(in.atmosphere_bar, 0.0));
@@ -197,7 +205,7 @@ ClimateBands run_climate(const ClimateInput &in)
             }
             mean = std::max(mean / w, 1e-9);
             for (int b = 0; b < N; b++)
-                cloud[b] = std::clamp(CLOUD_SHARE * (0.5 + 0.5 * cloud[b] / mean), 0.1, 0.9);
+                cloud[b] = std::clamp(CLOUD_SHARE * (0.5 + 0.5 * snowy) * (0.5 + 0.5 * cloud[b] / mean), 0.1, 0.9);   // half over a dry world
         }
         std::fill(annual.begin(), annual.end(), 0.0);
         std::fill(ice_sum.begin(), ice_sum.end(), 0.0);
@@ -207,12 +215,12 @@ ClimateBands run_climate(const ClimateInput &in)
             for (int b = 0; b < N; b++) {
                 const double l = land[b], q = sun[std::size_t(b) * S + s];
                 const double x = std::sin(phi[b]), p2 = ALBEDO_P2 * 0.5 * (3 * x * x - 1);
-                auto absorbed = [&](double t, double ground) {
-                    const double surf = ground + (ALBEDO_ICE - ground) * ice_share(t);
+                auto absorbed = [&](double t, double ground, double cover) {
+                    const double surf = ground + (ALBEDO_ICE - ground) * ice_share(t) * cover;
                     const double alpha = surf + CLOUD_ALBEDO * cloud[b] * (1 - surf);
                     return q * (1 - alpha) - A;
                 };
-                const double fl = absorbed(tl[b], ALBEDO_LAND + p2), fs = absorbed(ts[b], ALBEDO_SEA + p2);
+                const double fl = absorbed(tl[b], ALBEDO_LAND + p2, snowy), fs = absorbed(ts[b], ALBEDO_SEA + p2, 1);
                 // (C/dt + B + nu') T' - nu' T_other' = C/dt T + f
                 const double kl = EXCHANGE * (1 - l), ks = EXCHANGE * l;
                 const double a11 = C_LAND / dt + B_OLR + kl, a12 = -kl, r1 = C_LAND / dt * tl[b] + fl;
@@ -245,7 +253,7 @@ ClimateBands run_climate(const ClimateInput &in)
                 out.t_k[std::size_t(b) * S + s] = float(m);
                 land_k[std::size_t(b) * S + s] = tl[b];
                 annual[b] += m / S;
-                ice_sum[b] += (land[b] * ice_share(tl[b]) + (1 - land[b]) * ice_share(ts[b])) / S;
+                ice_sum[b] += (land[b] * snowy * ice_share(tl[b]) + (1 - land[b]) * ice_share(ts[b])) / S;
             }
         }
         double worst = 0, gsum = 0, gw = 0;
@@ -303,7 +311,7 @@ ClimateBands run_climate(const ClimateInput &in)
         for (int st = 0; st < S; st++) {
             const double t = land_k[std::size_t(b) * S + st];
             if (t < 273.15)
-                net += out.rain[b] * RAIN_MM_YR / S;
+                net += snowy * out.rain[b] * RAIN_MM_YR / S;
             else
                 net -= DEGREE_DAY_MM * (t - 273.15) * days;
         }

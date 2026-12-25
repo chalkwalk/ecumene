@@ -835,9 +835,13 @@ void presets_and_seeds()
 {
     for (const Preset &p : presets()) {   // every preset reads cleanly and stands as described
         const World w = parse_world("look = 1\npreset = \"" + std::string(p.name) + "\"\n", "x");
-        if (!w.warnings.empty() || !doubts(settled(w)).empty())
-            std::fprintf(stderr, "preset %s: %s\n", p.name, w.warnings.empty() ? doubts(settled(w))[0].c_str() : w.warnings[0].c_str());
-        CHECK(w.warnings.empty() && doubts(settled(w)).empty());
+        const auto doubted = doubts(settled(w));
+        for (const std::string &m : doubted)
+            std::fprintf(stderr, "preset %s: %s\n", p.name, m.c_str());
+        // Boiled seas are what the steam world is; nothing else is in doubt.
+        const bool steam = std::string(p.name) == "veiled.steam";
+        CHECK(w.warnings.empty() && doubted.size() == (steam ? 1u : 0u));
+        CHECK(!steam || doubted[0].rfind("too hot for seas", 0) == 0);
         CHECK(is_giant(w) == (std::string(p.name).rfind("giant.", 0) == 0));
     }
     // the file's keys win over its preset's, whichever comes first

@@ -8,7 +8,7 @@ const std::vector<Preset> &presets()
     static const std::vector<Preset> all = {
         {"rocky.airless", "A small bare world of craters and old lava, like the Moon.",
          "[body]\nradius_km = 1740\ndensity = 3.34\n[star]\ninsolation = 1\n"},
-        {"rocky.iron", "A dense, sun-baked world, pale and poor in surface iron, like Mercury.",
+        {"rocky.iron", "A dense, sun-baked grey world, poor in surface iron, like Mercury.",
          "[body]\nradius_km = 2440\ndensity = 5.43\n[star]\ninsolation = 6.7\n[composition]\ncrust_iron = 2\n"},
         {"rocky.dusty", "Thin air, rust-red dust and dry river valleys, like Mars.",
          "[body]\nradius_km = 3390\ndensity = 3.93\ntidally_locked = false\n[star]\ninsolation = 0.43\n"
@@ -46,7 +46,7 @@ const std::vector<Preset> &presets()
          "[body]\nradius_km = 6050\ndensity = 5.24\nrotation_hours = 2800\ntidally_locked = false\n[star]\ninsolation = 1.9\n"
          "[composition]\natmosphere = \"co2\"\natmosphere_bar = 92\n"},
         {"veiled.steam", "Seas boiled into a deep, bright steam atmosphere.",
-         "[body]\nradius_km = 6400\ndensity = 5.5\ntidally_locked = false\n[star]\ninsolation = 1.8\n"
+         "[body]\nradius_km = 6400\ndensity = 5.5\ntidally_locked = false\n[star]\ninsolation = 2.6\n"
          "[composition]\natmosphere_bar = 1\nwater = 2.7\n"},
         {"veiled.subneptune", "A rocky core under a deep hydrogen sky, between Earth and Neptune.",
          "[body]\nradius_km = 15000\ndensity = 2.6\ntidally_locked = false\n[star]\ninsolation = 1\n"
@@ -59,7 +59,7 @@ const std::vector<Preset> &presets()
          "[body]\nradius_km = 25000\ndensity = 1.45\nrotation_hours = 16.5\n[star]\ninsolation = 0.0015\n"},
         {"giant.water", "Temperate, white with water cloud.",
          "[body]\nradius_km = 72000\ndensity = 1.3\nrotation_hours = 12\ntidally_locked = false\n[star]\ninsolation = 1\n"},
-        {"giant.clear", "Warm, cloudless and deep blue.",
+        {"giant.clear", "Warm, with no deep cloud: pale blue gas under thin salt haze.",
          "[body]\nradius_km = 74000\ndensity = 1.1\nrotation_hours = 14\ntidally_locked = false\n[star]\ninsolation = 12\n"},
         {"giant.hot", "Close to its star, one face glowing, winds from day to night.",
          "[body]\nradius_km = 88000\ndensity = 0.7\ntidally_locked = true\n[star]\ninsolation = 1200\n"},

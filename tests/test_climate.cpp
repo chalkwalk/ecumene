@@ -316,5 +316,17 @@ int main()
     demand_rises();
     sheet_nye();
     ice_locks_water();
+    {
+        // dry_worlds_resist_freezing: the same light and air; with little sea there is no snow to whiten the
+        // land, so it stays near its air's own temperature where a wetter world freezes over
+        ClimateInput in;
+        in.insolation = 1.1, in.atmosphere_bar = 0.7, in.mean_k = 283, in.obliquity_deg = 8, in.rotation_h = 12, in.hadley_deg = 23.6;
+        in.land.assign(CLIMATE_BANDS, 0.97);
+        const ClimateBands dry = run_climate(in);
+        in.land.assign(CLIMATE_BANDS, 0.6);
+        const ClimateBands wet = run_climate(in);
+        std::fprintf(stderr, "climate: 3%% sea %.0f K, 40%% sea %.0f K\n", dry.global_mean_k, wet.global_mean_k);
+        CHECK(!dry.snowball && dry.global_mean_k > in.mean_k - 12);
+    }
     return test_result("climate");
 }

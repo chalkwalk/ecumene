@@ -54,6 +54,7 @@ looking different (`out/review-2026-12-24/REVIEW.md`). In its order, on branch `
       or more: small bakes are grainy.
 - [ ] Surface colour from the rock state (the open "Materials from the state")
 - [x] Methane seas, rain, rivers, frost and brown fallout (`composition.methane`)
+- [x] Nearly dry worlds no longer freeze over: snow and cloud need a sea to come from
 - [ ] Other liquids and frosts; steam worlds
 - [ ] Day-to-night flow on hot locked giants. Done: `giant.day_night` heats the flow, clears
       clouds by day and gathers them by night, and swings the glow, hottest east of noon.
