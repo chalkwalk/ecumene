@@ -21,6 +21,7 @@ Next:
       R's reality"). The wind was not to blame: a two-armed spiral was painted into every
       great storm, from `fluid_advect`. Now eddies rise inside, ride the storm's own turning
       and are torn apart within about one turn (`stormEddies`, `shaders/advect.comp`).
+      Round `2026-12-25-storm-insides`: new 7 of 7 (its questions did say to expect streaks).
 - [ ] Ammonia-water worlds; detail tiles by rock kind.
 
 ---
