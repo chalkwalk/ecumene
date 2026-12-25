@@ -182,6 +182,31 @@ MethaneSea methane_sea(const World &world)
     return {km, 273.15 / ch4.triple_k, boils};
 }
 
+double brine_freezes_k(double x)
+{
+    // Through the dilute limit (1.86 K a mole in a kilogram), 25 % at 215.6 K
+    // and the eutectic, 176 K; 29.4 % then comes out within 2 K of its table's.
+    x = std::clamp(x, 0.0, 0.33);
+    return 273.15 - x * (100 + x * (308 + x * 853));
+}
+
+double brine_boils_k(double x, double water_boils_k)
+{
+    if (water_boils_k <= 0)
+        return 0;
+    // 25 % boils at 310.9 K under 1 atm, and at 20 C water holds 34 %.
+    x = std::clamp(x, 0.0, 0.33);
+    return water_boils_k - x * (265 - 70 * x);
+}
+
+double brine_shift_k(const World &w)
+{
+    const double x = number(w, "composition.ammonia", 0);
+    if (x <= 0 || number(w, "composition.water", 0) <= 0 || methane_sea(w).km > 0)
+        return 0;
+    return 273.15 - brine_freezes_k(x);
+}
+
 World settled(const World &given)
 {
     World w = given;
@@ -195,7 +220,7 @@ World settled(const World &given)
         number(w, "composition.atmosphere_bar", 0) < 0.0061) {
         const double thin = number(w, "composition.atmosphere_bar", 0), mean = mean_surface_k(w);
         const bool locked = spin(w).locked;
-        if ((locked ? locked_k(mean, thin, 1) : mean) > 273.15) {
+        if ((locked ? locked_k(mean, thin, 1) : mean) + brine_shift_k(w) > 273.15) {
             w.numbers["composition.water"] = 0;
             if (locked)
                 w.numbers[NIGHT_ICE] = sea;
@@ -205,7 +230,7 @@ World settled(const World &given)
     if (w.numbers.count(STEAM) || water <= 0 || !w.numbers.count("body.radius_km") || is_giant(w))
         return w;
     // The same span over which the climate layer fades (climate_weight).
-    const double up = smooth01((mean_surface_k(w) - 340) / 40);
+    const double up = smooth01((mean_surface_k(w) + brine_shift_k(w) - 340) / 40);
     if (up <= 0)
         return w;
     const double steam = std::min(up * water * 10 * surface_gravity(w), 1000.0);   // 1 km of water at 9.81 m/s^2 weighs 98 bar
@@ -234,6 +259,11 @@ std::vector<std::string> doubts(const World &given)
     if (w.numbers.count(STEAM)) {
         std::snprintf(line, sizeof line, "too hot for seas: %.0f bar of its water is steam, over ground at %.0f K", w.numbers.at(STEAM),
                       mean_surface_k(w));
+        out.push_back(line);
+    }
+    if (brine_shift_k(w) > 0 && g.oxidises == 2) {
+        std::snprintf(line, sizeof line, "ammonia doesn't last under %s: it %s", g.name,
+                      g.name == std::string("co2") ? "binds with it and falls out as salt" : "is burnt to nitrogen");
         out.push_back(line);
     }
     if (bar <= 0 || !*g.name)   // no gas named: nothing to doubt

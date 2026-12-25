@@ -22,7 +22,8 @@ Next:
       great storm, from `fluid_advect`. Now eddies rise inside, ride the storm's own turning
       and are torn apart within about one turn (`stormEddies`, `shaders/advect.comp`).
       Round `2026-12-25-storm-insides`: new 7 of 7 (its questions did say to expect streaks).
-- [ ] Ammonia-water worlds; detail tiles by rock kind.
+- [x] Ammonia-water worlds.
+- [ ] Detail tiles by rock kind.
 
 ---
 
@@ -60,11 +61,13 @@ looking different (`out/review-2026-12-24/REVIEW.md`). In its order, on branch `
 - [x] No seas without air: a hot airless world's water lies on a locked world's night, or is gone
 - [x] Ice only where a world's weight leaves room for it; sulfur moons as pale as Io
 - [x] No cloud deck where the upper air is too hot for one
-- [ ] Ammonia-water; steam worlds
+- [x] Ammonia-water seas (`composition.ammonia`): liquid down to 176 K, on grey or icy ground with no life; one drawn
+      wet world in six
+- [ ] Steam worlds
 - [ ] Day-to-night flow on hot locked giants. Done: `giant.day_night` heats the flow, clears
       clouds by day and gathers them by night, and swings the glow, hottest east of noon.
       The cooler ones (~700 K) barely show it, as expected.
-- [x] Separate seeds for terrain, craters and weather (`seeds.*`); 23 presets (`ecumene presets`); export
+- [x] Separate seeds for terrain, craters and weather (`seeds.*`); 24 presets (`ecumene presets`); export
       profiles (`--profile`, `profiles/`)
 
 ## Foundations

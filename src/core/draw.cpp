@@ -51,7 +51,7 @@ double smooth01(double x)
 }
 
 struct Body {
-    double r = 0, rho = 0, g = 0, s = 1, bar = 0, water = 0, methane = 0, haze = 0, ice = -1, age = -1, tidal = 0, ring = 0;
+    double r = 0, rho = 0, g = 0, s = 1, bar = 0, water = 0, methane = 0, ammonia = 0, haze = 0, ice = -1, age = -1, tidal = 0, ring = 0;
     std::string gas;
 };
 
@@ -126,7 +126,15 @@ Drawn draw_world(uint32_t seed)
         b.water = rng.log_uniform(0.15, 8);
         gas(0.4);
         // The light that gives a temperate mean under this air.
-        const double want = rng.uniform(265, 320);
+        double want = rng.uniform(265, 320);
+        // One in six formed far out, where ammonia froze in with the water: its
+        // seas last in the cold, under air that lets it be. (Its own stream.)
+        if (Rng cold(uint64_t(seed) ^ 0x6E6833ULL); cold.chance(1.0 / 6)) {   // "nh3"
+            b.ammonia = cold.uniform(0.08, 0.33);
+            want = brine_freezes_k(b.ammonia) + cold.uniform(3, 28);
+            if (gas_of(b.gas).oxidises == 2)
+                b.gas = "n2";
+        }
         double lo = 1e-4, hi = 5000;
         for (int i = 0; i < 80; i++) {
             const double mid = std::sqrt(lo * hi);
@@ -278,6 +286,8 @@ Drawn draw_world(uint32_t seed)
             put("atmosphere = \"%s\"\n", b.gas.c_str());
         if (b.water > 0)
             put("water = %.6g\n", b.water);
+        if (b.ammonia > 0 && b.water > 0)
+            put("ammonia = %.3g\n", b.ammonia);
         if (b.methane > 0)
             put("methane = %.4g\n", b.methane);
         if (b.haze > 0)

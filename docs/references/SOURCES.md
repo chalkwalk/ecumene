@@ -51,6 +51,10 @@ and summaries, not in full, except where a figure is given.
 - Fray, N. and Schmitt, B. (2009). Sublimation of ices of astrophysical interest.
   *Planetary and Space Science* 57, 2053-2080. Not used yet: where to check the other
   gases' sublimation.
+- Ammonia in water (`brine_freezes_k`, `brine_boils_k`): the eutectic, 176 K, as given in search
+  summaries of recent heat-capacity work; 25 % freezing at -57.5 C and boiling at 37.7 C
+  (webqc.org, no primary source found); 34 % dissolving at 20 C (OSHA). The curves through them are
+  ours. To check against: Leliwa-Kopystynski, J. et al. (2002), *Icarus* 159, 518-528 (its liquidus).
 - Lopez, E. and Fortney, J. (2014). Understanding the mass-radius relation for
   sub-Neptunes. *ApJ* 792, 1 (arXiv:1311.0329). Its equation 3, read in the preprint: an
   envelope's thickness by mass, share, light and age (1 to 20 Earths; rough, ~0.1 dex).

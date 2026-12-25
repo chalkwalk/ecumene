@@ -72,6 +72,14 @@ struct MethaneSea {
 };
 MethaneSea methane_sea(const World &world);
 
+// Ammonia in the water (composition.ammonia, its share by weight): antifreeze.
+// It lowers freezing and boiling by nearly as much, so the climate runs in
+// water's degrees by a shift alone: a brine `shift_k` colder than water
+// behaves as water does. shift_k 0: plain water, or no sea to speak of.
+double brine_freezes_k(double ammonia);               // 273.15 for none, 176 at its 1/3 (the eutectic)
+double brine_boils_k(double ammonia, double water_boils_k);
+double brine_shift_k(const World &world);
+
 // Water that left an airless or nearly airless locked world's day for its night, km over the world.
 double night_ice_km(const World &world);
 

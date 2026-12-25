@@ -354,6 +354,10 @@ rock::RockyDescription rocky_description(const World &world)
         for (const char *key : {"mean_k", "lapse", "daily_swing_k"})
             d.values[key] *= m.to_water;
     }
+    if (const double shift = brine_shift_k(world); shift > 0) {   // and so for a sea with ammonia in it
+        d.values["ammonia"] = 1, d.values["mean_k"] += shift;
+        d.values["boiling_k"] = cond.boiling_k > 0 ? brine_boils_k(number(world, "composition.ammonia", 0), cond.boiling_k) + shift : 0;
+    }
     if (auto it = world.texts.find("star.spectral_type"); it != world.texts.end() && !it->second.empty())
         d.values["star_temp_k"] = star_temperature_k(it->second, world.name);
     return d;

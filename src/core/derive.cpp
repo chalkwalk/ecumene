@@ -658,8 +658,8 @@ double scale_height_km(const World &world, double t_k)
 
 double life(const World &world)
 {
-    if (methane_sea(world).km > 0)
-        return 0;   // the only life here is in water
+    if (methane_sea(world).km > 0 || brine_shift_k(world) > 0)
+        return 0;   // the only life here is in water, and breathes out oxygen, which ammonia doesn't outlast
     if (auto it = world.numbers.find("history.life"); it != world.numbers.end())
         return std::clamp(it->second, 0.0, 1.0);
     return smooth01((physical(world, "body.age_gyr") - LIFE_FROM_GYR) / LIFE_SPAN_GYR);
@@ -703,7 +703,8 @@ std::string derive_report(const World &given)
         add("%-26s %.0f K at 45 deg", "seasonal swing", seasonal_swing_k(world, c, 45));
         add("%-26s %.1f m/s", "surface wind", c.wind_ms);
         if (c.boiling_k > 0)
-            add("%-26s %.0f K", "water boils at", c.boiling_k);
+            add("%-26s %.0f K", "water boils at",
+                brine_shift_k(world) > 0 ? brine_boils_k(number(world, "composition.ammonia", 0), c.boiling_k) : c.boiling_k);
         else
             add("%-26s %s", "water boils at",
                 number(world, "composition.atmosphere_bar", 0) > 1 ? "no liquid: past the critical point"
@@ -743,10 +744,13 @@ std::string derive_report(const World &given)
             add("%-26s %.3g km, boils at %.0f K", "methane seas", m.km, m.boils_k);
         else if (number(world, "composition.methane", 0) > 0)
             add("%-26s %s", "doubtful", "methane is no liquid here: it wants 91 to ~115 K and over 0.12 bar");
-if (const MethaneSea m = methane_sea(world); m.km > 0)
+        const double shift = brine_shift_k(world);
+        if (shift > 0)
+            add("%-26s %.0f%%: freezes at %.0f K", "ammonia in the sea", 100 * number(world, "composition.ammonia", 0), 273.15 - shift);
+        if (const MethaneSea m = methane_sea(world); m.km > 0)
             add("%-26s %.2f (methane %.3g km)", "climate weight", climate_weight(m.km, mean_k * m.to_water), m.km);
         else
-            add("%-26s %.2f (water %.3g km)", "climate weight", climate_weight(water, mean_k), water);
+            add("%-26s %.2f (water %.3g km)", "climate weight", climate_weight(water, mean_k + shift), water);
         add("%-26s %.2f", "heat darkening", smooth01((mean_k - 500) / 500));
         add("%-26s equator %.2f, poles %.2f", "molten", smooth01((eq - 1150) / 300), smooth01((pole - 1150) / 300));
         auto glow = blackbody_glow(eq);

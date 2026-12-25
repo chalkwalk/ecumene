@@ -284,6 +284,8 @@ std::string describe(const World &world, const BakedWorld &b)
           << ", \"wind_ms\": " << c.wind_ms << ", \"water_km\": " << physical(world, "composition.water");
         if (const MethaneSea m = methane_sea(world); m.km > 0)
             j << ", \"methane_km\": " << m.km;
+        if (const double shift = brine_shift_k(world); shift > 0)
+            j << ", \"ammonia\": " << physical(world, "composition.ammonia") << ", \"sea_freezes_k\": " << 273.15 - shift;
         if (b.sea_share > 0)
             j << ", \"sea_level_m\": " << b.sea_level_m << ", \"sea_share\": " << b.sea_share;
         j << "},\n";

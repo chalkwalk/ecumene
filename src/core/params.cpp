@@ -52,7 +52,7 @@ void add_rock_params(std::vector<Param> &params)
         if (k == "radius_km" || k == "gravity" || k == "water_km" || k == "insolation" || k == "rotation_h" ||
             k == "atmosphere_bar" || k == "obliquity_deg" || k == "season" || k == "tidally_locked" ||
             k == "star_temp_k" || k == "basement_plates" || k == "basement_continents" || k == "heat" || k == "daily_swing_k" || k == "life" || k == "eddy" || k == "mean_k" || k == "lapse" || k == "year_days" ||
-            k == "boiling_k" || k == "methane")
+            k == "boiling_k" || k == "methane" || k == "ammonia")
             continue;
         keys.push_back("rock." + k);
         params.push_back({keys.back().c_str(), r.integer ? ParamKind::Integer : ParamKind::Number,
@@ -130,6 +130,10 @@ const std::vector<Param> &world_params()
         {"composition.methane", K::Number, "km", 0, 20,
          "Liquid methane as a global layer: seas, rivers, rain and frost as water makes, on a world of about 90 to 115 K "
          "under more than 0.12 bar of air (Titan). Elsewhere it freezes or boils and leaves no sea. Any water is then rock-hard ice.", true},
+        {"composition.ammonia", K::Number, "", 0, 0.33,
+         "Ammonia in the water, its share by weight. It keeps seas liquid in the cold: to 259 K with a tenth, 236 K with a "
+         "fifth, 176 K with a third, and lowers boiling as much. For worlds that formed far out, under nitrogen, hydrogen, "
+         "methane or ammonia; oxygen and CO2 destroy it. No plants grow.", true},
         {"composition.atmosphere_bar", K::Number, "bar", 0, 1000,
          "Surface pressure. The air veils a rocky surface by its optical depth: Earth's a little, above about "
          "10 bar entirely, so the cloud tops (the `giant.*` deck, or a plain veil) are what is seen. It also warms the "

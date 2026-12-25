@@ -480,6 +480,26 @@ void ice_air_water()
         std::fprintf(stderr, "methane: %.0f of water's degrees, boils at %.0f\n", d.at("mean_k"), d.at("boiling_k"));
     }
     {
+        // ammonia_keeps_seas_liquid: published points, and a cold world with a sea only by it
+        CHECK_NEAR(brine_freezes_k(0), 273.15, 1e-9);
+        CHECK_NEAR(brine_freezes_k(0.25), 215.6, 1.0);
+        CHECK_NEAR(brine_freezes_k(0.294), 193.7, 2.5);
+        CHECK_NEAR(brine_freezes_k(0.33), 176, 1.0);
+        CHECK_NEAR(brine_boils_k(0.25, 373.15), 310.9, 1.0);
+        const auto of = [](const std::string &rest) {
+            return physical_world("[body]\nradius_km = 5200\ngravity = 6\n[star]\ninsolation = 0.4\n[composition]\natmosphere_bar = 1.5\n" + rest + "\n");
+        };
+        const World plain = of("atmosphere = \"n2\"\nwater = 1.2"), brine = of("atmosphere = \"n2\"\nwater = 1.2\nammonia = 0.25");
+        const auto p = rocky_description(plain).values, d = rocky_description(brine).values;
+        CHECK(p.at("mean_k") < 245 && !p.count("ammonia"));
+        CHECK(d.at("mean_k") > 275 && d.at("mean_k") < 300 && d.at("life") == 0 && d.at("water_km") == 1.2);
+        CHECK(d.at("boiling_k") > d.at("mean_k") + 60 && d.at("daily_swing_k") == p.at("daily_swing_k"));
+        CHECK(brine_shift_k(of("atmosphere = \"n2\"\nammonia = 0.25")) == 0);   // dry: nothing to keep liquid
+        CHECK(doubts(brine).empty());
+        CHECK(doubts(of("atmosphere = \"co2\"\nwater = 1.2\nammonia = 0.25")).size() == 1);
+        std::fprintf(stderr, "ammonia: %.0f of water's degrees, boils at %.0f\n", d.at("mean_k"), d.at("boiling_k"));
+    }
+    {
         // colour_follows_the_ground: no iron no rust, too cold no rust, organics under a cold methane air
         const std::string at = "[body]\nradius_km = 3390\ngravity = 3.71\n[star]\ninsolation = ";
         const auto of = [&](const std::string &light, const std::string &comp) {
@@ -605,6 +625,7 @@ void draws()
     CHECK(draw_world(7).text == draw_world(7).text);   // draw_same_seed_same_text
     CHECK(draw_world(7).text != draw_world(8).text);
     std::map<DrawClass, int> count;
+    int brines = 0;
     int forced = 0, needs_air = 0, bare = 0, partly = 0, full = 0, between = 0, ringed = 0;
     auto num = [](const World &w, const char *k, double d) {
         auto it = w.numbers.find(k);
@@ -650,13 +671,17 @@ void draws()
             CHECK(q > 0.005);
         }
         if (d.cls == DrawClass::Wet) {   // draw_wet_is_temperate
-            const double t = mean_surface_k(w);   // under its own gas
+            const double shift = brine_shift_k(w), t = mean_surface_k(w) + shift;   // under its own gas; in water's degrees
             CHECK(t >= 260 && t <= 330);
+            brines += shift > 0;
+            CHECK(shift == 0 || (doubts(w).empty() && num(w, "composition.ammonia", 0) >= 0.08));
         }
         if (d.cls == DrawClass::Icy)   // draw_icy_is_cold
             CHECK(mean_surface_k(S, 0) < 190);
     }
     CHECK(forced * 20 < needs_air);
+    std::fprintf(stderr, "draw: %d wet worlds with ammonia\n", brines);
+    CHECK(brines > count[DrawClass::Wet] / 12 && brines < count[DrawClass::Wet] / 4);
     for (const auto &[cls, n] : count) {   // draw_classes_balanced
         std::fprintf(stderr, "draw: %s %d\n", class_name(cls), n);
         CHECK(n >= 180 && n <= 340);

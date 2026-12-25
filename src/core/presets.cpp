@@ -42,6 +42,9 @@ const std::vector<Preset> &presets()
         {"icy.methane", "Methane seas and rivers under an orange haze, like a wetter Titan (haze = 0 to see them).",
          "[body]\nradius_km = 2575\ndensity = 1.88\ntidally_locked = false\n[star]\ninsolation = 0.011\n"
          "[composition]\natmosphere = \"n2\"\natmosphere_bar = 1.5\nmethane = 0.3\n"},
+        {"icy.ammonia", "Seas kept from freezing by ammonia, 40 K too cold for water, on a grey frosted world.",
+         "[body]\nradius_km = 5200\ndensity = 4.2\nrotation_hours = 30\ntidally_locked = false\n[star]\ninsolation = 0.4\n"
+         "[composition]\natmosphere = \"n2\"\natmosphere_bar = 1.5\nwater = 1.2\nammonia = 0.25\n"},
         {"veiled.acid", "A furnace under white acid cloud, like Venus.",
          "[body]\nradius_km = 6050\ndensity = 5.24\nrotation_hours = 2800\ntidally_locked = false\n[star]\ninsolation = 1.9\n"
          "[composition]\natmosphere = \"co2\"\natmosphere_bar = 92\n"},
