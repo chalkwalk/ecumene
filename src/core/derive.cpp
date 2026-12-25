@@ -112,6 +112,7 @@ constexpr double WEATHERED_GYR = 0.5;   // rock ground to dust, rusted and leach
 constexpr double ROCK_ALBEDO = 0.12, ICE_ALBEDO = 0.1, DUST_ALBEDO = 0.12, COLD_ICE_ALBEDO = 0.25, COLD_ICE_K = 105,
                  SHELL_ALBEDO = 0.55;
 // Caps: frost at the poles of a dry world with some air (Mars's CO2 and water).
+constexpr double AIR_FROST_BAR = 1e-6;   // an air this thin still moves its own frost about (Pluto's, Triton's)
 constexpr double FROST_K = 200, FROST_SPAN_K = 40, CAPS_AIR_BAR = 0.001, CAPS_DRY_KM = 0.2;
 constexpr double CLOUDS_MAX = 0.6, CLOUDS_WET_KM = 0.5, CLOUDS_AIR_BAR = 0.3;
 constexpr double STORMS_MAX = 2, STORMS_THICK_BAR = 0.5;
@@ -313,9 +314,20 @@ std::map<std::string, double> derive_rock_knobs(const World &world)
             mu += 0.01;
         k["caps"] = mu <= -1 ? 0 : std::clamp(-std::asin(std::clamp(mu, -1.0, 1.0)) * 180 / M_PI, 3.0, 89.0);
     } else {
-        k["caps"] = bar > CAPS_AIR_BAR && water < CAPS_DRY_KM && pole_k < FROST_K
-                        ? 90 - 30 * smooth01((FROST_K - pole_k) / FROST_SPAN_K)
-                        : 0;
+        // Water's frost gathers at the poles only where it is warm enough to
+        // travel there: past ~120 K ice stays put wherever it lies.
+        const double water_frost = bar > CAPS_AIR_BAR && water < CAPS_DRY_KM && pole_k < FROST_K
+                                       ? 30 * smooth01((FROST_K - pole_k) / FROST_SPAN_K) * smooth01((t_air - 110) / 40)
+                                       : 0;
+        // The air's own: down to where the ground is as warm as its frost point.
+        double air_frost = 0;
+        if (const double point = condenses_k(gas_of(world), bar); bar > AIR_FROST_BAR && *gas_of(world).name && water < CAPS_DRY_KM) {
+            const double hadley = hadley_edge_deg(spin(world).rotation_h, ins);
+            while (air_frost < 80 && surface_k_at(t_air, hadley, std::sin((90 - air_frost) * M_PI / 180)) < point)
+                air_frost += 0.5;
+        }
+        const double frost = std::max(water_frost, air_frost);
+        k["caps"] = frost > 0.5 ? 90 - frost : 0;
     }
     k["clouds"] = CLOUDS_MAX * smooth01(water / CLOUDS_WET_KM) * smooth01(bar / CLOUDS_AIR_BAR);
     k["dust_storms"] = std::round(STORMS_MAX * dust * (1 - smooth01(bar / STORMS_THICK_BAR)));

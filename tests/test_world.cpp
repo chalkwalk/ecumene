@@ -417,6 +417,20 @@ void ice_air_water()
     ch4.replace(ch4.find("co2"), 3, "ch4");
     CHECK(K(ch4).at("rust") == 0);
     {
+        // air_that_stands: a drawn world's air never lies frozen by its own count
+        int frozen = 0;
+        for (uint32_t seed = 0; seed < 400; seed++)
+            for (const std::string &m : doubts(settled(parse_world(draw_world(seed).text, "x"))))
+                frozen += m.find("can't stay up") != std::string::npos;
+        CHECK(frozen == 0);
+        // caps_of_the_air's_own_frost: nitrogen at 38 K lies on the poles; bare ice as cold has nothing to move
+        const auto cold = [](const char *bar) {
+            return K(std::string("[body]\nradius_km = 1200\ngravity = 0.62\ntidally_locked = false\n[star]\ninsolation = 0.00066\n"
+                                 "[composition]\natmosphere = \"n2\"\natmosphere_bar = ") + bar + "\n").at("caps");
+        };
+        CHECK(cold("0.00001") > 0 && cold("0") == 0);
+    }
+    {
         // nitrogen_clouds_are_water: a deep dry nitrogen sky has no deck, a wet one water's, never ammonia
         const auto deep = [](const char *gas, const char *water) {
             return physical_world(std::string("[body]\nradius_km = 7000\ngravity = 11\n[star]\ninsolation = 0.3\n[composition]\natmosphere_bar = 60\n"

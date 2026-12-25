@@ -80,7 +80,7 @@ Drawn draw_world(uint32_t seed)
     const char type = st < 0.40 ? 'M' : st < 0.65 ? 'K' : st < 0.85 ? 'G' : 'F';
     const int sub = int(std::round(rng.uniform(0, 9)));
     // The class.
-    const DrawClass cls = DrawClass(std::min(7, int(rng.uniform() * 8)));
+    DrawClass cls = DrawClass(std::min(7, int(rng.uniform() * 8)));
     Body b;
     auto rocky_size = [&](double r0, double r1, double rho0, double rho1) {
         b.r = rng.log_uniform(r0, r1);
@@ -211,6 +211,27 @@ Drawn draw_world(uint32_t seed)
     bool locked = rng.chance(lock_chance(year, cls == DrawClass::Giant));
     if (cls == DrawClass::Volcanic && b.tidal > 0)
         locked = false;   // locked to its giant, not to the star
+    // Air no denser than its frost: what the coldest lasting place, a locked
+    // world's night or the mean, can't keep up lies frozen on the ground.
+    if (b.bar > 0 && b.gas != "h2" && cls != DrawClass::Giant) {
+        const Gas &gas_ = gas_of(b.gas);
+        // The ice sets the pressure, by its own temperature: less of it, nearer the
+        // pole and colder. (Its own stream, so it moves no other draw.)
+        Rng ice(uint64_t(seed) ^ 0x66726f7374ULL);   // "frost"
+        const double share = std::exp(ice.uniform(-3.0, 0.0));
+        for (int i = 0; i < 30; i++) {   // thinner air is colder air: down to a balance, or to none
+            const double mean = mean_surface_k(b.s, b.bar, gas_, b.g);
+            const double most = saturation_bar(gas_, locked ? locked_k(mean, b.bar, -1) : mean);
+            if (b.bar <= most)
+                break;
+            b.bar = share * most;
+        }
+        if (b.bar < 1e-7) {
+            b.bar = 0, b.haze = 0;
+            if (cls == DrawClass::Dusty || cls == DrawClass::Veiled)
+                cls = DrawClass::Airless;   // no air to carry dust, or to veil it
+        }
+    }
     const double rot = locked ? std::clamp(year * 24, 2.0, 6000.0)
                        : cls == DrawClass::Giant ? rng.uniform(8, 20)
                                                  : rng.log_uniform(8, 200);
