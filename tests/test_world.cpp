@@ -423,6 +423,12 @@ void ice_air_water()
             for (const std::string &m : doubts(settled(parse_world(draw_world(seed).text, "x"))))
                 frozen += m.find("can't stay up") != std::string::npos;
         CHECK(frozen == 0);
+        // ice_by_weight: as cold and as big, a light world is icy and a heavy one rock; Io is pale with sulfur
+        const auto cold_moon = [](const char *g, const char *tides) {
+            return K(std::string("[body]\nradius_km = 1800\ngravity = ") + g + "\ntidal_heating = " + tides + "\n[star]\ninsolation = 0.037\n");
+        };
+        CHECK(cold_moon("0.9", "0").at("ice") > 0.5 && cold_moon("1.45", "0").at("ice") > 0.5 && cold_moon("1.8", "0").at("ice") < 0.02);
+        CHECK(cold_moon("1.8", "1").at("albedo") > 0.5 && cold_moon("1.8", "0").at("albedo") < 0.2);
         // no_seas_in_a_vacuum: a hot airless world's water goes to a locked one's night, or to space
         const auto bare = [](const char *locked, const char *light) {
             return settled(parse_world(std::string("look = 1\n[body]\nradius_km = 2900\ngravity = 3.5\ntidally_locked = ") + locked +

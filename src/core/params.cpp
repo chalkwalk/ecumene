@@ -151,7 +151,7 @@ const std::vector<Param> &world_params()
          true},
         {"composition.ice", K::Number, "", 0, 1,
          "Ice in the crust, 0 rock to 1 ice. Default: from how cold the world is without air (the ice line), "
-         "less with tidal heating. Brightens the crust and softens its relief and craters.",
+         "less with tidal heating, and none where the world weighs too much to hold any (rock and iron). Brightens the crust and softens its relief and craters.",
          true},
 
         {"history.life", K::Number, "", 0, 1,

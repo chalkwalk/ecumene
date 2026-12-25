@@ -110,7 +110,7 @@ constexpr double TESSERA_EPISODIC = 0.08;
 constexpr double DUST_MAX = 0.9, DUST_AIR_BAR = 0.003, DUST_WET_KM = 0.3, DUST_THICK_BAR = 1, DUST_THICK_SPAN = 2;
 constexpr double WEATHERED_GYR = 0.5;   // rock ground to dust, rusted and leached of its salts, by this e-fold of the world's age
 constexpr double ROCK_ALBEDO = 0.12, ICE_ALBEDO = 0.1, DUST_ALBEDO = 0.12, COLD_ICE_ALBEDO = 0.25, COLD_ICE_K = 105,
-                 SHELL_ALBEDO = 0.55;
+                 SHELL_ALBEDO = 0.55, SULFUR_ALBEDO = 0.43;   // sulfur and its frost: Io's plains, ~0.55
 // Caps: frost at the poles of a dry world with some air (Mars's CO2 and water).
 constexpr double AIR_FROST_BAR = 1e-6;   // an air this thin still moves its own frost about (Pluto's, Triton's)
 constexpr double FROST_K = 200, FROST_SPAN_K = 40, CAPS_AIR_BAR = 0.001, CAPS_DRY_KM = 0.2;
@@ -205,6 +205,18 @@ double physical(const World &world, const char *key)
     return number(world, key, d == defaults.end() ? 0.0 : d->second);
 }
 
+// Whether a world's stated weight leaves room for ice, 1 to 0: Europa's 3.0
+// g/cc unsqueezed does, Io's 3.5 is rock and iron. Its own gravity squeezes
+// it, Earth by about a third (5.5 from 4.05), Mars by 7 %.
+double ice_by_weight(const World &world)
+{
+    if (!world.numbers.count("body.gravity") && !world.numbers.count("body.density"))
+        return 1;
+    const double g = surface_gravity(world), r = physical(world, "body.radius_km");
+    const double rho = 3 * g / (4 * M_PI * 6.674e-11 * r * 1e3) / 1000;
+    return 1 - smooth01((rho / (1 + 0.36 * g * r / (9.81 * 6371)) - 3.0) / 0.4);
+}
+
 std::map<std::string, double> derive_rock_knobs(const World &world)
 {
     std::map<std::string, double> k;
@@ -212,7 +224,8 @@ std::map<std::string, double> derive_rock_knobs(const World &world)
     const double tidal = physical(world, "body.tidal_heating");
     k["ice"] = world.numbers.count("composition.ice")
                    ? physical(world, "composition.ice")
-                   : ICE_MAX * smooth01((ICE_LINE_K - t0) / ICE_LINE_SPAN_K) * (1 - smooth01(tidal / ICE_LOST_TIDAL));
+                   : ICE_MAX * smooth01((ICE_LINE_K - t0) / ICE_LINE_SPAN_K) * (1 - smooth01(tidal / ICE_LOST_TIDAL)) *
+                         ice_by_weight(world);
 
     const double age = std::max(physical(world, "body.age_gyr"), 0.01);
     // What flows here: methane, where it can, does all that water does to the ground.
@@ -304,7 +317,7 @@ std::map<std::string, double> derive_rock_knobs(const World &world)
     // Ice left in the sun loses its frost and keeps its dirt, a dark lag, the
     // faster the warmer (Callisto's); cold ice stays paler; a shell the tides keep young is frost.
     k["albedo"] = std::min(0.8, ROCK_ALBEDO + ICE_ALBEDO * ice + COLD_ICE_ALBEDO * ice * smooth01((COLD_ICE_K - t0) / 25) +
-                                    SHELL_ALBEDO * shell + DUST_ALBEDO * dust);
+                                    SHELL_ALBEDO * shell + DUST_ALBEDO * dust + SULFUR_ALBEDO * sulfur);
     const double pole_k =
         surface_k_at(t_air, hadley_edge_deg(spin(world).rotation_h, ins), 1);
     if (spin(world).locked && (bar > CAPS_AIR_BAR || night_ice_km(world) > 0) && water < CAPS_DRY_KM) {
