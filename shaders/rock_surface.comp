@@ -38,8 +38,8 @@ layout(set = 2, binding = 1) uniform Surface {
     float uClimate;    // the water and climate layer's weight
     float uTmean;      // mean surface temperature, K
     float uHadley;     // the Hadley cell's edge, degrees of latitude (30 on Earth)
-    float uHeatOn;     // 0: the albedo of the same ground unheated, to set the mean albedo by (rocky.cpp)
-    float uCrust;      // the lava crust's albedo in this kernel's units (scaled to ~0.035 after)
+    float uHeatOn;     // 1: heat bakes, melts and lights the ground
+    float uCrust;      // the lava crust's albedo
     float uLapse;      // K a km of height: 6.5 under air like Earth's, none airless
     float uSurfaceKm;  // the world's mean surface height (sea surface over the sea), where T is uTmean's
     float uTilt;       // the equator-to-pole contrast over Earth's, from the obliquity (rock::seasons)
@@ -55,11 +55,13 @@ layout(set = 2, binding = 1) uniform Surface {
     float uDailySwing; // day to night at the equator, K
     float uLifeK;      // the world's mean temperature, which its life is tuned to (the model's)
     float uBoilK;      // water's boiling point at the surface; 0: no liquid at this pressure
-    float uIceOff;     // 1: the climate's snow and sea ice left off (the bare ground's albedo, for scaling)
-    float uIceTone;    // the snow's and sea ice's brightness against the ground's raw scale (their albedo ~0.7 once scaled)
+    float uGroundOnly; // 1: the dry ground alone, no ice, climate or heat (its mean sets uGround)
+    float uIceTone;    // snow's and ice's brightness (their albedo ~0.7)
     float uSheet;      // polar ice: its thickness 1 km in from its edge, km (rock_polar.glsl)
     float uPolarTurn;  // the angle its winds turn from downhill, radians
     float uLife;       // how far life covers what could bear it, 0 to 1
+    float uGround;     // the dry ground's scale: rock.albedo over its raw mean. All else is painted at its own albedo
+    float uSoilTone;   // a wet world's bare soil and rock against Earth's, from rock.albedo
 };
 
 float lat_of(vec3 d) { return degrees(asin(clamp(d.y, -1.0, 1.0))); }
@@ -194,28 +196,31 @@ vec3 climate_colour(vec3 d, uint i, float grain, float steep)
     float wet = clamp((rain * (0.5 + 0.5 * flood[i].x) * cl.y + monsoon) * uneven / demand + 0.30 * river + 0.55 * delta, 0.0, 1.0);
 
     float s1 = fbm(d + vec3(3.3), 1.8, 5, 0.55), s2 = fbm(d - vec3(5.2), 2.6, 5, 0.55);
-    vec3 soil = mix(vec3(0.80, 0.61, 0.36), vec3(0.62, 0.32, 0.14), smooth01(0.3 + 1.6 * s1));   // sand, red earth
-    soil = mix(soil, vec3(0.86, 0.82, 0.72), 0.7 * smooth01(2.2 * s2 - 0.45));                    // salt, limestone
+    // Every colour below is the material's own albedo, linear: desert sand
+    // ~0.38, laterite ~0.2, salt and limestone ~0.5, basalt ~0.15, steppe and
+    // savanna ~0.2, grass ~0.13, forest 0.05 to 0.08, the open sea ~0.05 (Coakley 2003).
+    vec3 soil = mix(vec3(0.48, 0.366, 0.216), vec3(0.34, 0.176, 0.077), smooth01(0.3 + 1.6 * s1));   // sand, red earth
+    soil = mix(soil, vec3(0.52, 0.49, 0.43), 0.7 * smooth01(2.2 * s2 - 0.45));                    // salt, limestone
     float desert_rock = 0.6 * smooth01(-2.2 * s2 - 0.45);
-    soil = mix(soil, vec3(0.36, 0.32, 0.28), desert_rock);                                        // dark rock
-    vec3 tundra_bare = vec3(0.28, 0.27, 0.22);   // cold rocky lichen/peat tundra, not tan desert
-    vec3 bare = mix(tundra_bare, soil, smooth01((T - 270.0) / 14.0));
+    soil = mix(soil, vec3(0.175, 0.155, 0.136), desert_rock);                                        // dark rock
+    vec3 tundra_bare = vec3(0.168, 0.162, 0.132);   // cold rocky lichen/peat tundra, not tan desert
+    vec3 bare = mix(tundra_bare, soil, smooth01((T - 270.0) / 14.0)) * uSoilTone;
     // Life is tuned to its world: its thresholds read the temperature against
     // the world's own mean (Earth's within 5 K reads as Earth's).
     float life_dt = uModel > 0.5 ? clamp(uLifeK - 288.0, -40.0, 30.0) : 0.0;
     life_dt = sign(life_dt) * max(abs(life_dt) - 5.0, 0.0);
     float Tl = T - life_dt;
-    vec3 grass = mix(vec3(0.24, 0.25, 0.18), vec3(0.50, 0.44, 0.24), smooth01((Tl - 272.0) / 14.0));   // tundra; steppe, savanna
-    grass = mix(grass, vec3(0.20, 0.28, 0.09), smooth01((wet - 0.35) / 0.2));                         // green grassland
-    vec3 forest = mix(vec3(0.035, 0.07, 0.05), vec3(0.045, 0.115, 0.035), smooth01((Tl - 278.0) / 10.0)); // boreal, temperate
+    vec3 grass = mix(vec3(0.144, 0.15, 0.108), vec3(0.25, 0.22, 0.12), smooth01((Tl - 272.0) / 14.0));   // tundra; steppe, savanna
+    grass = mix(grass, vec3(0.105, 0.15, 0.048), smooth01((wet - 0.35) / 0.2));                         // green grassland
+    vec3 forest = mix(vec3(0.028, 0.055, 0.038), vec3(0.036, 0.09, 0.028), smooth01((Tl - 278.0) / 10.0)); // boreal, temperate
     forest = mix(forest, vec3(0.02, 0.07, 0.018), smooth01((Tl - 292.0) / 6.0) * smooth01((wet - 0.7) / 0.2));   // rain forest
     grass = star_pigment(grass, false);
     forest = star_pigment(forest, true);
     forest *= 0.8 + 0.4 * smooth01(0.5 + fbm(d, 9.0, 3, 0.5));
     // Winter: grass to straw, broadleaf forest bare; conifers (the boreal) stay.
     float dormant = uSeasonOn * smooth01((277.0 - T_now) / 8.0);
-    grass = mix(grass, vec3(0.42, 0.36, 0.25), dormant);
-    forest = mix(forest, vec3(0.13, 0.11, 0.08), dormant * smooth01((T - 272.0) / 8.0));
+    grass = mix(grass, vec3(0.23, 0.20, 0.14), dormant);
+    forest = mix(forest, vec3(0.10, 0.085, 0.062), dormant * smooth01((T - 272.0) / 8.0));
     float treed = smooth01((wet - 0.45) / 0.25);
     vec3 plants = mix(grass, forest, treed);
     float veg = smooth01((Tl - 262.0) / 8.0) * smooth01(wet * 2.6 - 0.25);   // tundra down to ~-11 C
@@ -228,7 +233,7 @@ vec3 climate_colour(vec3 d, uint i, float grain, float steep)
         float frigid = smooth01((258.0 - uLifeK) / 10.0);
         treed *= (1.0 - 0.7 * hot_life) * (1.0 - cold_life);
         plants = mix(grass, forest, treed);
-        plants = mix(plants, star_pigment(vec3(0.40, 0.44, 0.36), false), hot_life);
+        plants = mix(plants, star_pigment(vec3(0.21, 0.235, 0.19), false), hot_life);
         vec3 mats = mix(vec3(0.05, 0.08, 0.035), vec3(0.05, 0.04, 0.03), frigid);   // dark green to black-brown
         plants = mix(plants, star_pigment(mats, false), cold_life);
         // Adapted life still needs its water liquid for part of the year,
@@ -249,7 +254,7 @@ vec3 climate_colour(vec3 d, uint i, float grain, float steep)
     // out sharply from lowland forests and grasslands below the snowline.
     float treel = 1.4 + 0.35 * fbm(d, 18.0, 4, 0.55);
     float alpine = max(steep, smooth01((h - max(uSea, uSurfaceKm) - treel) / 0.55));
-    vec3 mtn_rock = mix(vec3(0.18, 0.16, 0.15), vec3(0.44, 0.40, 0.36), grain);
+    vec3 mtn_rock = mix(vec3(0.11, 0.098, 0.092), vec3(0.265, 0.24, 0.216), grain) * uSoilTone;
     land = mix(land, mtn_rock, 0.90 * alpine);
     float snow = smooth01((264.0 - T) / 4.0);   // polar ice sheets and alpine snowfields
     // Steep wind-scoured alpine peaks shed snow near the snowline so dark rock ribs show through.
@@ -265,7 +270,6 @@ vec3 climate_colour(vec3 d, uint i, float grain, float steep)
         float frost = smooth01((263.0 - (T - 0.5 * uDailySwing)) / 6.0) * (1.0 - snow);
         land = mix(land, vec3(0.62, 0.62, 0.60), 0.35 * frost * veg);
     }
-    snow *= 1.0 - uIceOff;
     land = mix(land, vec3(0.95, 0.96, 0.97) * uIceTone, snow);
     // Fertile coastal delta marshland: deeper emerald-olive silt flats right at river mouths.
     land = mix(land, star_pigment(vec3(0.055, 0.14, 0.065), false) * (0.85 + 0.3 * grain), 0.55 * delta * (1.0 - snow) * uLife);
@@ -278,19 +282,19 @@ vec3 climate_colour(vec3 d, uint i, float grain, float steep)
     // dull green where the water is cold; silt clouds it near the coast.
     float shelf = 1.0 - smooth01(depth / 0.35);
     float tropic = smooth01((T_sea - 288.0) / 8.0);
-    vec3 shallow = mix(vec3(0.025, 0.11, 0.12), vec3(0.07, 0.30, 0.31), tropic);
+    vec3 shallow = mix(vec3(0.02, 0.085, 0.095), vec3(0.05, 0.215, 0.225), tropic);
     float silt = shelf * shelf * smooth01(0.3 + 1.2 * fbm(d + vec3(1.7), 5.0, 4, 0.55)) * (0.3 + 0.7 * flood[i].x);
     shallow = mix(shallow, vec3(0.09, 0.13, 0.09), 0.5 * silt);
     float reef = tropic * smooth01((ridge_reef(d) - 0.82) / 0.06) * smooth01(1.0 - abs(depth - 0.12) / 0.1) * uLife;   // corals
-    shallow = mix(shallow, vec3(0.16, 0.38, 0.34), 0.6 * reef);
+    shallow = mix(shallow, vec3(0.12, 0.28, 0.25), 0.6 * reef);
     // Past the shelf the floor is out of sight: sunlight fades within ~200 m
     // of water, so deep water's colour is its own. Clear and blue where the
     // surface is warm and starved (the gyres' deserts), greener where plankton
     // is fed from below: cold seas, and the cold currents' upwelling. Eddies stir it.
     float plankton = clamp(0.8 * smooth01((290.0 - T_sea) / 16.0) + 0.8 * cl.w + 0.35 * fbm(d - vec3(6.4), 5.0, 6, 0.6), 0.0, 1.0) * uLife;
-    vec3 open_sea = mix(vec3(0.004, 0.025, 0.110), vec3(0.007, 0.044, 0.105), plankton);
+    vec3 open_sea = mix(vec3(0.008, 0.044, 0.125), vec3(0.013, 0.060, 0.112), plankton);
     vec3 ocean = mix(open_sea, shallow, shelf * shelf);
-    float sea_ice = smooth01((268.0 - T_sea) / 8.0) * (1.0 - uIceOff);
+    float sea_ice = smooth01((268.0 - T_sea) / 8.0);
     ocean = mix(ocean, vec3(0.90, 0.92, 0.94) * uIceTone, sea_ice);
     float sea = smooth01(depth / 0.02);
     g_rough = mix(rough_land, mix(0.22, 0.46, sea_ice), sea);
@@ -470,6 +474,12 @@ vec3 albedo(vec3 d, uint i, float steep)
         float belt = smooth01((0.6 - abs(d.y)) / 0.35) * (0.55 + 0.45 * tanh(2.0 * fbm(d, 2.0, 5, 0.55)));
         c = mix(c, vec3(0.40, 0.21, 0.11), clamp(uTholins * belt, 0.0, 1.0) * (1.0 - fl.z));
     }
+    // Steep slopes on airless/cratered worlds stay fresh and slightly brighter
+    // (regolith slumping exposes unweathered rock on crater walls, as on Eros/Moon).
+    c *= 1.0 + 0.22 * steep * (1.0 - uClimate);
+    if (uGroundOnly > 0.5)
+        return c;
+    c *= uGround;
     if (uCaps > 0.0) {
         float lat = degrees(asin(clamp(d.y, -1.0, 1.0)));
         // Feathered, terrain-coupled cap edge: higher ground holds frost further
@@ -498,9 +508,6 @@ vec3 albedo(vec3 d, uint i, float steep)
     }
     if (uClimate > 0.0)
         c = mix(c, climate_colour(d, i, grain, steep), uClimate);
-    // Steep slopes on airless/cratered worlds stay fresh and slightly brighter
-    // (regolith slumping exposes unweathered rock on crater walls, as on Eros/Moon).
-    c *= 1.0 + 0.22 * steep * (1.0 - uClimate);
     // Heat: rock baked dark and fresh above ~500 K, then a crust of lava
     // over a melt from ~1150 K, broken by bright cracks, open where hottest.
     float heat = smooth01((uTmean - 500.0) / 500.0) * uHeatOn;

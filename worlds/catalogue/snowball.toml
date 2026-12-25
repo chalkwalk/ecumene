@@ -19,7 +19,6 @@ water = 2.8
 atmosphere_bar = 0.4
 
 [rock]
-albedo = 0.82
 craters = 0.01
 largest_basin = 300.0
 volcanism = 0.0
