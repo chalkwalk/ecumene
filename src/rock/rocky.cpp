@@ -153,6 +153,8 @@ const std::vector<RockParam> PARAMS = {
     {"cell_km", 30, 15, 50, 5, 200, true, false, true, "Size of the nitrogen sheet's convection cells, km."},
     {"tholins", 0, 0, 0, 0, 1, false, false, true,
      "Dark red-brown haze fallout over the low latitudes (Pluto's Cthulhu); fresh ice stays clean."},
+    {"organics", 0, 0, 0, 0, 1, false, false, true,
+     "Dust of brown organics fallen from a cold, reducing haze (Titan's dunes), in place of ground rock or ice."},
     {"continents", 0, 0, 0, 0, 1.5, false, false, true,
      "Plate tectonics: continental crust about 5 km above the ocean floors, raising ranges where plates meet."},
     {"erosion", 0, 0, 0, 0, 3, false, false, true,
@@ -1843,7 +1845,7 @@ BakedWorld bake_rocky(Device &device, const RockyDescription &desc, int size, Ro
             float model, season_step, daily_swing, life_k;
             float boil_k, ground_only, ice_tone, sheet;
             float polar_turn, life, ground, soil_tone;
-            float air_bar, star_disc, pad[2];
+            float air_bar, star_disc, organics, pad;
         } u = {float(R), float(d("iron")), float(d("mare_dark")), float(d("ice")), float(d("dust")), float(d("rust")),
                float(d("sulfur")), float(d("lineae")), float(d("chaos")), float(d("caps")), float(d("tholins")),
                float(rivers_on ? 1 : 0),
@@ -1855,7 +1857,7 @@ BakedWorld bake_rocky(Device &device, const RockyDescription &desc, int size, Ro
                float(d("daily_swing_k")), float(model_on ? st.climate_mean_k : 288.0),
                float(d("boiling_k")), 0, float(ICE_LOOK_ALBEDO / 0.95), float(sheet), float(polar_turn), float(d("life")), 1,
                float(std::clamp(d("albedo") / SOIL_ROCK_ALBEDO, 0.6, 1.5)), float(d("atmosphere_bar")),
-               float(std::clamp(0.00465 * std::sqrt(d("insolation")) * std::pow(5772 / d("star_temp_k"), 2), 0.001, 0.5)), {}};
+               float(std::clamp(0.00465 * std::sqrt(d("insolation")) * std::pow(5772 / d("star_temp_k"), 2), 0.001, 0.5)), float(d("organics")), 0};
         Kernel::Layout layout;
         layout.read_buffers = 8;
         layout.written = 7;

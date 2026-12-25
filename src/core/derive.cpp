@@ -286,7 +286,16 @@ std::map<std::string, double> derive_rock_knobs(const World &world)
     const double dust = DUST_MAX * weathered * smooth01(bar / DUST_AIR_BAR) * (1 - smooth01(water / DUST_WET_KM)) *
                         (1 - smooth01((bar - DUST_THICK_BAR) / DUST_THICK_SPAN));
     k["dust"] = dust;
-    k["rust"] = dust * oxidising(world);
+    // Rust wants iron (Mars's crust all of it), an oxidising air, and more warmth
+    // than an outer world's; the iron that hasn't rusted warms the rock's grey.
+    const double iron = crust_iron(world);
+    k["rust"] = dust * oxidising(world) * std::clamp(iron / 12, 0.0, 1.0) * smooth01((t_air - 100) / 80);
+    k["iron"] = std::clamp(0.025 * iron, 0.0, 0.6);   // the Moon's place 0.2
+    // Sunlight makes organics of methane in a cold reducing air, and they fall out.
+    const auto gas = world.texts.find("composition.atmosphere");
+    const bool methane = gas != world.texts.end() && gas->second == "ch4";
+    k["organics"] = (1 - oxidising(world)) * smooth01((160 - t_air) / 50) * smooth01(bar / DUST_AIR_BAR) *
+                    std::max(methane ? 1.0 : 0.0, smooth01(number(world, "composition.haze", 0) / 0.5));
     // Ice left in the sun loses its frost and keeps its dirt, a dark lag, the
     // faster the warmer (Callisto's); cold ice stays paler; a shell the tides keep young is frost.
     k["albedo"] = std::min(0.8, ROCK_ALBEDO + ICE_ALBEDO * ice + COLD_ICE_ALBEDO * ice * smooth01((COLD_ICE_K - t0) / 25) +

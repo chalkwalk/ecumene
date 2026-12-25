@@ -415,6 +415,17 @@ void ice_air_water()
     std::string ch4 = MARS;   // reducing_air_no_rust
     ch4.replace(ch4.find("co2"), 3, "ch4");
     CHECK(K(ch4).at("rust") == 0);
+    {
+        // colour_follows_the_ground: no iron no rust, too cold no rust, organics under a cold methane air
+        const std::string at = "[body]\nradius_km = 3390\ngravity = 3.71\n[star]\ninsolation = ";
+        const auto of = [&](const std::string &light, const std::string &comp) {
+            return K(at + light + "\n[composition]\natmosphere_bar = 0.05\n" + comp + "\n");
+        };
+        CHECK(of("0.43", "atmosphere = \"co2\"\ncrust_iron = 1").at("rust") < 0.15 * of("0.43", "atmosphere = \"co2\"\ncrust_iron = 18").at("rust"));
+        CHECK(of("0.001", "atmosphere = \"co2\"").at("rust") == 0);
+        CHECK(of("0.01", "atmosphere = \"ch4\"").at("organics") > 0.5 && of("0.43", "atmosphere = \"co2\"").at("organics") == 0);
+        CHECK_NEAR(of("1", "crust_iron = 8").at("iron"), 0.2, 1e-9);
+    }
     auto earth = K(EARTH);   // wet_world_no_caps
     CHECK(earth.at("caps") == 0 && earth.at("dust") < 0.05 && earth.at("erosion") > 0.9);
 

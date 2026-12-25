@@ -64,6 +64,7 @@ layout(set = 2, binding = 1) uniform Surface {
     float uSoilTone;   // a wet world's bare soil and rock against Earth's, from rock.albedo
     float uAirBar;     // the air's pressure at the surface
     float uStarDisc;   // the star's radius over its distance
+    float uOrganics;   // dust of brown organics, 0..1
 };
 
 float lat_of(vec3 d) { return degrees(asin(clamp(d.y, -1.0, 1.0))); }
@@ -428,8 +429,15 @@ vec3 albedo(vec3 d, uint i, float steep)
                        0.35 * steep;
         float cover = smooth01(0.5 + 0.75 * (budget - 0.5) + 0.22 * fine) * uDust * (1.0 - 0.85 * young);
         float tone = 0.8 + 0.4 * smooth01(0.5 + 0.8 * fbm(d, 2.5, 7, 0.62));
-        vec3 ox = (vec3(0.92, 0.47, 0.26) * uRust + vec3(0.9, 0.85, 0.78) * (1.0 - uRust)) * tone;
-        vec3 basalt = (vec3(0.17, 0.12, 0.095) * uRust + vec3(0.30, 0.28, 0.26) * (1.0 - uRust)) * (0.8 + 0.4 * grain);
+        // Dust is the ground worn fine: grey where the crust is poor in iron,
+        // tan and darker where rich (the Moon's 0.2 between), pale off an icy
+        // one; red where it rusts; brown under a haze of organics.
+        vec3 meal = mix(vec3(0.9, 0.85, 0.78) - vec3(0.25, 0.4, 0.6) * (uIron - 0.2), vec3(0.93, 0.95, 0.98), smooth01(uIce / 0.5));
+        meal = mix(meal, vec3(0.50, 0.33, 0.18), uOrganics);
+        vec3 bed = vec3(0.30, 0.28, 0.26) * (1.2 - uIron);
+        bed = mix(mix(bed, vec3(0.52, 0.52, 0.53), smooth01(uIce / 0.5)), vec3(0.22, 0.16, 0.10), uOrganics);
+        vec3 ox = (vec3(0.92, 0.47, 0.26) * uRust + meal * (1.0 - uRust)) * tone;
+        vec3 basalt = (vec3(0.17, 0.12, 0.095) * uRust + bed * (1.0 - uRust)) * (0.8 + 0.4 * grain);
         // The ground's own light and dark (maria, fresh and old craters) kept
         // as a tone on the basalt rather than mixed in grey.
         float under = clamp(dot(c, vec3(0.3333)), 0.0, 2.0);

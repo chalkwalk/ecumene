@@ -140,6 +140,7 @@
 | `rock.nitrogen` | number |  | 0 to 0.5 | Share of the world under a young, convecting nitrogen-ice sheet in the deepest basin (Pluto's Sputnik Planitia). |
 | `rock.cell_km` | number |  | 5 to 200 | Size of the nitrogen sheet's convection cells, km. |
 | `rock.tholins` | number |  | 0 to 1 | Dark red-brown haze fallout over the low latitudes (Pluto's Cthulhu); fresh ice stays clean. |
+| `rock.organics` | number |  | 0 to 1 | Dust of brown organics fallen from a cold, reducing haze (Titan's dunes), in place of ground rock or ice. |
 | `rock.continents` | number |  | 0 to 1.5 | Plate tectonics: continental crust about 5 km above the ocean floors, raising ranges where plates meet. |
 | `rock.erosion` | number |  | 0 to 3 | Rivers cutting valleys down to the sea, with rain gathered along the drainage (needs water). |
 | `rock.erodibility_contrast` | number |  | 0 to 1 | How much rock strength varies, at every scale: the rivers find the weak rock and carve structure from it. |
