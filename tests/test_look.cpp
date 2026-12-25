@@ -47,21 +47,26 @@ void monsoon(Device &device)
     each_texel(n, [&](std::size_t t, const Vec3 &d, double) {
         h[t] = lat_deg(d) > 12 || lon_deg(d) > 0 ? 0.5f : -3.0f;
     });
-    Buffer height(device, texels * 4), flood(device, texels * 16), climate(device, texels * 16);
-    height.upload(h);
+    Buffer height(device, texels * 4), near_sea(device, texels * 4), basins(device, texels * 4), flood(device, texels * 16), climate(device, texels * 16);
     struct {
         float sea, hadley, gyre, pad;
     } u = {0, 30, 0, 0};
     Kernel::Layout layout;
-    layout.read_buffers = 1;
+    layout.read_buffers = 3;
     layout.buffers = 2;
     layout.uniforms = 1;
     Kernel kernel(device, "rock_moisture", layout);
     Bindings b;
-    b.read_buffers = {&height};
+    b.read_buffers = {&height, &near_sea, &basins};
     b.buffers = {&flood, &climate};
     b.uniforms = {{&u, sizeof u}};
-    kernel.run_all_faces(b, n);
+    auto run = [&](const std::vector<float> &ground) {
+        height.upload(ground);
+        near_sea.upload(rock::detail::moisture_sea(ground, n, 0, rock::detail::MOISTURE_STEP_RAD));
+        basins.upload(rock::detail::moisture_sea(ground, n, 0, rock::detail::BASIN_LAND_RAD));
+        kernel.run_all_faces(b, n);
+    };
+    run(h);
     const std::vector<float> c = climate.read<float>();
     // Along 20 N: the monsoon's rain by degree of longitude.
     std::vector<double> sum(60, 0), count(60, 0);
@@ -85,8 +90,7 @@ void monsoon(Device &device)
     each_texel(n, [&](std::size_t t, const Vec3 &d, double) {
         h[t] = lon_deg(d) + 0.4 * lat_deg(d) > 0 ? 0.5f : -3.0f;
     });
-    height.upload(h);
-    kernel.run_all_faces(b, n);
+    run(h);
     const std::vector<float> m = flood.read<float>();
     double bumps = 0, count_ = 0;
     for (int j = 1; j + 1 < n; j++)
@@ -100,6 +104,47 @@ void monsoon(Device &device)
         }
     std::fprintf(stderr, "monsoon: moisture off its neighbours' mean by %.5f\n", bumps / count_);
     CHECK(bumps / count_ < 0.003);   // points counted wet or dry: 0.0037
+    // no_comb_past_islands: a strip of land narrower than the steps, in the
+    // westerlies' sea. Its lee is warmed and cooled evenly, however the steps fall on it.
+    each_texel(n, [&](std::size_t t, const Vec3 &d, double) {
+        h[t] = std::abs(lon_deg(d) + 0.4 * lat_deg(d) - 20) < 0.35 / std::cos(lat_deg(d) * M_PI / 180) ? 0.5f : -3.0f;
+    });
+    run(h);
+    const std::vector<float> k = climate.read<float>();
+    double rough = 0, among = 0;
+    for (int j = 1; j + 1 < n; j++)
+        for (int i = 1; i + 1 < n; i++) {
+            const Vec3 d = cube_texel_direction(4, i, j, n);
+            const double off = lon_deg(d) + 0.4 * lat_deg(d) - 20;
+            if (std::abs(lat_deg(d)) < 32 || off < 2 || off > 25)
+                continue;
+            const std::size_t t = std::size_t((4 * n + j) * n + i);
+            rough += std::abs(k[t * 4] - 0.5 * (k[(t - 1) * 4] + k[(t + 1) * 4])), among++;
+        }
+    std::fprintf(stderr, "monsoon: past a strip of land, warmth off its neighbours' mean by %.4f K\n", rough / among);
+    CHECK(rough / among < 0.05);
+    // no_comb_in_the_gyres: nor do the currents, with that strip and a
+    // continent beyond it (the ice's edge at sea follows them).
+    each_texel(n, [&](std::size_t t, const Vec3 &d, double) {
+        const double off = lon_deg(d) + 0.4 * lat_deg(d) - 20;
+        h[t] = std::abs(off) < 0.6 / std::cos(lat_deg(d) * M_PI / 180) || std::abs(lon_deg(d)) > 150 ? 0.5f : -3.0f;
+    });
+    u.gyre = 1;
+    b.uniforms = {{&u, sizeof u}};
+    run(h);
+    const std::vector<float> w = climate.read<float>();
+    double jump = 0, seen = 0;
+    for (int j = 1; j + 1 < n; j++)
+        for (int i = 1; i + 1 < n; i++) {
+            const Vec3 d = cube_texel_direction(4, i, j, n);
+            const double off = lon_deg(d) + 0.4 * lat_deg(d) - 20;
+            if (lat_deg(d) < 32 || off < 3 || off > 25)
+                continue;
+            const std::size_t t = std::size_t((4 * n + j) * n + i);
+            jump += std::abs(w[t * 4] - 0.5 * (w[(t - 1) * 4] + w[(t + 1) * 4])), seen++;
+        }
+    std::fprintf(stderr, "monsoon: with the gyres, warmth off its neighbours' mean by %.4f K\n", jump / seen);
+    CHECK(jump / seen < 0.05);
 }
 
 // locked_ice_frays: an ocean world that keeps one face to its star has its
@@ -181,7 +226,8 @@ void islands(Device &device, const std::string &worlds)
     const std::vector<float> round = box_faces(green, n, 17);
     each_texel(n, [&](std::size_t t, const Vec3 &, double a) {
         if (b.height[t * 4] / 1000 <= st.sea_level_km + 0.001) {
-            sea += a, shoals += a * (green[t] > 1.5f * round[t]);
+            // Pale over what the history left deep: a rim. (A shelf's pale water lies on its sediment.)
+            sea += a, shoals += a * (green[t] > 1.5f * round[t] && held.height[t] < st.sea_level_km - 0.3);
             return;
         }
         land += a;
@@ -516,6 +562,41 @@ void cracks()
 
 }   // namespace
 
+// polar_ice: a dry world's lasting ice is a dome a few km thick that buries the
+// craters under it, with dark troughs cut in it; away from it nothing changes.
+void polar(Device &device, const std::string &worlds)
+{
+    rock::RockyDescription d = rocky_description(load_world(worlds + "/twins/mars_twin.toml"));
+    d.values["salt"] = 0, d.values["clouds"] = 0, d.values["dust_storms"] = 0, d.values["caps"] = 76;
+    const int n = 256;
+    const BakedWorld iced = rock::bake_rocky(device, d, n);
+    d.values["caps"] = 0;
+    const BakedWorld bare = rock::bake_rocky(device, d, n);
+    double most = 0, moved = 0, far = 0, all = 0;
+    std::vector<float> white;   // the ice's brightness, near the poles
+    for (int f : {2, 3})   // the poles' faces
+        for (int j = 1; j + 1 < n; j++)
+            for (int i = 1; i + 1 < n; i++) {
+                const Vec3 v = cube_texel_direction(f, i, j, n);
+                const std::size_t t = std::size_t((f * n + j) * n + i) * 4;
+                const double lat = std::abs(lat_deg(v)), rise = (iced.height[t] - bare.height[t]) / 1000;
+                if (lat < 60)
+                    moved = std::max(moved, std::abs(rise)), far++;
+                if (lat < 83)
+                    continue;
+                most = std::max(most, rise), all++;
+                white.push_back(iced.albedo[t]);
+            }
+    std::sort(white.begin(), white.end());
+    const float clean = white[white.size() * 9 / 10];
+    const double dark = double(std::count_if(white.begin(), white.end(), [&](float v) { return v < 0.9f * clean; })) / all;
+    std::fprintf(stderr, "polar_ice: up to %.2f km thick, clean ice %.2f, dusty troughs over %.0f%%\n", most, double(clean),
+                 100 * dark);
+    CHECK(most > 2 && most < 9);
+    CHECK(clean > 0.6 && dark > 0.02 && dark < 0.5);   // at this size the troughs are half faded
+    CHECK(far > 0 && moved < 1e-3);
+}
+
 int main(int argc, char **argv)
 {
     const std::string worlds = argc > 1 ? argv[1] : "worlds", part = argc > 2 ? argv[2] : "";
@@ -549,6 +630,8 @@ int main(int argc, char **argv)
         clouds(*device, worlds);
     if (on("icy_craters"))
         icy_craters(*device, worlds);
+    if (on("polar"))
+        polar(*device, worlds);
     if (on("dust"))
         dust(*device, worlds);
     return test_result("look");

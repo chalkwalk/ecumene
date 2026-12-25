@@ -134,6 +134,10 @@ BakedWorld bake_rocky(Device &device, const RockyDescription &d, int size, Rocky
 namespace detail {
 // scipy's spline_filter along one periodic line, in place (for tests).
 void prefilter(double *v, int n, int stride);
+// The share of sea round each texel, averaged over `width_rad`:
+// a step of rock_moisture.comp's lines, or the breadth of land that turns a current.
+constexpr double MOISTURE_STEP_RAD = 0.012, BASIN_LAND_RAD = 0.0349;
+std::vector<float> moisture_sea(const std::vector<float> &h, int n, double sea_km, double width_rad);
 // The level, km, that holds water_km of water spread over the whole world
 // (area: each height's share of the sphere): the sea's, or an old sea's.
 double level_holding(const std::vector<float> &h, const std::vector<double> &area, double water_km);

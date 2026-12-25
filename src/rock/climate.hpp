@@ -13,6 +13,12 @@ namespace ecumene::rock {
 constexpr int CLIMATE_BANDS = 90;   // 2° each, south to north
 constexpr int CLIMATE_STEPS = 48;   // through the year
 
+// An ice age's push, beyond the ice's own: thinner greenhouse gases, dust and
+// lost plants took ~6 W/m2 from Earth at its last one (Köhler et al. 2010), over
+// the 2.1 W/m2 a kelvin the model radiates.
+constexpr double ICE_AGE_COOLING_K = 6 / 2.1;
+constexpr double ICE_AGE_MOST_KM = 0.2;   // water, over the world: past this the rain has frozen too, and no river cuts
+
 struct ClimateInput {
     double insolation = 1, obliquity_deg = 23.44, rotation_h = 24, atmosphere_bar = 1;
     double gravity = 9.81, mean_k = 288;   // mean_k: mean_surface_k(insolation, bar)
@@ -34,6 +40,10 @@ ClimateBands run_climate(const ClimateInput &in);
 double sheet_thickness_km(double half_width_km, double gravity);   // Nye 1951
 double land_ice_water_km(const ClimateBands &c, const std::vector<double> &land, double radius_km,
                          double gravity);   // the global water layer locked in land ice
+// The land's share of each band: the texels at or over `level`, each in its `band`.
+std::vector<double> land_by_band(const std::vector<float> &h, const std::vector<double> &area,
+                                 const std::vector<int> &band, double level);
+int climate_band(double sin_lat);   // the band a latitude lies in
 double band_lat_deg(int b);   // the band's centre, degrees
 
 }   // namespace ecumene::rock

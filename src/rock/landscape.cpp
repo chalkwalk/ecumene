@@ -30,6 +30,99 @@ uint32_t texel_at(const Vec3 &d, int n)
     return uint32_t((std::size_t(p.face) * std::size_t(n) + std::size_t(j)) * std::size_t(n) + std::size_t(i));
 }
 
+// What the rivers bring past a full stretch of shelf goes on: waves and
+// currents keep it moving to the nearest water deeper than their base, so
+// shelves build outward from the rivers' mouths. `spare`: what each sea texel
+// could not take, km3; `z`: the heights, filled here. Returns what left: onto a
+// floor that plates carry off, or with no room.
+double spread_offshore(const Grid &g, std::vector<double> &z, std::vector<double> &spare, const Rates &k)
+{
+    constexpr int ROUNDS = 40;   // each fills the nearest room; a full one's rest goes on in the next
+    constexpr uint32_t FAR = std::numeric_limits<uint32_t>::max();
+    constexpr double FULL_KM = 1e-6;
+    const std::size_t T = z.size();
+    const double base = k.sea_km - k.wave_base_km, deep = k.sea_km - k.trench_km;
+    double left = 0, gone = 0;
+    for (double v : spare)
+        left += v;
+    const double enough = 1e-6 * left;
+    // The room over a texel: up to the waves' base, no steeper than sediment
+    // stands above its deepest neighbour.
+    auto room = [&](uint32_t t) {
+        double top = base;
+        if (z[t] >= top)
+            return 0.0;
+        if (z[t] < deep)
+            return 1.0;   // it takes all that comes
+        const uint32_t *nb = &g.nb[std::size_t(t) * 8];
+        for (int q = 0; q < g.nbn[t]; q++)
+            top = std::min(top, z[nb[q]] + k.sea_slope * chord_km(g, t, nb[q]));
+        return top - z[t] > FULL_KM ? (top - z[t]) * g.area_km2[t] : 0.0;
+    };
+    std::vector<double> space(T, 0.0);
+    for (uint32_t t = 0; t < T; t++)
+        if (z[t] < k.sea_km)
+            space[t] = room(t);
+    std::vector<uint32_t> ring(T), line;
+    for (int round = 0; round < ROUNDS && left > enough; round++) {
+        // Steps to the nearest room, over the sea.
+        std::fill(ring.begin(), ring.end(), FAR);
+        line.clear();
+        for (uint32_t t = 0; t < T; t++)
+            if (space[t] > 0)
+                ring[t] = 0, line.push_back(t);
+        for (std::size_t i = 0; i < line.size(); i++) {
+            const uint32_t t = line[i];
+            for (int q = 0; q < g.nbn[t]; q++) {
+                const uint32_t u = g.nb[std::size_t(t) * 8 + std::size_t(q)];
+                if (ring[u] == FAR && z[u] < k.sea_km)
+                    ring[u] = ring[t] + 1, line.push_back(u);
+            }
+        }
+        // Farthest first, each passes all it holds toward the room.
+        left = 0;
+        std::vector<uint32_t> filled;
+        for (std::size_t i = line.size(); i-- > 0;) {
+            const uint32_t t = line[i], *nb = &g.nb[std::size_t(t) * 8];
+            if (spare[t] <= 0)
+                continue;
+            if (ring[t] == 0) {
+                if (z[t] < deep) {
+                    gone += spare[t];
+                    spare[t] = 0;
+                    continue;
+                }
+                const double laid = std::min(spare[t], space[t]);
+                z[t] += laid / g.area_km2[t];
+                spare[t] -= laid;
+                left += spare[t];
+                filled.push_back(t);
+                continue;
+            }
+            double out = 0;
+            for (int q = 0; q < g.nbn[t]; q++)
+                if (ring[nb[q]] < ring[t])
+                    out += 1 / chord_km(g, t, nb[q]);
+            for (int q = 0; q < g.nbn[t]; q++)
+                if (ring[nb[q]] < ring[t])
+                    spare[nb[q]] += spare[t] / (chord_km(g, t, nb[q]) * out);
+            spare[t] = 0;
+        }
+        for (uint32_t t : filled) {   // what was filled, and what it now holds up
+            space[t] = room(t);
+            for (int q = 0; q < g.nbn[t]; q++) {
+                const uint32_t u = g.nb[std::size_t(t) * 8 + std::size_t(q)];
+                if (z[u] < k.sea_km)
+                    space[u] = room(u);
+            }
+        }
+    }
+    left = 0;
+    for (double v : spare)   // no room left, or a landlocked water with none
+        left += v;
+    return gone + left;
+}
+
 }   // namespace
 
 Grid make_grid(int n, double radius_km)
@@ -282,6 +375,7 @@ void step(const Grid &g, std::vector<float> &h, std::vector<float> &sediment, co
     // and the sediment it passes on as alpha + beta * (its receiver's height).
     // alpha/beta hold, until a texel is reached, the sums over its children.
     r.to_sea_km3 = 0;
+    std::vector<double> spare;   // what the sea by the shore had no room for
     for (std::size_t q = T; q-- > 0;) {
         const uint32_t t = r.order[q], rcv = r.receiver[t];
         const double a = g.area_km2[t], ain = alpha[t], bin = beta[t];
@@ -321,7 +415,11 @@ void step(const Grid &g, std::vector<float> &h, std::vector<float> &sediment, co
                 d[t] = bo = 0;
             }
         }
-        if (rcv == t)
+        if (rcv == t && double(h[t]) < k.sea_km && ao > 0) {
+            if (spare.empty())
+                spare.assign(T, 0.0);
+            spare[t] = ao;
+        } else if (rcv == t)
             r.to_sea_km3 += ao;
         else {
             alpha[rcv] += ao;
@@ -331,6 +429,8 @@ void step(const Grid &g, std::vector<float> &h, std::vector<float> &sediment, co
     // Pass 2, from the outlets.
     for (uint32_t t : r.order)
         z[t] = c[t] + d[t] * (r.receiver[t] == t ? 0.0 : z[r.receiver[t]]);
+    if (!spare.empty())
+        r.to_sea_km3 += spread_offshore(g, z, spare, k);
 
     // Hillslopes: implicit diffusion over the land, Gauss-Seidel; they too
     // creep down to the shore, not to the sea's floor.

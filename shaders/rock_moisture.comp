@@ -22,6 +22,8 @@
 
 layout(local_size_x = 8, local_size_y = 8) in;
 layout(std430, set = 0, binding = 0) readonly buffer Height { float height[]; };   // km
+layout(std430, set = 0, binding = 1) readonly buffer Sea { float sea_share[]; };   // 0 land to 1 sea, averaged over a step
+layout(std430, set = 0, binding = 2) readonly buffer Basins { float basin[]; };   // the same, averaged over 2 degrees
 layout(std430, set = 1, binding = 0) buffer Flood { vec4 flood[]; };               // x: moisture (out)
 layout(std430, set = 1, binding = 1) writeonly buffer Climate { vec4 climate[]; };  // x: K warmer, y: rain's factor, z: monsoon rain, w: cold current (out)
 layout(set = 2, binding = 1) uniform Moisture {
@@ -31,22 +33,30 @@ layout(set = 2, binding = 1) uniform Moisture {
     float uLocked;   // 1: tidally locked, noon fixed at +x
 };
 
+// The height between texels, and the share of sea round a place, averaged over
+// as wide as the lines below step (moisture_sea in src/rock/rocky.cpp): a coast
+// or a narrow strip of land weighs the same however the steps fall on it.
+GRID_SAMPLER(h_between, height, float)
+GRID_SAMPLER(sea_near, sea_share, float)
+GRID_SAMPLER(basin_at, basin, float)
+
 float h_at(vec3 d) { return height[grid_index(grid_texel(d, size), size)]; }
 
 // How far, in radians of longitude, to the first land along d's latitude:
-// east (dir +1) or west (-1), found in 2-degree steps then narrowed by
-// halving. 4 (more than half round) if there is none.
+// east (dir +1) or west (-1), found in 1-degree steps then narrowed by
+// halving. Land here is mostly land over 2 degrees: a current runs on round a
+// lone island, and no step can miss what is broader. 4 (more than half round) if there is none.
 vec3 turn(vec3 d, float a) { return vec3(d.x * cos(a) + d.z * sin(a), d.y, -d.x * sin(a) + d.z * cos(a)); }
 
 float land_along(vec3 d, float dir)
 {
-    for (int k = 1; k <= 90; k++) {
-        float hi = float(k) * 0.0349;   // 2 degrees
-        if (h_at(turn(d, dir * hi)) >= uSea) {
-            float lo = hi - 0.0349;
-            for (int m = 0; m < 4; m++) {
+    for (int k = 1; k <= 180; k++) {
+        float hi = float(k) * 0.01745;
+        if (basin_at(turn(d, dir * hi), size) < 0.5) {
+            float lo = hi - 0.01745;
+            for (int m = 0; m < 5; m++) {
                 float mid = 0.5 * (lo + hi);
-                if (h_at(turn(d, dir * mid)) >= uSea)
+                if (basin_at(turn(d, dir * mid), size) < 0.5)
                     hi = mid;
                 else
                     lo = mid;
@@ -93,29 +103,6 @@ float gyre_k(vec3 d, vec3 north, float a, float H)
     }
     return uGyre * s / 5.0;
 }
-float sea_at(vec3 d) { return h_at(d) < uSea ? 1.0 : 0.0; }
-
-// The height between texels, for the lines traced below, and the share of a
-// stretch of line that lies under the sea, found between its ends: a
-// coast moves it evenly, where counting points would jump a whole step and
-// comb the land behind it.
-GRID_SAMPLER(h_between, height, float)
-float sea_share(vec3 p0, float h0, vec3 p1, float h1)
-{
-    bool wet0 = h0 < uSea, wet1 = h1 < uSea;
-    if (wet0 == wet1)
-        return wet0 ? 1.0 : 0.0;
-    float lo = 0.0, hi = 1.0;   // the coast, by halving: it may drop kilometres at once
-    for (int k = 0; k < 6; k++) {
-        float mid = 0.5 * (lo + hi);
-        if ((h_between(normalize(mix(p0, p1, mid)), size) < uSea) == wet0)
-            lo = mid;
-        else
-            hi = mid;
-    }
-    return wet0 ? hi : 1.0 - hi;
-}
-
 // Where the wind comes from, as a tangent direction: east and north parts.
 vec2 upwind(float lat)
 {
@@ -130,14 +117,10 @@ vec2 upwind(float lat)
 // The share of sea along a line from d, nearer counting more.
 float sea_along(vec3 d, vec3 dir, float step_, float decay)
 {
-    float s = 0.0, w = 0.0, last = h_between(d, size);
-    vec3 from = d;
+    float s = 0.0, w = 0.0;
     for (int k = 1; k <= 24; k++) {
-        vec3 q = normalize(d + step_ * float(k) * dir);
-        float h = h_between(q, size);
         float wk = exp(-float(k) / decay);
-        s += wk * sea_share(from, last, q, h);
-        last = h, from = q;
+        s += wk * sea_near(normalize(d + step_ * float(k) * dir), size);
         w += wk;
     }
     return s / w;
@@ -152,19 +135,15 @@ void main()
     vec3 e1 = normalize(cross(d, vec3(0.3, 0.9, 0.31)));
     vec3 e2 = cross(d, e1);
     const float RADII[5] = float[](0.02, 0.05, 0.1, 0.17, 0.26);
-    float sum = sea_at(d), weight = 1.0;
+    float sum = sea_near(d, size), weight = 1.0;
     for (int r = 0; r < 5; r++) {
         float w = 1.0 / (1.0 + float(r));
-        float last = 0.0;
-        vec3 back = d;
-        for (int k = 0; k <= 12; k++) {   // the share of each arc between two points
-            float a = (float(k) + 0.5 * float(r & 1)) * (2.0 * 3.14159265 / 12.0);
-            vec3 q = normalize(d + RADII[r] * (cos(a) * e1 + sin(a) * e2));
-            float h = h_between(q, size);
-            if (k > 0)
-                sum += w * sea_share(back, last, q, h), weight += w;
-            last = h, back = q;
+        int points = 12 << (r / 2);   // the wider rings need more
+        for (int k = 0; k < points; k++) {
+            float a = (float(k) + 0.5 * float(r & 1)) * (2.0 * 3.14159265 / float(points));
+            sum += w * sea_near(normalize(d + RADII[r] * (cos(a) * e1 + sin(a) * e2)), size) * 12.0 / float(points);
         }
+        weight += 12.0 * w;
     }
     float around = sum / weight;
 
@@ -185,14 +164,12 @@ void main()
         speed = smooth01(speed / 0.3);
     }
     float here = max(h_at(d) - uSea, 0.0);
-    float fetch = 0.0, fetch_weight = 0.0, barrier = 0.0, near = here, last = h_between(d, size);
-    vec3 before = d;
+    float fetch = 0.0, fetch_weight = 0.0, barrier = 0.0, near = here;
     for (int k = 1; k <= 32; k++) {
         vec3 q = normalize(d + 0.01 * float(k) * from);
         float h = h_between(q, size);
         float wk = exp(-float(k) / 15.0);
-        fetch += wk * sea_share(before, last, q, h);
-        last = h, before = q;
+        fetch += wk * sea_near(q, size);
         fetch_weight += wk;
         barrier = max(barrier, (h - uSea) * exp(-float(k) / 25.0));
         if (k == 5)

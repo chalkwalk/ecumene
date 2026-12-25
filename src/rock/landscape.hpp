@@ -34,7 +34,7 @@ struct Routing {
     std::vector<uint32_t> order;       // every texel after its receiver
     std::vector<double> wet_km2;       // rain times area, gathered down the tree
     std::vector<double> lake_level;    // the water surface over a texel, km; -inf where there is none
-    double to_sea_km3 = 0;             // set by step(): sediment that left at the outlets
+    double to_sea_km3 = 0;             // set by step(): sediment that left: down with the deep floor, or with no sea to hold it
 };
 
 // Descent, with closed basins joined into one tree by their spill passes
@@ -54,10 +54,15 @@ struct Rates {
     double D_km2_myr = 20;   // hillslope diffusion
     double sea_km = 0;
     double wave_base_km = 0.1;   // sediment in the sea settles up to this far below its surface
+    // Sediment that slides onto a floor this far under the sea is gone: the floor takes it
+    // down (history.cpp). By default no floor does.
+    double trench_km = 1e9;
+    double sea_slope = 0.05;     // and stands no steeper than this under it (continental slopes: ~3 degrees)
 };
 
 // One step: uplift, stream power with deposition solved exactly on the tree
-// (n = 1), sediment settling in lakes and the sea, then hillslope diffusion.
+// (n = 1), sediment settling in lakes and the sea (what a full stretch of shelf
+// can't take goes on past its edge), then hillslope diffusion.
 // `sediment` is the loose cover's thickness, km.
 void step(const Grid &g, std::vector<float> &h, std::vector<float> &sediment, const std::vector<float> &uplift_km_myr,
           const std::vector<float> &erodibility, const std::vector<float> &rain, const Rates &k, Routing &r);

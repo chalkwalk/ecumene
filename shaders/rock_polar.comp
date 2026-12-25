@@ -1,0 +1,48 @@
+#version 450
+// A dry world's polar caps, as ground: each a dome of ice as thick as ice of its
+// width stands (Nye 1951; src/rock/climate.cpp's sheet_thickness_km), over the
+// craters and hills it has buried, with the wind's troughs cut in it.
+#extension GL_GOOGLE_include_directive : require
+#define ROCK_LATTICE_BINDING 0
+#include "cube.glsl"
+#include "face.glsl"
+#include "grid.glsl"
+#include "rock_cap.glsl"
+#include "rock_noise.glsl"
+#include "rock_polar.glsl"
+
+layout(local_size_x = 8, local_size_y = 8) in;
+layout(std430, set = 0, binding = 1) readonly buffer Before { float before[]; };   // km, the ground under the ice
+layout(std430, set = 1, binding = 0) writeonly buffer Height { float height[]; };  // km
+layout(set = 2, binding = 1) uniform Polar {
+    float uR;       // km
+    float uCaps;    // the cap's edge, degrees of latitude
+    float uSheet;   // the ice's thickness 1 km in from its edge, km
+    float uTurn;    // the wind's angle from downhill, radians
+};
+
+float ground_at(vec3 d) { return before[grid_index(grid_texel(d, size), size)]; }
+
+void main()
+{
+    ivec3 t = ivec3(gl_GlobalInvocationID.xy, int(gl_WorkGroupID.z));
+    if (any(greaterThanEqual(t.xy, ivec2(size))))
+        return;
+    uint i = grid_index(t, size);
+    vec3 d = grid_dir(t, size);
+    float limit = polar_limit(d, uCaps), into = polar_into(d, limit);
+    height[i] = before[i];
+    if (into <= 0.0)
+        return;
+    float thick = uSheet * sqrt(into * radians(1.0) * uR);
+    // The bed the ice has levelled: the ground's mean out to twice the ice's reach over it.
+    vec3 east = normalize(cross(vec3(0.0, 1.0, 0.0), d) + vec3(1e-6, 0.0, 0.0)), north = cross(d, east);
+    float bed = before[i] / 49.0;
+    for (int q = 0; q < 4; q++)
+        for (int k = 0; k < 12; k++) {
+            float b = (float(k) + 0.25 * float(q)) * (2.0 * 3.14159265 / 12.0), r = 45.0 * float(q + 1);
+            bed += ground_at(normalize(d + r / uR * (cos(b) * east + sin(b) * north))) / 49.0;
+        }
+    float cut = polar_trough(d, limit, uR, uSheet, uTurn, uR * 1.5707963 / float(size));
+    height[i] = max(before[i], bed + thick * (1.0 - 0.2 * cut));   // Mars's: some 500 m deep in 3 km
+}

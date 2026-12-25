@@ -65,7 +65,7 @@ uint64_t fnv(const std::vector<float> &v, uint64_t h = 1469598103934665603ull)
 }
 
 // The Moon at 96 before the climate stage (no water: untouched by it).
-constexpr uint64_t CLIMATE_OFF_GOLDEN = 0x635ccc86d2882acfull;   // maria by batches, at one level against the ground (was 0x009c26d2cc3f7ee9: impacts in time, Task 6: gardening by size, craters to a texel (Task 4: 0xc569f4b01db4fad5; Task 2: 0xdd39aacf2649051e; was 0x4faec2bed5e31d3a))
+constexpr uint64_t CLIMATE_OFF_GOLDEN = 0x60cc514ff4564189ull;   // the caps' code moved the albedo's rounding (4e-7 of it; was 0x635ccc86d2882acf: maria by batches, at one level against the ground (was 0x009c26d2cc3f7ee9: impacts in time, Task 6: gardening by size, craters to a texel (Task 4: 0xc569f4b01db4fad5; Task 2: 0xdd39aacf2649051e; was 0x4faec2bed5e31d3a)))
 
 // The mean luminance of the land texels mostly under plants (grass and forest).
 double plant_luminance(const BakedWorld &w)
@@ -774,18 +774,21 @@ void lid_tests(Device &device, const std::string &worlds)
     }
 }
 
-void climate_tests(Device &device, const std::string &worlds, const BakedWorld &moon96)
+// `alone`: the climate's own checks, without the other parts.
+void climate_tests(Device &device, const std::string &worlds, const BakedWorld &moon96, bool alone = false)
 {
-    lid_tests(device, worlds);
-    longitude_tests(device, worlds);
-    held_history_tests(device, worlds);
-    review_fix_tests(device, worlds);
-    impacts_tests(device, worlds);
-    carve_tests(device, worlds);
-    wear_tests(device, worlds);
-    lake_tests(device, worlds);
-    storm_tests(device, worlds);
-    life_tests(device, worlds);
+    if (!alone) {
+        lid_tests(device, worlds);
+        longitude_tests(device, worlds);
+        held_history_tests(device, worlds);
+        review_fix_tests(device, worlds);
+        impacts_tests(device, worlds);
+        carve_tests(device, worlds);
+        wear_tests(device, worlds);
+        lake_tests(device, worlds);
+        storm_tests(device, worlds);
+        life_tests(device, worlds);
+    }
     const uint64_t h = fnv(moon96.normal, fnv(moon96.height, fnv(moon96.albedo)));
     std::fprintf(stderr, "climate_off_unchanged: hash %016llx\n", (unsigned long long)h);
     CHECK(h == CLIMATE_OFF_GOLDEN);
@@ -921,6 +924,17 @@ int main(int argc, char **argv)
         return g_failures ? 1 : 77;
     }
     std::fprintf(stderr, "rocky: on %s (%s)\n", device->name().c_str(), device->driver().c_str());
+    // Parts, which ctest runs apart (CMakeLists.txt): base is all that no other holds. None: everything.
+    const std::string part = argc > 2 ? argv[2] : "";
+    if (part == "wear") {
+        wear_tests(*device, argv[1]);
+        storm_tests(*device, argv[1]);
+        return test_result("rocky wear");
+    }
+    if (part == "craters") {
+        impacts_tests(*device, argv[1]);
+        return test_result("rocky craters");
+    }
     const bool only_climate = argc > 2 && std::string(argv[2]) == "climate";
     if (argc > 2 && std::string(argv[2]) == "impacts") {
         impacts_tests(*device, argv[1]);
@@ -956,8 +970,8 @@ int main(int argc, char **argv)
     const int size = 96;
     rock::RockyStats levelled, serial;
     BakedWorld a = rock::bake_rocky(*device, moon(), size, &levelled);
-    if (only_climate) {
-        climate_tests(*device, argv[1], a);
+    if (only_climate || part == "model") {
+        climate_tests(*device, argv[1], a, part == "model");
         return test_result("rocky climate");
     }
     rock::RockyDescription one = moon();
@@ -1083,7 +1097,8 @@ int main(int argc, char **argv)
                     {"largest_basin", 300}, {"volcanism", 0}, {"rays", 0}, {"roughness", 0.6},
                     {"iron", 0.3}, {"continents", 1}, {"water_km", 2.7}, {"insolation", 1}, {"atmosphere_bar", 1}};
     rock::RockyStats es;
-    BakedWorld e1 = rock::bake_rocky(*device, earth, 96, &es), e2 = rock::bake_rocky(*device, earth, 96);
+    rock::History past;
+    BakedWorld e1 = rock::bake_rocky(*device, earth, 96, &es, false, &past), e2 = rock::bake_rocky(*device, earth, 96);
     CHECK(e1.height == e2.height && e1.albedo == e2.albedo);
     std::fprintf(stderr, "rocky: earth-like at 96: sea level %.2f km, %.0f%% under water\n", es.sea_level_km,
                  100 * es.ocean_share);
@@ -1091,12 +1106,13 @@ int main(int argc, char **argv)
     CHECK(std::abs(e1.height_min_m - es.sea_level_km * 1000) < 1.0);
     // (The deep sea's colour is test_look's deep_sea_opaque: light fades within ~200 m.)
 
-    // The belts follow the day's length: a slow spinner's climate differs,
-    // its height does not.
+    // The belts follow the day's length: a slow spinner's climate differs, and
+    // on the same history its height does not. (Left to its own it would: the
+    // spin moves the climate, so how far the sea falls in the ice ages.)
     rock::RockyDescription slow = earth;
     slow.values["rotation_h"] = 600;
     rock::RockyStats spun_st;
-    BakedWorld spun = rock::bake_rocky(*device, slow, 96, &spun_st);
+    BakedWorld spun = rock::bake_rocky(*device, slow, 96, &spun_st, false, &past);
     {
         // The terrain, not the sea's surface: land ice moves the sea (the climate model).
         const float top = float(std::max(spun_st.sea_level_km, es.sea_level_km) * 1000) + 1.0f;
@@ -1332,6 +1348,7 @@ int main(int argc, char **argv)
     CHECK(refused);
     CHECK(rocky_small.note.find("seen through") == std::string::npos);
 
-    climate_tests(*device, argv[1], a);
+    if (part != "base")
+        climate_tests(*device, argv[1], a);
     return test_result("rocky");
 }

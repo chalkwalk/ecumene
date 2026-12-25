@@ -3,11 +3,14 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdio>
+#include <cstdlib>
 #include <unordered_map>
 
 #include "core/cube.hpp"
 
 #include "rock/basement.hpp"
+#include "rock/climate.hpp"
 #include "rock/lid.hpp"
 #include "rock/plates.hpp"
 #include "rock/rocky.hpp"
@@ -21,6 +24,11 @@ constexpr int DRY_BROAD_EVERY = 8;   // steps between a dry world's broad height
 constexpr int STEPS = 300;
 constexpr int SEA_EVERY = 20;
 constexpr int CASCADE_STEPS = 15;
+// The ocean floor, past the continents' slopes, doesn't fill. Plates take
+// it, and what lands on it, down their trenches; without them, the mantle that flows in to lift a
+// worn continent (the support below) leaves from under the floor, which sinks by as much.
+constexpr double FLOOR_SHARE = 0.6;   // of the median depth of the sea (Earth: past ~2.5 km of 4.2)
+constexpr double ICE_AGES_MYR = 2.6;      // how long the ice ages have come and gone (the Quaternary)
 constexpr double K = 0.5;                 // stream power, per Myr
 constexpr double G = 1;                   // deposition
 constexpr double D_KM2_MYR = 20;          // hillslope diffusion
@@ -49,6 +57,39 @@ double rain_belts(double lat_deg, double H)
 double sea_level(const Grid &g, const std::vector<float> &h, double water_km)
 {
     return water_km > 0 ? detail::level_holding(h, g.area_km2, water_km) : NO_SEA;
+}
+
+// The sea's level, and its level in an ice age, by the ice each keeps on land.
+struct Seas {
+    double now = NO_SEA, low = NO_SEA;
+    double floor_km = 1e9;   // how far under the sea its floor begins, past the slopes
+};
+
+Seas sea_levels(const Grid &g, const std::vector<float> &h, double water_km,
+                const std::function<LandIce(const std::vector<double> &)> &land_ice)
+{
+    Seas s;
+    s.now = s.low = sea_level(g, h, water_km);
+    if (water_km <= 0)
+        return s;
+    std::vector<float> under;
+    for (float v : h)
+        if (v < s.now)
+            under.push_back(float(s.now - v));
+    if (!under.empty()) {
+        std::nth_element(under.begin(), under.begin() + std::ptrdiff_t(under.size() / 2), under.end());
+        s.floor_km = FLOOR_SHARE * under[under.size() / 2];
+    }
+    if (!land_ice)
+        return s;
+    std::vector<int> band(h.size());
+    for (std::size_t t = 0; t < h.size(); t++)
+        band[t] = climate_band(g.dir[t].y);
+    const LandIce ice = land_ice(land_by_band(h, g.area_km2, band, s.now));
+    if (ice.now_km > 0)
+        s.now = sea_level(g, h, water_km - ice.now_km);
+    s.low = ice.cold_km > ice.now_km ? sea_level(g, h, water_km - ice.cold_km) : s.now;
+    return s;
 }
 
 // One averaging pass over each texel and its neighbours (across face edges).
@@ -200,7 +241,8 @@ void run(const Grid &g, std::vector<float> &h, std::vector<float> &sediment, std
          const std::vector<float> &rain, const std::vector<float> &erod, double water_km, double highest_km,
          uint32_t seed, int steps, double dt, double &sea, Uplift uplift_at, RockState &state, double t0_myr,
          const Tectonics *tec, const std::vector<Carve> *carves = nullptr, std::vector<Carved> *carved = nullptr,
-         std::vector<float> *lowered = nullptr, std::vector<float> *buried = nullptr)
+         std::vector<float> *lowered = nullptr, std::vector<float> *buried = nullptr,
+         const std::function<LandIce(const std::vector<double> &)> &land_ice = {})
 {
     const std::size_t T = h.size();
     std::vector<float> up(T), arc(T, 0), rain_rel(T, 0);
@@ -217,6 +259,8 @@ void run(const Grid &g, std::vector<float> &h, std::vector<float> &sediment, std
             rain_rel[t] = float(rain[t] / mean_rain);
     const bool dry = mean_rain <= 0 && water_km <= 0;
     std::vector<float> broad;
+    Seas seas;
+    bool icy = false;
     for (int s = 0; s < steps; s++) {
         const double now = t0_myr + s * dt;
         if (carves) {   // the craters that land in this step
@@ -236,8 +280,17 @@ void run(const Grid &g, std::vector<float> &h, std::vector<float> &sediment, std
             if (any)
                 compensate(g, standing, carved_delta);
         }
-        if (s % SEA_EVERY == 0)
-            sea = sea_level(g, h, water_km);
+        // The ice ages come last: the sea stands low while rivers cut down to
+        // it across the bared shelf, and its return drowns their valleys.
+        // (`sea` goes back to today's at the end.)
+        const bool ice_ages = now + 0.5 * dt >= SPAN_MYR - ICE_AGES_MYR;
+        if (s % SEA_EVERY == 0 || (ice_ages && !icy)) {
+            seas = sea_levels(g, h, water_km, land_ice);
+            icy = ice_ages;
+            if (icy && seas.now > NO_SEA && std::getenv("ECUMENE_ROCK_DEBUG"))
+                std::fprintf(stderr, "rock: ice ages at %d: sea %.3f km, low %.3f, floor past %.2f\n", g.n, seas.now, seas.low, seas.floor_km);
+        }
+        sea = ice_ages ? seas.low : seas.now;
         const std::vector<float> tect = uplift_at(s * dt, &arc);
         // A dry world's ground moves only as it is lifted, slowly: its broad
         // height is taken every few steps (the bake's budget).
@@ -273,6 +326,7 @@ void run(const Grid &g, std::vector<float> &h, std::vector<float> &sediment, std
         k.G = G;
         k.D_km2_myr = creep;
         k.sea_km = sea;
+        k.trench_km = seas.floor_km;
         const std::vector<float> before = h, sed_before = sediment;
         // How hard the ground is: its rock, its age, its cover; the noise varies it within a kind.
         // Normalised each step, so the land's mean stays the noise's: the rock
@@ -304,6 +358,8 @@ void run(const Grid &g, std::vector<float> &h, std::vector<float> &sediment, std
             rework_by_plates(*tec, state, tect, arc, dt, now);
         weather(state, rain_rel, h, sea, dt);
     }
+    if (steps > 0)
+        sea = seas.now;
 }
 
 }   // namespace
@@ -643,7 +699,7 @@ History run_history(const HistoryInput &in)
     double sea = NO_SEA;
     const double dt = SPAN_MYR / STEPS;
     run(g, h, sediment, standing, rain, erod, in.water_km, highest, in.seed, STEPS, dt, sea, uplift, state, 0.0,
-        in.continents > 0 ? &tec : nullptr, &in.carves, &carved, &lowered, &buried);
+        in.continents > 0 ? &tec : nullptr, &in.carves, &carved, &lowered, &buried, in.land_ice);
     hotspot_basalt(g, trails, SPAN_MYR, state);
     if (plumes_on) {
         erupt(field, state, lid_from, SPAN_MYR, &h, n, canyon.empty() ? nullptr : &canyon);   // the volcanoes' lava and the plains around them
@@ -691,7 +747,7 @@ History run_history(const HistoryInput &in)
                         arc->assign(fixed.size(), 0.0f);
                     return fixed;
                 },
-                state, SPAN_MYR - CASCADE_STEPS * dt * n / m, nullptr);   // the recent past, ending at the present   // the last moment's uplift, held: the plates rework nothing more
+                state, SPAN_MYR - CASCADE_STEPS * dt * n / m, nullptr, nullptr, nullptr, nullptr, nullptr, in.land_ice);   // the recent past, ending at the present   // the last moment's uplift, held: the plates rework nothing more
             std::vector<float> drift = downsample_faces(h, m, n);
             for (std::size_t t = 0; t < drift.size(); t++)
                 drift[t] -= settled[t];
@@ -707,7 +763,7 @@ History run_history(const HistoryInput &in)
         state = resample_state(state, n, in.out_n);
     }
     const Grid og = make_grid(in.out_n, in.radius_km);
-    out.sea_km = sea_level(og, h, in.water_km);
+    out.sea_km = sea_levels(og, h, in.water_km, in.land_ice).now;
     out.river = rivers(og, h, rain_field(og, in.rain_strength, in.hadley_deg, in.locked), out.sea_km, in.seed + 1);
     for (const Plume &p : plumes)
         out.vents.insert(out.vents.end(), p.vents.begin(), p.vents.end());

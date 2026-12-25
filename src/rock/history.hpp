@@ -5,6 +5,7 @@
 // output size, where the same laws run a little longer at each doubling.
 
 #include <cstdint>
+#include <functional>
 #include <vector>
 
 #include "rock/landscape.hpp"
@@ -71,6 +72,12 @@ struct Fracture {
     double width_km = 0, throw_km = 0, age_myr = 0;
 };
 
+// The water locked in ice on land, as a layer over the world, km: now, and in
+// the depth of an ice age.
+struct LandIce {
+    double now_km = 0, cold_km = 0;
+};
+
 struct HistoryInput {
     uint32_t seed = 1;
     double radius_km = 6371;
@@ -96,6 +103,9 @@ struct HistoryInput {
     double basement_continents = 0;      // the plate strength in pass 1, on a world with plates then and a lid now
     double old_granite = 1;   // how much of those old continents is light crust, which still floats: made only with water (Campbell & Taylor 1983)
     double heat = 0.5;                   // the world's heat now (Earth = 1): the lid's thickness
+    // The climate's land ice, from the land's share of each band (climate.hpp): what it
+    // locks up lowers the sea. Unset: no ice.
+    std::function<LandIce(const std::vector<double> &land)> land_ice;
     int out_n = 256;
     int history_n = 256;
 };

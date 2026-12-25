@@ -352,7 +352,16 @@ whole surface.
   plane the rims of craters that struck the sea and, where no plates rebuild them,
   any islet in deep water but a volcano.
 - **Sea level** falls by the water the climate locks in land ice (ice sheets by
-  Nye's profile), and the model runs again on the coasts that exposes.
+  Nye's profile, reaching past the snow line as far as their snow can feed the melting
+  edge), and the model runs again on the coasts that exposes.
+- **Coasts**: what rivers bring settles offshore up to the waves' base, and past a full
+  stretch it moves on to the nearest room, so shelves build outward; the deep floor
+  takes the rest down. For the last 2.6 Myr the rivers cut to the sea of an ice age (the
+  climate model again, 6 W/m2 colder, as Earth's last), and its return drowns their
+  valleys. A world too warm for ice, or with ice that never changes, keeps clean coasts.
+- **A dry world's caps** are domes of ice as thick as their width allows (Nye), over the
+  craters they bury, with troughs cut across the wind that drains off them: it turns with
+  the world's spin, so they wind out from the pole.
 - **Climate** (`src/rock/climate.*`; the design in
   `docs/superpowers/specs/2026-11-25-climate-design.md`): a seasonal diffusive
   energy-balance model, 90 bands of latitude through 48 steps of the year, each

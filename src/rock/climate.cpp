@@ -91,22 +91,51 @@ double land_ice_water_km(const ClimateBands &c, const std::vector<double> &land,
         return 0;
     const double band_km = PI * radius_km / N;
     double water = 0;
-    // Each hemisphere's sheet: from the pole equatorward while snow outlasts the melt.
+    // Each hemisphere's sheet: from the pole equatorward, past where snow
+    // outlasts the melt, as far as the ice flowing out can feed its melting
+    // edge (all its snow, less all its melt, still over nothing: Weertman 1961).
     for (int hemi = 0; hemi < 2; hemi++) {
-        double area = 0, width = 0;   // area as a share of the sphere
+        double area = 0, width = 0, balance = 0;   // area as a share of the sphere
         for (int k = 0; k < N / 2; k++) {
             const int b = hemi == 0 ? k : N - 1 - k;
-            if (c.snow_net[std::size_t(b)] <= 0)
-                break;
             const double l = std::clamp(land[std::size_t(b)], 0.0, 1.0);
             const double lo = band_lat_deg(b) - 90.0 / N, hi = band_lat_deg(b) + 90.0 / N;
-            area += l * 0.5 * std::abs(std::sin(hi * PI / 180) - std::sin(lo * PI / 180));
+            const double here = l * 0.5 * std::abs(std::sin(hi * PI / 180) - std::sin(lo * PI / 180));
+            const double net = here * c.snow_net[std::size_t(b)];
+            if (net < 0 && balance + net < 0) {   // the last band, as far as the ice reaches into it
+                const double part = std::clamp(balance / -net, 0.0, 1.0);
+                area += part * here;
+                width += part * l * band_km;
+                break;
+            }
+            balance += net;
+            area += here;
             width += l * band_km;
         }
         // A parabolic sheet holds two thirds of its centre's height over its area.
         water += area * 2.0 / 3.0 * sheet_thickness_km(width, gravity) * (RHO_ICE / 1000);
     }
     return water;
+}
+
+int climate_band(double sin_lat)
+{
+    const double lat = std::asin(std::clamp(sin_lat, -1.0, 1.0)) * 180 / PI;
+    return std::clamp(int((lat + 90) / 180 * CLIMATE_BANDS), 0, CLIMATE_BANDS - 1);
+}
+
+std::vector<double> land_by_band(const std::vector<float> &h, const std::vector<double> &area,
+                                 const std::vector<int> &band, double level)
+{
+    std::vector<double> l(CLIMATE_BANDS, 0.0), w(CLIMATE_BANDS, 0.0);
+    for (std::size_t t = 0; t < h.size(); t++) {
+        w[std::size_t(band[t])] += area[t];
+        if (h[t] >= level)
+            l[std::size_t(band[t])] += area[t];
+    }
+    for (std::size_t b = 0; b < l.size(); b++)
+        l[b] = w[b] > 0 ? l[b] / w[b] : 0;
+    return l;
 }
 
 double band_lat_deg(int b) { return -90 + 180.0 * (b + 0.5) / CLIMATE_BANDS; }

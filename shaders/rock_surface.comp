@@ -11,6 +11,7 @@
 #include "grid.glsl"
 #include "rock_cap.glsl"
 #include "rock_noise.glsl"
+#include "rock_polar.glsl"
 
 layout(local_size_x = 8, local_size_y = 8) in;
 layout(std430, set = 0, binding = 1) readonly buffer Height { float height[]; };   // km
@@ -56,6 +57,8 @@ layout(set = 2, binding = 1) uniform Surface {
     float uBoilK;      // water's boiling point at the surface; 0: no liquid at this pressure
     float uIceOff;     // 1: the climate's snow and sea ice left off (the bare ground's albedo, for scaling)
     float uIceTone;    // the snow's and sea ice's brightness against the ground's raw scale (their albedo ~0.7 once scaled)
+    float uSheet;      // polar ice: its thickness 1 km in from its edge, km (rock_polar.glsl)
+    float uPolarTurn;  // the angle its winds turn from downhill, radians
 };
 
 float lat_of(vec3 d) { return degrees(asin(clamp(d.y, -1.0, 1.0))); }
@@ -474,14 +477,21 @@ vec3 albedo(vec3 d, uint i, float steep)
         float hemi = lat >= 0.0 ? 1.0 : -1.0;
         float sw = uSeasonOn * uSeason * hemi;   // > 0 in this hemisphere's summer, < 0 in winter
         float shift = sw > 0.0 ? 14.0 * sw : 18.0 * sw;
-        float edge = abs(lat) + 2.6 * fbm(d, 6.0, 5, 0.55) + 0.8 * (height[i] - uSurfaceKm);
-        float limit = (lat > 0.0 ? uCaps : uCaps + 3.0) + shift;
+        float year = polar_limit(d, uCaps), limit = year + shift;   // the lasting ice's edge, and today's frost's
+        float into = polar_into(d, year);
+        float up = 0.8 * (height[i] - uSurfaceKm);
+        up = max(up, up * (1.0 - smooth01(into / 1.5)));   // but the lasting ice covers a hollow too
+        float edge = into + year + up;
         // Cold air pools in a deep crater and its walls shade it: ice lasts on
         // its floor some 10 degrees short of the cap (Mars's Korolev, 73 N).
-        if (edge < limit + 4.0 && edge > limit - 14.0)
-            edge += 11.0 * smooth01((pit_at(d, height[i]) - 0.5) / 1.2);
-        float cap = smooth01((edge - limit) / 3.5);
-        c = mix(c, vec3(3.4, 3.4, 3.45), cap);
+        // It fills the floor to a shore; frost on the open ground thins out.
+        float pit = edge < limit + 4.0 && edge > limit - 14.0 ? smooth01((pit_at(d, height[i]) - 0.5) / 1.2) : 0.0;
+        float cap = smooth01((edge + 11.0 * pit - limit) / mix(3.5, 1.0, pit));
+        // In the lasting ice's troughs the frost is gone and old dust shows,
+        // but in winter new frost lies over all of it.
+        float bare = polar_trough(d, year, uR, uSheet, uPolarTurn, uR * 1.5707963 / float(size)) * (1.0 - clamp(-sw, 0.0, 1.0));
+        cap *= 1.0 - 0.9 * bare;
+        c = mix(c, vec3(0.945, 0.945, 0.96) * uIceTone, cap);
         g_ice = max(g_ice, cap);
     }
     if (uClimate > 0.0)
