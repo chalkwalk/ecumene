@@ -260,7 +260,9 @@ plan, ending with the twins' and the drawn sheet's renders and a blind round.
         age and another drawn Earth's ~20 m (Earth: ~120 m): the model's sheets stay near the poles.
       - Done: polar caps are domes with dark winding troughs and patchy edges. No dunes round them.
       - Done: the comb along the sea ice's edge (the currents' search for land stepped over islands).
-      Round `2026-12-24-coasts` set 2026-12-24, not scored yet.
+      Round `2026-12-24-coasts` scored 2026-12-24, no notes: the new preferred in 4 of 6 (both
+      Earth twin views, the old continent, Mars's north pole); the old in the Earth-like world
+      with mild ice ages and Mars's south pole, whose small cap looks broken up.
 - [x] Impacts in time (the user, 2026-11-24): an impact flux that falls over the
       system's life, a heavy early bombardment decaying roughly exponentially as the
       debris is swept up, then a low near-steady rate (the lunar chronology's shape),
