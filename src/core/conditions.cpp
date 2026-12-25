@@ -147,6 +147,21 @@ Conditions conditions(const World &world)
     return c;
 }
 
+double locked_k(double mean_k, double bar, double mu, double disc)
+{
+    auto smooth01 = [](double x) {
+        x = std::clamp(x, 0.0, 1.0);
+        return x * x * (3 - 2 * x);
+    };
+    const double hot = smooth01((mean_k - 350) / 300), up = std::max(mu, 0.0);
+    const double day_night = (0.236 + 0.114 * hot) * mean_k * (1 - 0.35 * smooth01(bar / 0.3));
+    const double under_air = mean_k + day_night * mu + (0.0764 + 0.0736 * hot) * mean_k * up * up;
+    const double lit = mu >= disc ? mu : mu <= -disc ? 0 : (mu + disc) * (mu + disc) / (4 * disc);
+    const double bare = mean_k * std::max(1.545 * std::pow(lit, 0.25), 0.12);
+    const double thin = 1 / (1 + bar / 0.02);
+    return under_air + (bare - under_air) * thin;
+}
+
 double surface_k(const World &world, const Conditions &c, double lat_deg)
 {
     const double h = hadley_edge_deg(spin(world).rotation_h, physical(world, "star.insolation"));

@@ -9,7 +9,14 @@
 const float TROUGH_SPACING = 17.0;   // over the ice's thickness at the pole (Mars: ~60 km on ~3.5)
 
 // The cap's edge, degrees of latitude (the southern cap is the smaller).
-float polar_limit(vec3 d, float caps) { return d.y > 0.0 ? caps : caps + 3.0; }
+// A locked world has one, about its midnight point.
+float polar_limit(vec3 d, float caps, float locked)
+{
+    return locked > 0.5 ? (d.y > 0.0 ? caps : 200.0) : d.y > 0.0 ? caps : caps + 3.0;
+}
+
+// The direction with the cold pole at +y: the spin's own, or midnight (-x) on a locked world.
+vec3 polar_frame(vec3 d, float locked) { return locked > 0.5 ? vec3(d.y, -d.x, d.z) : d; }
 
 // Degrees inside the edge, ragged at every scale: broad lobes, then patches.
 float polar_into(vec3 d, float limit)

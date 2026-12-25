@@ -223,6 +223,31 @@ void gases()
     CHECK(settled(air("n2", 1, 1, 6371, 9.81, 3)).numbers.count("air.steam_bar") == 0);
 }
 
+// One temperature field for a locked world, whatever its air (locked_k), and
+// its weather's size (eddy_size).
+void locked_and_eddies()
+{
+    // airless: each place its own sun's heat, a dead night; thick air evens it out
+    CHECK(locked_k(300, 0, 1) > 440 && locked_k(300, 0, 1) < 480 && locked_k(300, 0, -1) < 50);
+    CHECK(locked_k(300, 1, 1) - locked_k(300, 1, -1) < 0.5 * (locked_k(300, 0, 1) - locked_k(300, 0, -1)));
+    // colder toward midnight at any pressure, and no jump anywhere in pressure or mean
+    for (double bar : {0.0, 0.001, 0.02, 0.1, 1.0, 50.0})
+        for (double t : {40.0, 200.0, 288.0, 450.0, 2000.0})
+            for (double mu = -1; mu < 0.995; mu += 0.01) {
+                CHECK(locked_k(t, bar, mu + 0.01) >= locked_k(t, bar, mu) - 1e-9 && locked_k(t, bar, mu) > 0);
+                CHECK(std::abs(locked_k(t, bar * 1.02, mu) - locked_k(t, bar, mu)) < 0.02 * t);
+                CHECK(std::abs(locked_k(t * 1.01, bar, mu) / locked_k(t, bar, mu) - 1) < 0.05);
+            }
+    auto size = [](double r, double hours) {
+        char b[200];
+        std::snprintf(b, sizeof b, "[body]\nradius_km = %g\ngravity = 9.81\ntidally_locked = false\nrotation_hours = %g\n[star]\ninsolation = 1\n[composition]\natmosphere_bar = 1\n", r, hours);
+        return eddy_size(physical_world(b));
+    };
+    CHECK_NEAR(size(6371, 24), 1, 0.01);
+    CHECK_NEAR(size(12742, 24), 0.5, 0.01);   // bigger world, smaller weather on it
+    CHECK(size(6371, 12) < 0.55 && size(6371, 5000) == 2.5);
+}
+
 void life_and_warnings()
 {
     auto L = [](const std::string &b) { return life(physical_world(b)); };
@@ -744,6 +769,7 @@ int main(int argc, char **argv)
     knobs();
     sizes();
     gases();
+    locked_and_eddies();
     life_and_warnings();
     heat_and_age();
     ice_air_water();

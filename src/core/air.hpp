@@ -49,6 +49,11 @@ double mean_surface_k(double insolation, double bar, const Gas &gas, double grav
 double clear_tau(const World &world);
 double lapse_k_per_km(const World &world);
 
+// The size of its weather systems over its radius, Earth's 1: the deformation
+// radius, how far a pressure wave runs before the spin turns it (sqrt(R T) / f).
+// Held to 0.35-2.5: smaller is finer than a map shows, larger than the world itself.
+double eddy_size(const World &world);
+
 // The world as it stands: water a mean surface past ~340-380 K can't keep
 // liquid goes up as steam (a runaway greenhouse), adding its pressure and its
 // greenhouse to the air. Everything that bakes, derives or exports a world

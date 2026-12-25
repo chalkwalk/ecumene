@@ -29,3 +29,25 @@ Data and papers Ecumene's models and measures are anchored to (`DESIGN.md §6.7`
 - Cordonnier, G., Braun, J., Cani, M.-P., Benes, B., Galin, E., Peytavie, A. and Guérin, E.
   (2016). Large scale terrain generation from tectonic uplift and fluvial erosion.
   *Computer Graphics Forum* 35(2).
+
+## Air
+
+What `src/core/air.cpp` and `src/core/conditions.cpp` are anchored to. Read as abstracts
+and summaries, not in full, except where a figure is given.
+
+- Goldblatt, C. et al. (2009). Nitrogen-enhanced greenhouse warming on early Earth.
+  *Nature Geoscience* 2, 891-896. Twice the nitrogen: +4.4 K.
+- Pierrehumbert, R. and Gaidos, E. (2011). Hydrogen greenhouse planets beyond the
+  habitable zone. *ApJ Letters* 734, L13. 40 bar of hydrogen keeps a three-Earth-mass
+  planet above freezing; 10 AU from a G star is from a later paper (arXiv:1807.09504).
+- Goldblatt, C., Robinson, T., Zahnle, K. and Crisp, D. (2013). Low simulated radiation
+  limit for runaway greenhouse climates. *Nature Geoscience* 6, 661-667. Steam's limit,
+  282 W/m2.
+- Kreidberg, L. et al. (2019). Absence of a thick atmosphere on the terrestrial exoplanet
+  LHS 3844b. *Nature* 573, 87-90. A bare locked world: day side 1040 K, night near none.
+- Carbon dioxide's vapour pressure: NIST WebBook (Giauque and Egan 1937); its heat of
+  sublimation at low temperature, *Monatshefte fur Chemie* 136, 2017-2027 (2005),
+  arXiv:1403.4403.
+- Fray, N. and Schmitt, B. (2009). Sublimation of ices of astrophysical interest.
+  *Planetary and Space Science* 57, 2053-2080. Not used yet: where to check the other
+  gases' sublimation.

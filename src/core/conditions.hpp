@@ -18,6 +18,12 @@ Spin spin(const World &world);
 // stars; hot Jupiters always. star_class is the spectral type's letter.
 double lock_chance(char star_class, double insolation, bool giant);
 
+// A locked world's mean temperature where the sun stands mu above the horizon
+// (its sine: 1 noon, 0 the terminator, -1 midnight): each place's own heat with
+// no air, evened out as the air thickens. rock_surface.comp's, but for the
+// spin's waves and height.
+// star_disc: the star's radius over its distance, whose edge softens a bare world's sunset.
+double locked_k(double mean_k, double atmosphere_bar, double mu, double star_disc = 0.0047);
 // The surface's conditions, which every pass reads: what the light, the air,
 // the day and the year make of the ground.
 struct Conditions {

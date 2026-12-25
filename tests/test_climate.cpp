@@ -261,6 +261,19 @@ void demand_rises()
         CHECK(wet < last && wet > 0.7);
         last = wet;
     }
+    // rain_total_kept: the pattern sharpens with warming but adds no rain.
+    auto rain = [](const ClimateBands &c) {
+        double r = 0, w = 0;
+        for (int b = 0; b < CLIMATE_BANDS; b++) {
+            const double a = std::cos(band_lat_deg(b) * M_PI / 180);
+            r += a * c.rain[std::size_t(b)], w += a;
+        }
+        return r / w;
+    };
+    ClimateInput more = with_insolation(1.4);
+    more.hadley_deg = with_insolation(1.05).hadley_deg;   // the same circulation before warming
+    const ClimateBands warm = run_climate(with_insolation(1.05)), hot = run_climate(more);
+    CHECK_NEAR(rain(hot) / rain(warm), total_rain(hot.global_mean_k - 288) / total_rain(warm.global_mean_k - 288), 1e-3);
 }
 
 void sheet_nye()

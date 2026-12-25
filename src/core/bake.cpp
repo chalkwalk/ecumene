@@ -316,6 +316,7 @@ rock::RockyDescription rocky_description(const World &world)
     d.values["gravity"] = surface_gravity(world);
     d.values["life"] = life(world);
     d.values["mean_k"] = mean_surface_k(world);
+    d.values["eddy"] = eddy_size(world);
     d.values["lapse"] = lapse_k_per_km(world);
     const Spin sp = spin(world);   // the file's, else the seed's
     d.values["rotation_h"] = sp.rotation_h;

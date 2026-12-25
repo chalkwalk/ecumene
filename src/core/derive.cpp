@@ -293,9 +293,17 @@ std::map<std::string, double> derive_rock_knobs(const World &world)
                                     SHELL_ALBEDO * shell + DUST_ALBEDO * dust);
     const double pole_k =
         surface_k_at(t_air, hadley_edge_deg(spin(world).rotation_h, ins), 1);
-    k["caps"] = bar > CAPS_AIR_BAR && water < CAPS_DRY_KM && pole_k < FROST_K
-                    ? 90 - 30 * smooth01((FROST_K - pole_k) / FROST_SPAN_K)
-                    : 0;
+    if (spin(world).locked && bar > CAPS_AIR_BAR && water < CAPS_DRY_KM) {
+        // One cap, about midnight, out to where the ground stays frozen the year round.
+        double mu = -1;
+        while (mu < 1 && locked_k(t_air, bar, mu) < FROST_K)
+            mu += 0.01;
+        k["caps"] = mu <= -1 ? 0 : std::clamp(-std::asin(std::clamp(mu, -1.0, 1.0)) * 180 / M_PI, 3.0, 89.0);
+    } else {
+        k["caps"] = bar > CAPS_AIR_BAR && water < CAPS_DRY_KM && pole_k < FROST_K
+                        ? 90 - 30 * smooth01((FROST_K - pole_k) / FROST_SPAN_K)
+                        : 0;
+    }
     k["clouds"] = CLOUDS_MAX * smooth01(water / CLOUDS_WET_KM) * smooth01(bar / CLOUDS_AIR_BAR);
     k["dust_storms"] = std::round(STORMS_MAX * dust * (1 - smooth01(bar / STORMS_THICK_BAR)));
     // Water once ran on a world dry now: its valleys, and its old seas'

@@ -131,7 +131,9 @@ void life_tests(Device &device, const std::string &worlds)
         return f / std::max(f + g, 1e-9);
     };
     std::fprintf(stderr, "life: forest's share of plants, Earth %.3f, hot %.3f\n", forest(earth), forest(hot));
-    CHECK(forest(hot) < 0.5 * forest(earth));
+    // Heat thins the trees (to 0.54 of Earth's share at 321 K). Was < 0.5 while
+    // a hot world's demand ran away and dried it out too (until 2026-12-24).
+    CHECK(forest(hot) < 0.65 * forest(earth));
     // life_none
     CHECK(sn.plant_share == 0);
 }
@@ -643,7 +645,9 @@ void lake_tests(Device &device, const std::string &worlds)
     // A lake's water balance is its crater's (by its centre's band); a wide
     // lake may reach over a band's edge, no further.
     CHECK(wet.lake_dry_texels <= 0.2 * wet.lake_texels && hot.lake_dry_texels <= 0.2 * hot.lake_texels);
-    CHECK(hot.lake_share < wet.lake_share);
+    // Heat dries bands, so fewer craters hold a lake. Their number, not their
+    // area: that hangs on which few wide craters the wet bands happen to cover.
+    CHECK(hot.lakes < wet.lakes);
     CHECK(moon.lakes == 0 && moon.lake_share == 0);
 }
 

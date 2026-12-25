@@ -16,7 +16,9 @@ namespace {
 constexpr double AIRLESS_K = 255, EARTH_MEAN_K = 288, EARTH_G = 9.81, EARTH_CP = 1004;
 constexpr double CLEAR_TAU_PER_BAR = 0.1;   // Earth's air, down and out
 
-// Triple and critical points: NIST WebBook. Sublimation: Fray & Schmitt 2009 (CO2 27.2 kJ/mol).
+// Triple and critical points: standard values (CO2's from the NIST WebBook).
+// Heats of sublimation: CO2's 27.2 kJ/mol is published (SOURCES.md, Air); the
+// others are rounded handbook figures, not yet checked against a source.
 // Strengths. Air: Earth's 33 K at 1 bar, and bar^0.9. Nitrogen and oxygen:
 // Earth's traces under more of them only broaden (twice the nitrogen, +4 to
 // 5 K: Goldblatt et al. 2009), then nitrogen's own collisions (Titan's ~94 K).
@@ -150,6 +152,12 @@ double lapse_k_per_km(const World &w)
     return lapse_k_per_km(physical(w, "composition.atmosphere_bar")) * surface_gravity(w) / EARTH_G * EARTH_CP / gas_of(w).cp;
 }
 
+double eddy_size(const World &w)
+{
+    const double wave = std::sqrt(mean_surface_k(w) / EARTH_MEAN_K * 29 / air_molar_mass(w));
+    return std::clamp(wave * std::abs(spin(w).rotation_h) / 24 * 6371 / physical(w, "body.radius_km"), 0.35, 2.5);
+}
+
 World settled(const World &given)
 {
     World w = given;
@@ -193,7 +201,7 @@ std::vector<std::string> doubts(const World &given)
     // Air collapses where it is coldest for good: a locked world's night side
     // (nearly as cold as the air is thin), else the mean stands for it.
     const Conditions c = conditions(w);
-    const double cold = c.mean_k - (spin(w).locked ? 0.5 * c.daily_swing_k : 0);
+    const double cold = spin(w).locked ? locked_k(c.mean_k, bar, -1) : c.mean_k;
     const double most = saturation_bar(g, cold);
     if (bar > 1.5 * most) {
         std::snprintf(line, sizeof line, "%.3g bar of %s can't stay up at %.0f K: past %.2g bar it %s", bar, g.name, cold, most,

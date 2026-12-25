@@ -62,6 +62,8 @@ layout(set = 2, binding = 1) uniform Surface {
     float uLife;       // how far life covers what could bear it, 0 to 1
     float uGround;     // the dry ground's scale: rock.albedo over its raw mean. All else is painted at its own albedo
     float uSoilTone;   // a wet world's bare soil and rock against Earth's, from rock.albedo
+    float uAirBar;     // the air's pressure at the surface
+    float uStarDisc;   // the star's radius over its distance
 };
 
 float lat_of(vec3 d) { return degrees(asin(clamp(d.y, -1.0, 1.0))); }
@@ -76,9 +78,13 @@ float temperature(vec3 d, float h)
     float lapse = uLapse * (max(h, uSea) - uSurfaceKm);
     if (uTidalLock > 0.5) {
         float mu = d.x;   // +1 sub-stellar noon, 0 terminator ring, -1 midnight
-        float air_damp = 1.0 - 0.35 * smooth01(uLapse / 6.5);
-        float day_night = (uTmean > 500.0 ? 0.35 * uTmean : 68.0) * air_damp;
-        float hot_eye = (uTmean > 500.0 ? 0.15 * uTmean : 22.0) * max(mu, 0.0) * max(mu, 0.0);
+        // Under air, by the air's own carrying (src/core/conditions.cpp's
+        // locked_k is the same): a share of the mean, larger on a hot world,
+        // whose air cools before it reaches the night.
+        float hot = smooth01((uTmean - 350.0) / 300.0);
+        float air_damp = 1.0 - 0.35 * smooth01(uAirBar / 0.3);
+        float day_night = mix(0.236, 0.35, hot) * uTmean * air_damp;
+        float hot_eye = mix(0.0764, 0.15, hot) * uTmean * max(mu, 0.0) * max(mu, 0.0);
         // The heat's spread, as waves steered by the spin (Matsuno 1966; Gill
         // 1980): a tongue east of noon along the equator, two lobes west of it
         // on either side. A slow spinner's waves reach past the pole: none, a round eye.
@@ -86,8 +92,14 @@ float temperature(vec3 d, float h)
         float tongue = exp(-(lat * lat) / (uWave * uWave)) * exp(-pow((east - 70.0) / 50.0, 2.0));
         float lobe = (abs(lat) - 1.2 * uWave) / (0.6 * uWave);
         float lobes = exp(-lobe * lobe) * exp(-pow((east + 60.0) / 40.0, 2.0));
-        float spun = (uTmean > 500.0 ? 0.06 * uTmean : 16.0) * (1.0 - smooth01((uWave - 0.6) / 0.6)) * smooth01(uLapse / 3.0);
-        return uTmean + day_night * mu + hot_eye + spun * (tongue + 0.8 * lobes - 0.25) - lapse;
+        float spun = mix(0.0556, 0.06, hot) * uTmean * (1.0 - smooth01((uWave - 0.6) / 0.6)) * smooth01(uAirBar / 0.15);
+        float under_air = uTmean + day_night * mu + hot_eye + spun * (tongue + 0.8 * lobes - 0.25);
+        // With hardly any, each place as its own sun heats it, and a night
+        // with only the ground's old heat (LHS 3844 b's is dark: Kreidberg et al. 2019).
+        // The star's disc sets over a band as wide as it looks: a close one's is broad.
+        float w = uStarDisc, lit = mu >= w ? mu : mu <= -w ? 0.0 : (mu + w) * (mu + w) / (4.0 * w);
+        float bare = uTmean * max(1.545 * pow(lit, 0.25), 0.12);
+        return mix(under_air, bare, 1.0 / (1.0 + uAirBar / 0.02)) - lapse;
     }
     if (uModel > 0.5)
         return model_row(lat_of(d), CLIMATE_STEPS).x - lapse;
@@ -481,16 +493,17 @@ vec3 albedo(vec3 d, uint i, float steep)
         return c;
     c *= uGround;
     if (uCaps > 0.0) {
-        float lat = degrees(asin(clamp(d.y, -1.0, 1.0)));
+        vec3 dp = polar_frame(d, uTidalLock);
+        float lat = degrees(asin(clamp(dp.y, -1.0, 1.0)));
         // Feathered, terrain-coupled cap edge: higher ground holds frost further
         // equatorward, and seasons sublimate the summer cap while growing the
         // winter frost cap (at 90 deg obliquity, one huge winter cap and none
         // at the summer pole).
         float hemi = lat >= 0.0 ? 1.0 : -1.0;
-        float sw = uSeasonOn * uSeason * hemi;   // > 0 in this hemisphere's summer, < 0 in winter
+        float sw = uTidalLock > 0.5 ? 0.0 : uSeasonOn * uSeason * hemi;   // > 0 in this hemisphere's summer, < 0 in winter
         float shift = sw > 0.0 ? 14.0 * sw : 18.0 * sw;
-        float year = polar_limit(d, uCaps), limit = year + shift;   // the lasting ice's edge, and today's frost's
-        float into = polar_into(d, year);
+        float year = polar_limit(dp, uCaps, uTidalLock), limit = year + shift;   // the lasting ice's edge, and today's frost's
+        float into = polar_into(dp, year);
         float up = 0.8 * (height[i] - uSurfaceKm);
         up = max(up, up * (1.0 - smooth01(into / 1.5)));   // but the lasting ice covers a hollow too
         float edge = into + year + up;
@@ -501,7 +514,7 @@ vec3 albedo(vec3 d, uint i, float steep)
         float cap = smooth01((edge + 11.0 * pit - limit) / mix(3.5, 1.0, pit));
         // In the lasting ice's troughs the frost is gone and old dust shows,
         // but in winter new frost lies over all of it.
-        float bare = polar_trough(d, year, uR, uSheet, uPolarTurn, uR * 1.5707963 / float(size)) * (1.0 - clamp(-sw, 0.0, 1.0));
+        float bare = polar_trough(dp, year, uR, uSheet, uPolarTurn, uR * 1.5707963 / float(size)) * (1.0 - clamp(-sw, 0.0, 1.0));
         cap *= 1.0 - 0.9 * bare;
         c = mix(c, vec3(0.945, 0.945, 0.96) * uIceTone, cap);
         g_ice = max(g_ice, cap);
@@ -510,7 +523,7 @@ vec3 albedo(vec3 d, uint i, float steep)
         c = mix(c, climate_colour(d, i, grain, steep), uClimate);
     // Heat: rock baked dark and fresh above ~500 K, then a crust of lava
     // over a melt from ~1150 K, broken by bright cracks, open where hottest.
-    float heat = smooth01((uTmean - 500.0) / 500.0) * uHeatOn;
+    float heat = smooth01((temperature(d, height[i]) - 500.0) / 500.0) * uHeatOn;
     c *= 1.0 - 0.6 * heat;
     c = mix(c, vec3(1.0, 0.9, 0.8) * uCrust * (0.8 + 0.4 * grain), melt(d, i) * uHeatOn);
     return c;

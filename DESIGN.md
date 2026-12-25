@@ -142,7 +142,7 @@ use, and `ecumene derive` prints them:
 | Derived | From | Used by |
 |---|---|---|
 | World class: surface or cloud tops | atmosphere pressure, composition | which layers run |
-| Equilibrium temperature | insolation, albedo | clouds, ice lines, climate |
+| Mean surface temperature | insolation; the gas, its pressure, gravity (`src/core/air.cpp`) | clouds, ice lines, climate, seas or steam |
 | Cloud species (Sudarsky class for giants) | temperature | flow palette, albedo |
 | Jet count and width (Rhines scale) | rotation, radius, wind speed | flow |
 | Storm size (deformation radius) | rotation, stratification | flow |
@@ -207,6 +207,25 @@ sets it, else derived, and `ecumene derive` says which:
   (tilt, latitude, the year's length, softened by a sea), a typical wind, and where water
   is liquid or ice (none liquid below its triple point). Earth swings 8 K a day and 20 K
   through the year at 60 degrees; Mars 50 K a day with 13 m/s winds; Mercury 475 K.
+
+**The air is a table of gases** (`src/core/air.cpp`, 2026-12-24), one row of measured
+properties each (n2, o2, co2, h2o, ch4, nh3, so2, h2; a file that names none has Earth's
+mix). A row gives how well the gas holds heat, how it scatters (a kilogram overhead, so
+pressure over gravity), its veil's colour, its lapse rate (g / cp), whether it rusts iron,
+and where it freezes or condenses. The greenhouse is anchored to Earth (288 K), Mars
+(~208), Venus (~740) and Titan (~94), and to published models for more nitrogen, thick
+hydrogen and steam. Seas a hot world can't keep (a mean past ~340 to 380 K) go up as
+steam, adding their weight and greenhouse to the air, under white cloud (`settled`).
+`check`, `bake` and `derive` say what can't last: air that would freeze onto the ground,
+rain out or escape. They never correct it.
+
+**One temperature field.** `temperature()` in `rock_surface.comp` places everything that
+heat decides: ice, life, frost, the ground's glow. On a locked world it runs from noon to
+midnight, by the air: with hardly any, each place has its own sun's heat and the night is
+near dead cold; thick air evens the two out. Its frost and its cloud hood lie about
+midnight, not the poles. `locked_k` (`src/core/conditions.cpp`) is the same field for
+derivation. Weather systems have the deformation radius's size (`eddy_size`): many small
+ones on a large or fast-spinning world, a few broad ones on a small or slow one.
 
 Twins with physical keys only (`worlds/twins/`) are baked beside the hand-written files;
 how near they come is a test, not a target (`PRINCIPLES §6`).
@@ -442,7 +461,10 @@ Turns the layers into PBR maps: albedo by material and its weathering, roughness
 by material (a sea is rough as its waves: 0.45), metallic for exposed metal,
 occlusion from relief, emission for lava and hot giants. Physical albedos are
 anchored to measured values per material (sea about 0.05, land 0.1 to 0.35, fresh
-ice about 0.6), each cited in `docs/references/SOURCES.md`.
+ice about 0.6), each cited in `docs/references/SOURCES.md`. `rock.albedo` is the dry
+ground's own brightness: seas, plants, ice, salt and lava keep theirs whatever it is and
+however much of the world they cover (2026-12-24; before, the whole map was scaled to
+one mean, so an ocean world's sea came out five times brighter than a continental one's).
 
 ## 7. Outputs and conventions
 

@@ -175,6 +175,7 @@ const std::vector<RockParam> PARAMS = {
     {"year_days", 365.25, 0, 0, 1, 1e6, false, false, true, "the year, days (Spin)"},
     {"mean_k", -1, 0, 0, -1, 20000, false, false, true, "the mean surface temperature under the world's own air, K (core/air.hpp; -1: Earth's air at its pressure)"},
     {"lapse", -1, 0, 0, -1, 200, false, false, true, "colder with height, K a km, under its own air and gravity (-1: Earth's)"},
+    {"eddy", 1, 0, 0, 0.1, 10, false, false, true, "the size of its weather systems over its radius, against Earth's (eddy_size in core/air.hpp)"},
     {"life", 1, 0, 0, 0, 1, false, false, true, "history.life: how far life covers what could bear it (derive's life)"},
     {"boiling_k", 373.15, 0, 0, 0, 1000, false, false, true, "water's boiling point at the surface, K; 0 no liquid (Conditions)"},
 };
@@ -1798,15 +1799,21 @@ BakedWorld bake_rocky(Device &device, const RockyDescription &desc, int size, Ro
         }
     }
     // A dry world's polar ice, over the ground it buries.
-    const double sheet = sheet_thickness_km(1, d("gravity"));
+    double sheet = sheet_thickness_km(1, d("gravity"));
+    if (d("tidally_locked") > 0.5 && d("caps") > 0) {
+        // A night side's worth of ice is spread thin: no thicker than the
+        // world's frost (its water, and at least Mars's ~20 m) can make it.
+        const double cover = 0.5 * (1 - std::sin(d("caps") * PI / 180)), reach = R * (90 - d("caps")) * PI / 180;
+        sheet = std::min(sheet, std::max(d("water_km"), 0.02) / cover / (0.7 * std::sqrt(reach)));
+    }
     // The spin turns the wind that drains off it, as Mars's: ~20 degrees at its day.
     const double polar_turn = std::atan(std::tan(20 * PI / 180) * 24.6 / std::max(std::abs(d("rotation_h")), 1.0));
     if (d("caps") > 0) {
         Buffer before(device, texels * sizeof(float));
         before.upload(height.read<float>());
         struct {
-            float R, caps, sheet, turn;
-        } u = {float(R), float(d("caps")), float(sheet), float(polar_turn)};
+            float R, caps, sheet, turn, locked, pad[3];
+        } u = {float(R), float(d("caps")), float(sheet), float(polar_turn), float(d("tidally_locked") > 0.5 ? 1 : 0), {}};
         Kernel::Layout layout;
         layout.read_buffers = 2;
         layout.buffers = 1;
@@ -1836,6 +1843,7 @@ BakedWorld bake_rocky(Device &device, const RockyDescription &desc, int size, Ro
             float model, season_step, daily_swing, life_k;
             float boil_k, ground_only, ice_tone, sheet;
             float polar_turn, life, ground, soil_tone;
+            float air_bar, star_disc, pad[2];
         } u = {float(R), float(d("iron")), float(d("mare_dark")), float(d("ice")), float(d("dust")), float(d("rust")),
                float(d("sulfur")), float(d("lineae")), float(d("chaos")), float(d("caps")), float(d("tholins")),
                float(rivers_on ? 1 : 0),
@@ -1846,7 +1854,8 @@ BakedWorld bake_rocky(Device &device, const RockyDescription &desc, int size, Ro
                float(model_on ? 1 : 0), float(season_step),
                float(d("daily_swing_k")), float(model_on ? st.climate_mean_k : 288.0),
                float(d("boiling_k")), 0, float(ICE_LOOK_ALBEDO / 0.95), float(sheet), float(polar_turn), float(d("life")), 1,
-               float(std::clamp(d("albedo") / SOIL_ROCK_ALBEDO, 0.6, 1.5))};
+               float(std::clamp(d("albedo") / SOIL_ROCK_ALBEDO, 0.6, 1.5)), float(d("atmosphere_bar")),
+               float(std::clamp(0.00465 * std::sqrt(d("insolation")) * std::pow(5772 / d("star_temp_k"), 2), 0.001, 0.5)), {}};
         Kernel::Layout layout;
         layout.read_buffers = 8;
         layout.written = 7;
@@ -1924,13 +1933,14 @@ BakedWorld bake_rocky(Device &device, const RockyDescription &desc, int size, Ro
             float sea, climate, hadley, shift;
             float monsoon, tidal_lock;
             int32_t cyclones;
-            float pad0;
+            float eddy;
             float cyclone[4][4];   // xyz center, w signed angular radius (+N CCW, -S CW)
             float eye[4];          // each cyclone's eye radius, radians
             float comma[4][4];     // an extratropical storm: centre, signed angular radius (+ north)
             int32_t commas;
             float model, rust, pad2;
         } u = {};
+        u.eddy = float(d("eddy"));
         u.rust = float(d("rust"));
         u.model = float(model_on ? 1 : 0);
         u.sea = float(sea), u.climate = float(climate), u.hadley = float(hadley), u.shift = float(sky.shift);
@@ -1947,6 +1957,8 @@ BakedWorld bake_rocky(Device &device, const RockyDescription &desc, int size, Ro
         u.storms = std::min(4, int(d("dust_storms")));
         for (int k = 0; k < u.storms; k++) {
             double x = rng.normal(), y = rng.normal() * 0.5, z = rng.normal();
+            if (d("tidally_locked") > 0.5)
+                x = std::abs(x);   // raised where the sun heats the ground
             Vec3 c = normalized({x, y, z});
             u.storm[k][0] = float(c.x), u.storm[k][1] = float(c.y), u.storm[k][2] = float(c.z);
             u.storm[k][3] = float(rng.uniform(0.25, 0.6));

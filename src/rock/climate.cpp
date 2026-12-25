@@ -283,7 +283,17 @@ ClimateBands run_climate(const ClimateInput &in)
     out.global_mean_k = sum / wsum;
     // Rain: its pattern times the world's total. The demand on it: evaporation's.
     const double dT = out.global_mean_k - EARTH_K;
-    const double total = total_rain(dT);
+    // Warming's sharpening and widening move the rain about; they add none of
+    // their own to the total (they did, before 2026-12-24: +68 % from 298 to 324 K).
+    double total = total_rain(dT);
+    if (dT > 0) {
+        double earths = 0, warm = 0;
+        for (int b = 0; b < N; b++) {
+            earths += cosb[b] * rain_shape(band_lat_deg(b), in.hadley_deg, 0);
+            warm += cosb[b] * rain_shape(band_lat_deg(b), in.hadley_deg, dT);
+        }
+        total *= earths / warm;
+    }
     const double days = std::max(in.year_days, 1.0) / S;
     for (int b = 0; b < N; b++) {
         out.rain[b] = float(total * rain_shape(band_lat_deg(b), in.hadley_deg, dT));
