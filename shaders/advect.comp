@@ -252,6 +252,11 @@ void main() {
     // Great storms (material that keeps its colour) paint a two-armed spiral of
     // lighter and darker stripes, which their own flow winds into a coil.
     if (ink.a == 0.0) ink.rgb *= 1.0 + uStyle.y * sin(10.0 * sqrt(Q) + 2.0 * atan(dn, de));
+    if (uDayNight > 0.0) {
+      // A storm's cloud boils away over the hot side like any other.
+      float hot = uDayNight * smoothstep(-0.5, 0.6, p.x * uHotX + p.z * uHotZ);
+      ink = mix(ink, vec4(bandColour(lat) * (1.0 - 0.5 * hot), 1.0), hot);
+    }
     col = mix(col, ink, k2);
     height = mix(height, V.c.w, k2);
     cloud = mix(cloud, alphaFromColour(uVortCol[k].rgb, lat), k2);

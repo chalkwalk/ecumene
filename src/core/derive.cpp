@@ -386,7 +386,8 @@ static void giant_weather(const World &world, double mass, double emitted, std::
     k["polar_dark"] = draw(0.15, 0.8);
     k["eddy_size"] = log_draw(0.7, 1.8);
     k["vortices"] = std::floor(draw(8, 24 + 40 * gas));
-    k["storms"] = std::floor(draw(0, 3.999) * (0.4 + 0.6 * gas));
+    // The planet-wide waves of a hot locked giant leave storms little room.
+    k["storms"] = std::floor(draw(0, 3.999) * (0.4 + 0.6 * gas) * (1 - 0.8 * (k.count("day_night") ? k["day_night"] : 0.0)));
     k["storm_scale"] = log_draw(0.5, 1.7);
     k["storm_tone"] = draw(-0.8, 0.8);
     k["storm_chroma"] = draw(0, 1) * gas;

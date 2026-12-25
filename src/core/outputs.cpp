@@ -86,12 +86,25 @@ void write_png_image(const std::string &path, const MapSpec &m, const BakedWorld
         write_png16(path, width, height, m.channels, px);
     } else {
         std::vector<uint8_t> px(n * m.channels);
-        for (std::size_t i = 0; i < n; ++i)
+        // A dim glow beside a bright one gets a few of 8 bits' steps, whose
+        // edges show as outlines: an ordered dither (Jimenez 2014, interleaved
+        // gradient noise) breaks them up. What doesn't glow stays black.
+        const bool dither = m.data == &BakedWorld::emission;
+        for (std::size_t i = 0; i < n; ++i) {
+            double nudge = 0;
+            if (dither) {
+                const double x = double(i % std::size_t(width)), y = double(i / std::size_t(width));
+                const double a = 0.06711056 * x + 0.00583715 * y, f = 52.9829189 * (a - std::floor(a));
+                nudge = f - std::floor(f) - 0.5;
+            }
             for (int c = 0; c < m.channels; ++c) {
                 double v = stored(m, b, &texels[4 * i], c);
                 v = m.encoding == Encoding::Srgb8 ? srgb_encode(v) : clamp01(v);
+                if (v > 0)
+                    v = clamp01(v + nudge / 255.0);
                 px[i * m.channels + c] = static_cast<uint8_t>(std::lround(v * 255.0));
             }
+        }
         write_png8(path, width, height, m.channels, px);
     }
 }
