@@ -220,6 +220,8 @@ void gases()
     const World hot = settled(air("n2", 1, 4, 6371, 9.81, 3)), twice = settled(hot);
     CHECK(steam_share(hot) > 0.9 && hot.numbers.at("composition.water") < 0.3 && twice.numbers == hot.numbers);
     CHECK(mean_surface_k(hot) > 1000 && derive_giant_family(hot) == "water" && deck_weight(hot) > 0.9);
+    // greenhouse_has_a_ceiling: hot steam's ground melts, and stops there
+    CHECK(mean_surface_k(settled(air("co2", 1.7, 300, 14078, 37.9, 2.1))) < 2000 && mean_surface_k(air("h2o", 900, 10)) > 1500);
     CHECK(settled(air("n2", 1, 1, 6371, 9.81, 3)).numbers.count("air.steam_bar") == 0);
 }
 

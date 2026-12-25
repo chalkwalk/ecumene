@@ -120,7 +120,13 @@ double mean_surface_k(double insolation, double bar, const Gas &g, double gravit
         const Gas &h2o = gas_of("h2o");
         tau += earth * h2o.strength * std::pow(steam_bar, h2o.thick);
     }
-    return bare * std::pow(1 + 0.75 * tau, 0.25);
+    // Ground past ~1600 K glows in the near infrared and red, where air is
+    // clear, so no greenhouse holds much more (Boukrouche et al. 2021; the
+    // curve is ours): what is over 1500 K closes on 2000. Never colder than its star alone makes it.
+    double t = bare * std::pow(1 + 0.75 * tau, 0.25);
+    if (t > 1500)
+        t = 1500 + (t - 1500) / (1 + (t - 1500) / 500);
+    return std::max(t, bare);
 }
 
 double mean_surface_k(const World &w)

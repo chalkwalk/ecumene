@@ -40,8 +40,8 @@ looking different (`out/review-2026-12-24/REVIEW.md`). In its order, on branch `
 - [x] A table of gases: greenhouse, veil, lapse rate and export read the gas; air that
       would freeze out or escape warns
 - [x] One temperature field for every layer, locked or not
-- [ ] Draws between 9000 and 25000 km; rings on drawn giants; giants' weather from heat, spin
-      and depth
+- [x] Draws between 9000 and 25000 km; rings on drawn giants; locking by the year
+- [ ] Giants' weather from heat, spin and depth: cold drawn giants all come out pale and hazy
 - [ ] Surface colour from the rock state (the open "Materials from the state")
 - [ ] Liquids and frosts other than water, methane first; steam worlds
 - [ ] Day-to-night flow on hot locked giants
