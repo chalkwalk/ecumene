@@ -7,6 +7,7 @@
 #include <cstring>
 #include <cstdlib>
 #include <filesystem>
+#include <set>
 #include <string>
 #include <vector>
 
@@ -364,6 +365,20 @@ void giants()
     auto j = G(jupiter);   // jupiter_like
     CHECK(j.at("turbulence") >= 0.7 && j.at("turbulence") <= 0.85);
     CHECK(j.at("activity") >= 0.4 && j.at("activity") <= 0.6);
+    {
+        // giants_differ_by_seed: the same planet's weather varies, its physics doesn't
+        const std::string body = "[body]\nradius_km = 71492\ngravity = 24.79\n[star]\ninsolation = 0.037\n";
+        std::set<double> contrast, storms;
+        for (int seed = 1; seed <= 40; seed++) {
+            const auto k = derive_giant_knobs(physical_world("seed = " + std::to_string(seed) + "\n" + body));
+            contrast.insert(k.at("band_contrast")), storms.insert(k.at("storms"));
+            CHECK(k.at("equator") > 0 && k.at("band_contrast") > 0.5);
+        }
+        CHECK(contrast.size() > 35 && storms.size() == 4);
+        // ice_giants_blow_west, as Uranus and Neptune do; and faintly banded
+        const auto n = G("[body]\nradius_km = 24764\ngravity = 11.15\n[star]\ninsolation = 0.00111\n");
+        CHECK(n.at("equator") < 0 && n.at("band_contrast") < 0.45);
+    }
     // cold_light_giant_hazier
     auto saturn = G("[body]\nradius_km = 60268\ngravity = 10.44\n[star]\ninsolation = 0.011\n");
     auto hot = G("[body]\nradius_km = 71492\ngravity = 24.79\n[giant]\ntemperature = 1650\n");

@@ -347,6 +347,49 @@ std::string derive_giant_family(const World &world)
     return sulfur_air && deck_top_k(world) > SULFURIC_FROM_K ? "sulfuric" : "";
 }
 
+// A giant's own weather. Its mass, heat and haze lean it (ours: Jupiter's bold
+// belts and eastward equator, Saturn's calm, the ice giants' faint bands and
+// westward equators); what a planet's history decides, and no law we have
+// gives, is drawn from its seed, always in this order.
+static void giant_weather(const World &world, double mass, double emitted, std::map<std::string, double> &k)
+{
+    uint64_t s = uint64_t(world.seed) ^ 0x77656174686572ULL;   // "weather"
+    auto draw = [&s](double a, double b) {   // SplitMix64
+        uint64_t z = (s += 0x9e3779b97f4a7c15ULL);
+        z = (z ^ (z >> 30)) * 0xbf58476d1ce4e5b9ULL, z = (z ^ (z >> 27)) * 0x94d049bb133111ebULL;
+        return a + (b - a) * double((z ^ (z >> 31)) >> 11) * (1.0 / 9007199254740992.0);
+    };
+    auto log_draw = [&](double a, double b) { return std::exp(draw(std::log(a), std::log(b))); };
+    // 0 an ice giant, whose winds run shallow; 1 a gas giant, deep hydrogen: Uranus 0, Saturn 0.8, Jupiter 1.
+    const double gas = smooth01(std::log10(std::max(mass, 1e-6) / 0.04) / 1.2);
+    const double x = std::log10(std::max(emitted, 1e-6));
+    k["haze"] = std::clamp(k["haze"] + draw(-0.08, 0.1), 0.0, 0.8);
+    // What it emits stirs it: far less than Jupiter's leaves fine calm bands, more adds little.
+    k["turbulence"] = std::clamp(0.78 + (x < 0 ? 0.6 : 0.06) * x + draw(-0.1, 0.06), 0.25, 0.95);
+    k["detail"] = std::clamp(0.3 + 0.6 * (k["turbulence"] - 0.25) + draw(-0.08, 0.12), 0.2, 0.9);
+    k["band_contrast"] = std::clamp((0.25 + 0.75 * gas) * (1 - 0.9 * std::max(k["haze"] - 0.2, 0.0)) * draw(0.6, 1.0), 0.12, 1.0);
+    const double east = log_draw(0.8, 4), west = -log_draw(0.3, 1.8);
+    // A locked giant's day side drives one broad eastward jet (Showman and Polvani 2011).
+    k["equator"] = spin(world).locked ? std::max(east, 2.0) : west + (east - west) * gas;
+    k["equator_width"] = std::clamp(22 - 5 * gas + draw(-6, 8), 8.0, 30.0);
+    k["jet_speed"] = std::clamp((240 - 135 * gas) * log_draw(0.75, 1.4), 60.0, 300.0);
+    k["asymmetry"] = draw(0, 0.45);
+    k["band_variety"] = draw(0.15, 0.7);
+    k["jet_jitter"] = draw(0.1, 0.4);
+    k["palette_contrast"] = draw(0.9, 1.25);
+    k["polar_dark"] = draw(0.15, 0.8);
+    k["eddy_size"] = log_draw(0.7, 1.8);
+    k["vortices"] = std::floor(draw(8, 24 + 40 * gas));
+    k["storms"] = std::floor(draw(0, 3.999) * (0.4 + 0.6 * gas));
+    k["storm_scale"] = log_draw(0.5, 1.7);
+    k["storm_tone"] = draw(-0.8, 0.8);
+    k["storm_chroma"] = draw(0, 1) * gas;
+    const double breaks = draw(0, 1);   // plumes need heat from inside
+    k["outbreaks"] = breaks < 0.6 * k["activity"] ? 1 : 0;
+    k["wave_trains"] = std::floor(draw(0, 2.999));
+    k["polar_north"] = std::floor(draw(0, 3.999)), k["polar_south"] = std::floor(draw(0, 3.999));
+}
+
 std::map<std::string, double> derive_giant_knobs(const World &world)
 {
     // Jupiter = 1 throughout. What the world emits goes as T^4 at its cloud
@@ -385,6 +428,8 @@ std::map<std::string, double> derive_giant_knobs(const World &world)
         k["band_contrast"] = 0.7 * deck;
         k["detail"] = 0.6 * deck;
         k["haze"] = std::max(k["haze"], 0.9 * (1 - deck));
+    } else if (world.numbers.count("body.radius_km") && envelope_share(world) > 0) {
+        giant_weather(world, g / JUPITER_G * r * r, emitted, k);
     }
     return k;
 }

@@ -47,7 +47,10 @@ looking different (`out/review-2026-12-24/REVIEW.md`). In its order, on branch `
       locked world, for a ruler-straight band at its terminator, since broken up. A locked
       Mars: "R seems too frosty, and L not enough"; its night frost now thins and patches.
 - [x] Draws between 9000 and 25000 km; rings on drawn giants; locking by the year
-- [ ] Giants' weather from heat, spin and depth: cold drawn giants all come out pale and hazy
+- [ ] Giants' weather from heat, spin and depth. Done: mass, heat and haze lean it, the seed
+      draws the rest (`giant_weather`, derive.cpp); the real planets' files pin their earlier
+      values. Open: white water-cloud giants and hot locked ones still come out nearly blank;
+      short grainy streaks on the cold ones.
 - [ ] Surface colour from the rock state (the open "Materials from the state")
 - [ ] Liquids and frosts other than water, methane first; steam worlds
 - [ ] Day-to-night flow on hot locked giants

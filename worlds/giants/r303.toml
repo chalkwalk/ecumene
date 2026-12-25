@@ -12,6 +12,8 @@ obliquity_deg = 3.1   # pinned: the tilt its SNIS export had
 tidally_locked = false   # pinned: the value before the seed drew it
 
 [giant]
+# Pinned: the values before the seed drew a giant's weather.
+palette_contrast = 1
 temperature = 87.26
 jets = 0
 jet_speed = 275.4

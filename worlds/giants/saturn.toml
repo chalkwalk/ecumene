@@ -14,6 +14,18 @@ gravity = 10.44
 tidally_locked = false   # pinned: the value before the seed drew it
 
 [giant]
+# Pinned: the values before the seed drew a giant's weather.
+asymmetry = 0.2
+band_variety = 0.4
+eddy_size = 1
+jet_jitter = 0.25
+outbreaks = 0
+palette_contrast = 1
+storm_chroma = 0.3
+storm_scale = 1
+storm_tone = -0.3
+vortices = 40
+wave_trains = 0
 temperature = 135.0
 jet_speed = 100.0
 equator = 4.5

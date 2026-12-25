@@ -14,6 +14,21 @@ gravity = 8.87
 tidally_locked = false   # pinned: the value before the seed drew it
 
 [giant]
+# Pinned: the values before the seed drew a giant's weather.
+asymmetry = 0.2
+band_variety = 0.4
+eddy_size = 1
+jet_jitter = 0.25
+outbreaks = 0
+palette_contrast = 1
+polar_dark = 0.5
+polar_north = 0
+polar_south = 0
+storm_chroma = 0.3
+storm_scale = 1
+storm_tone = -0.3
+turbulence = 0.6184
+wave_trains = 0
 activity = 0.5       # Uranus gives off almost no heat of its own (Voyager 2): derivation from its
                      # mass and age (0.86) doesn't know that; the model's old default kept
 temperature = 76.0
