@@ -20,7 +20,7 @@ layout(std430, set = 0, binding = 3) readonly buffer More { vec4 more[]; };     
 layout(std430, set = 0, binding = 4) readonly buffer Flood { vec4 flood[]; };      // x: moisture, y: rivers, z: nitrogen sheet, w: its troughs
 layout(std430, set = 0, binding = 5) readonly buffer Climate { vec4 climate[]; };  // x: K warmer, y: rain's factor, z: monsoon rain (rock_moisture.comp)
 layout(std430, set = 0, binding = 6) readonly buffer ClimateTable { vec4 ctable[]; };
-layout(std430, set = 0, binding = 7) readonly buffer Lakes { vec4 lake[]; };      // z: how fresh the lava there is, 1 new to 0 weathered or none, w: that flow's own tone, 0 to 1; x: a crater lake's surface, km (-1e30: none); y: an old sea's depth where its salt shows, km
+layout(std430, set = 0, binding = 7) readonly buffer Lakes { vec4 lake[]; };      // z: how fresh the lava there is, 1 new to 0 weathered or none, w: packed bytes, that flow's own tone, how basaltic the bedrock is, how sedimentary, 0x3f where those are known (0x3e: no history); x: a crater lake's surface, km (-1e30: none); y: an old sea's depth where its salt shows, km
 #include "climate_table.glsl"
 layout(set = 1, binding = 0, rgba32f) uniform writeonly image2D uAlbedo;
 layout(set = 1, binding = 1, rgba32f) uniform writeonly image2D uNormal;
@@ -66,6 +66,7 @@ layout(set = 2, binding = 1) uniform Surface {
     float uStarDisc;   // the star's radius over its distance
     float uOrganics;   // dust of brown organics, 0..1
     float uMethane;    // 1: the seas are methane, temperatures in water's degrees
+    float uSpace;      // space weathering: 0 under air, 1 bare at Earth's sunlight, more nearer the star
 };
 
 float lat_of(vec3 d) { return degrees(asin(clamp(d.y, -1.0, 1.0))); }
@@ -168,6 +169,14 @@ vec3 star_pigment(vec3 c, bool canopy)
     return mix(mix(mix(c, k, w_k), m, w_m), f, w_f);
 }
 
+float lava_tone(uint i) { return unpackUnorm4x8(floatBitsToUint(lake[i].w)).x; }
+// The bedrock where the history knows it: x how basaltic, y how sedimentary; z 1 where known.
+vec3 bedrock(uint i)
+{
+    uint bits = floatBitsToUint(lake[i].w);
+    return vec3(unpackUnorm4x8(bits).yz, (bits >> 24) == 0x3fu ? 1.0 : 0.0);
+}
+
 vec3 climate_colour(vec3 d, uint i, float grain, float steep)
 {
     float h = height[i];
@@ -216,8 +225,12 @@ vec3 climate_colour(vec3 d, uint i, float grain, float steep)
     // ~0.38, laterite ~0.2, salt and limestone ~0.5, basalt ~0.15, steppe and
     // savanna ~0.2, grass ~0.13, forest 0.05 to 0.08, the open sea ~0.05 (Coakley 2003).
     vec3 soil = mix(vec3(0.48, 0.366, 0.216), vec3(0.34, 0.176, 0.077), smooth01(0.3 + 1.6 * s1));   // sand, red earth
-    soil = mix(soil, vec3(0.52, 0.49, 0.43), 0.7 * smooth01(2.2 * s2 - 0.45));                    // salt, limestone
-    float desert_rock = 0.6 * smooth01(-2.2 * s2 - 0.45);
+    // Limestone and salt where old sea beds were raised, dark rock where lava
+    // cooled: the history's own, patchily under sand; without one, noise's.
+    vec3 bed = bedrock(i);
+    float pale = mix(smooth01(2.2 * s2 - 0.45), bed.y * smooth01(0.75 + 1.3 * s2), bed.z);
+    soil = mix(soil, vec3(0.52, 0.49, 0.43), 0.7 * pale);
+    float desert_rock = 0.6 * mix(smooth01(-2.2 * s2 - 0.45), bed.x * smooth01(0.75 - 1.3 * s2), bed.z);
     soil = mix(soil, vec3(0.175, 0.155, 0.136), desert_rock);                                        // dark rock
     vec3 tundra_bare = vec3(0.168, 0.162, 0.132);   // cold rocky lichen/peat tundra, not tan desert
     vec3 bare = mix(tundra_bare, soil, smooth01((T - 270.0) / 14.0)) * uSoilTone;
@@ -279,6 +292,7 @@ vec3 climate_colour(vec3 d, uint i, float grain, float steep)
     float treel = 1.4 + 0.35 * fbm(d, 18.0, 4, 0.55);
     float alpine = max(steep, smooth01((h - max(uSea, uSurfaceKm) - treel) / 0.55));
     vec3 mtn_rock = mix(vec3(0.11, 0.098, 0.092), vec3(0.265, 0.24, 0.216), grain) * uSoilTone;
+    mtn_rock *= 1.0 + bed.z * (0.45 * bed.y - 0.3 * bed.x);   // pale limestone ranges, dark basalt ones
     if (uMethane > 0.5)
         mtn_rock = mix(vec3(0.30, 0.30, 0.31), vec3(0.50, 0.51, 0.53), grain) * uSoilTone;   // washed ice
     land = mix(land, mtn_rock, 0.90 * alpine);
@@ -406,6 +420,11 @@ vec3 albedo(vec3 d, uint i, float steep)
     float mare = m.x, fresh = m.y, dark = m.z, pit = m.w, plume = mo.x, lines = mo.y;
     float grain = 0.5 + 0.5 * tanh(0.6 * fbm(d, 3.0, 6, 0.5));
     vec3 rock = mix(vec3(0.98, 0.97, 0.95), vec3(1.0, 0.93, 0.84), uIron);
+    // Bare to space, micrometeorites and the star's wind coat grains with specks of
+    // iron: redder the more iron and light (the Moon's B-V 0.92 against the
+    // Sun's 0.65, a fifth less blue than green, a seventh more red). Fresh ground hasn't yet.
+    float worn = min(uSpace * uIron, 0.5) * (1.0 - 0.7 * clamp(fresh, 0.0, 1.0));
+    rock *= exp(worn * vec3(0.72, 0.0, -1.1));
     vec3 high = rock * (0.75 + 0.5 * grain);
     // Lava plains are many floods, each its own age and make (the Moon's maria:
     // bluer where rich in titanium, redder and paler where poor or older),
@@ -418,7 +437,7 @@ vec3 albedo(vec3 d, uint i, float steep)
     float young = lake[i].z;
     if (young > 0.0) {
         vec3 basalt = mix(vec3(0.66, 0.51, 0.40), vec3(0.30, 0.29, 0.29), young);
-        basalt *= 0.62 + 0.76 * lake[i].w;
+        basalt *= 0.62 + 0.76 * lava_tone(i);
         c = mix(c, basalt * (0.85 + 0.3 * grain), smooth01(young / 0.12) * 0.95);
     }
     if (uIce > 0.0) {   // a dark lag over bright ice

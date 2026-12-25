@@ -229,6 +229,14 @@ Drawn draw_world(uint32_t seed)
             rng.chance(0.6))
             b.methane = rng.log_uniform(0.02, 1.5);
     }
+    // Its crust's iron: what its place gives, half to twice (how much sank to
+    // the core and how much rusted into the mantle vary that much).
+    double iron = 0;
+    if (cls != DrawClass::Giant) {
+        World place;
+        place.numbers["star.insolation"] = b.s;
+        iron = std::clamp(crust_iron(place) * std::exp(rng.uniform(-0.7, 0.7)), 0.5, 25.0);
+    }
     put("look = 1\n# drawn: class %s, star %c%d (ecumene draw %u)\n", class_name(cls), type, sub, seed);
     put("seed = %u\nname = \"drawn_%u\"\n\n[star]\nspectral_type = \"%c%d\"\ninsolation = %.6g\n", seed, seed, type,
         sub, b.s);
@@ -251,6 +259,7 @@ Drawn draw_world(uint32_t seed)
             put("haze = %.4g\n", b.haze);
         if (b.ice >= 0)
             put("ice = %.4g\n", b.ice);
+        put("crust_iron = %.3g\n", iron);
     }
     return {cls, t};
 }

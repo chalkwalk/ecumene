@@ -52,7 +52,8 @@ looking different (`out/review-2026-12-24/REVIEW.md`). In its order, on branch `
       values; haze hides the plumes under it. White water-cloud giants and ~700 K clear ones
       stay quiet worlds, with gaps in their belts and thin salt cloud. Judge giants at --size 256
       or more: small bakes are grainy.
-- [ ] Surface colour from the rock state (the open "Materials from the state")
+- [x] Surface colour from the rock state: crust iron, rust, space weathering on airless ground; limestone and
+      dark rock under air where the history laid them. Open: detail tiles by rock kind.
 - [x] Methane seas, rain, rivers, frost and brown fallout (`composition.methane`)
 - [x] Nearly dry worlds no longer freeze over: snow and cloud need a sea to come from
 - [ ] Other liquids and frosts; steam worlds

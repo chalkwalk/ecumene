@@ -55,6 +55,9 @@ and summaries, not in full, except where a figure is given.
   sub-Neptunes. *ApJ* 792, 1 (arXiv:1311.0329). Its equation 3, read in the preprint: an
   envelope's thickness by mass, share, light and age (1 to 20 Earths; rough, ~0.1 dex).
 - Fulton, B. et al. (2017), arXiv:1703.10375. The gap in planet sizes near 1.8 Earth radii.
+- The Moon's colour index, B-V 0.92 (Sun 0.65): the table in Wikipedia's "Color index".
+  Sets how far space weathering reddens airless rock (rock_surface.comp); how it grows with
+  iron and sunlight is ours.
 - Abe, Y., Abe-Ouchi, A., Sleep, N. H. and Zahnle, K. J. (2011). Habitable zone limits for
   dry planets. *Astrobiology* 11(5), 443-460. A land planet freezes over at 77 % of the
   Sun's light, a sea planet at 90 %: less water for cloud, snow and ice. Read as a summary:

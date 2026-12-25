@@ -1847,6 +1847,7 @@ BakedWorld bake_rocky(Device &device, const RockyDescription &desc, int size, Ro
             float boil_k, ground_only, ice_tone, sheet;
             float polar_turn, life, ground, soil_tone;
             float air_bar, star_disc, organics, methane;
+            float space, pad[3];
         } u = {float(R), float(d("iron")), float(d("mare_dark")), float(d("ice")), float(d("dust")), float(d("rust")),
                float(d("sulfur")), float(d("lineae")), float(d("chaos")), float(d("caps")), float(d("tholins")),
                float(rivers_on ? 1 : 0),
@@ -1858,7 +1859,8 @@ BakedWorld bake_rocky(Device &device, const RockyDescription &desc, int size, Ro
                float(d("daily_swing_k")), float(model_on ? st.climate_mean_k : 288.0),
                float(d("boiling_k")), 0, float(ICE_LOOK_ALBEDO / 0.95), float(sheet), float(polar_turn), float(d("life")), 1,
                float(std::clamp(d("albedo") / SOIL_ROCK_ALBEDO, 0.6, 1.5)), float(d("atmosphere_bar")),
-               float(std::clamp(0.00465 * std::sqrt(d("insolation")) * std::pow(5772 / d("star_temp_k"), 2), 0.001, 0.5)), float(d("organics")), float(d("methane"))};
+               float(std::clamp(0.00465 * std::sqrt(d("insolation")) * std::pow(5772 / d("star_temp_k"), 2), 0.001, 0.5)), float(d("organics")), float(d("methane")),
+               float((1 - smooth01(d("atmosphere_bar") / 1e-3)) * std::clamp(std::sqrt(d("insolation")), 0.5, 3.0)), {}};
         Kernel::Layout layout;
         layout.read_buffers = 8;
         layout.written = 7;
@@ -1873,6 +1875,37 @@ BakedWorld bake_rocky(Device &device, const RockyDescription &desc, int size, Ro
                 beds[t * 4 + 1] = bed_km[t];
             if (!fresh_lava.empty())
                 beds[t * 4 + 2] = fresh_lava[t], beds[t * 4 + 3] = lava_tone[t];
+        }
+        // The bare rock's kind, where the history ran: how dark and basaltic, how
+        // much laid down in water, softened over a texel or two. Packed beside
+        // the lava's tone (a compute stage reads 8 buffers at most); the top
+        // byte says whether it is there and keeps the bits an ordinary number.
+        std::vector<float> dark(texels, 0.0f), laid_down(texels, 0.0f);
+        const bool kinds = ground.rock.size() == texels;
+        if (kinds) {
+            for (std::size_t t = 0; t < texels; t++) {
+                const Rock r = Rock(ground.rock[t]);
+                dark[t] = r == Rock::Basalt ? 1.0f : r == Rock::Arc ? 0.6f : 0.0f;
+                laid_down[t] = r == Rock::Sedimentary ? 1.0f : 0.0f;
+            }
+            const Grid kg = make_grid(n, R);
+            for (int pass = 0; pass < 2; pass++)
+                for (std::vector<float> *v : {&dark, &laid_down}) {
+                    const std::vector<float> was = *v;
+                    for (std::size_t t = 0; t < texels; t++) {
+                        uint32_t nb[8];
+                        const int m = neighbours(kg, uint32_t(t), nb);
+                        float sum = 2 * was[t];
+                        for (int k = 0; k < m; k++)
+                            sum += was[nb[k]];
+                        (*v)[t] = sum / float(m + 2);
+                    }
+                }
+        }
+        for (std::size_t t = 0; t < texels; t++) {
+            auto byte = [](float v) { return uint32_t(std::lround(std::clamp(v, 0.0f, 1.0f) * 255)); };
+            const uint32_t bits = byte(beds[t * 4 + 3]) | byte(dark[t]) << 8 | byte(laid_down[t]) << 16 | (kinds ? 0x3fu : 0x3eu) << 24;
+            std::memcpy(&beds[t * 4 + 3], &bits, 4);
         }
         Buffer lake_buf(device, beds.size() * sizeof(float));
         lake_buf.upload(beds);
