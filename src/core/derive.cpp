@@ -336,12 +336,22 @@ constexpr double DECK_HAZE_FROM = 0.4, DECK_HAZE_SPAN = 0.2;    // a haze-domina
 constexpr double DECK_TOP_K = 196.6;                            // a bright deck's effective K at Earth's light (Venus ~231)
 constexpr double SULFURIC_FROM_K = 180;
 
+bool water_cloud_only(const World &world)
+{
+    const std::string gas = gas_of(world).name;
+    return gas.empty() || gas == "n2" || gas == "o2";
+}
+
 double deck_top_k(const World &world) { return DECK_TOP_K * std::pow(physical(world, "star.insolation"), 0.25); }
 }   // namespace
 
 double deck_weight(const World &world)
 {
     if (is_giant(world) || !is_rocky(world))
+        return 0;
+    // Nitrogen, oxygen and Earth's mix can only cloud over with water: without
+    // any, a deep sky of them stays clear, blue-white with its own scattering.
+    if (water_cloud_only(world) && physical(world, "composition.water") <= 1e-4 && steam_share(world) <= 0)
         return 0;
     // The air's own veil: a hydrogen envelope's deck is the giant's, not this.
     const Visibility v = surface_visibility(world);
@@ -354,8 +364,8 @@ std::string derive_giant_family(const World &world)
     if (deck_weight(world) <= 0)
         return "";
     const std::string gas = gas_of(world).name;
-    if (steam_share(world) > 0.5 || gas == "h2o")
-        return "water";   // steam's own cloud, white
+    if (steam_share(world) > 0.5 || gas == "h2o" || water_cloud_only(world))
+        return "water";   // steam's own cloud, white; and all that nitrogen air can make
     const bool sulfur_air = gas == "co2" || gas == "so2";
     return sulfur_air && deck_top_k(world) > SULFURIC_FROM_K ? "sulfuric" : "";
 }

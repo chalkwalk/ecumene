@@ -210,10 +210,11 @@ void main() {
     float warm = 0.0;
     if (uDayNight > 0.0) {
       // Clouds boil away over the hot side, baring dark deep gas, and gather
-      // again, pale and high, in the cold; faster than a band forgets itself.
+      // again, pale and high, in the cold: in hours, where the wind takes days, so
+      // no seam shows where streams from the two sides meet.
       warm = uDayNight * smoothstep(-0.5, 0.6, p.x * uHotX + p.z * uHotZ + 0.12 * anomaly);
       target = mix(target, vec3(0.62, 0.60, 0.57), 0.6 * (uDayNight - warm)) * (1.0 - 0.5 * warm);
-      relax = max(relax, 1.0 - exp(-uDt * 0.35 * col.a));
+      relax = max(relax, 1.0 - exp(-uDt * 1.4 * col.a));
     }
     col.rgb = mix(col.rgb, target, kev);
     col.rgb = mix(col.rgb, target, max(relax, segregated * col.a));

@@ -417,6 +417,16 @@ void ice_air_water()
     ch4.replace(ch4.find("co2"), 3, "ch4");
     CHECK(K(ch4).at("rust") == 0);
     {
+        // nitrogen_clouds_are_water: a deep dry nitrogen sky has no deck, a wet one water's, never ammonia
+        const auto deep = [](const char *gas, const char *water) {
+            return physical_world(std::string("[body]\nradius_km = 7000\ngravity = 11\n[star]\ninsolation = 0.3\n[composition]\natmosphere_bar = 60\n"
+                                              "atmosphere = \"") + gas + "\"\nwater = " + water + "\n");
+        };
+        CHECK(deck_weight(deep("n2", "0")) == 0 && derive_giant_family(deep("n2", "0")).empty());
+        CHECK(deck_weight(deep("n2", "2")) > 0.5 && derive_giant_family(deep("n2", "2")) == "water");
+        CHECK(deck_weight(deep("h2", "0")) > 0.1);
+    }
+    {
         // methane_seas_where_methane_is_liquid, and its rivers wear the ground
         const auto of = [](const char *light, const char *bar) {
             return physical_world(std::string("[body]\nradius_km = 2575\ngravity = 1.35\n[star]\ninsolation = ") + light +
