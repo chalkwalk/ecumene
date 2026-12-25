@@ -446,6 +446,12 @@ void ice_air_water()
         CHECK(cold("0.00001") > 0 && cold("0") == 0);
     }
     {
+        // hot_skies_are_clear: steam clouds over at 2.6 Suns, and can't at 50; nor can acid
+        const auto sky = [](const char *light, const char *water) {
+            return deck_weight(settled(parse_world(std::string("look = 1\n[body]\nradius_km = 6400\ngravity = 9.8\n[star]\ninsolation = ") + light +
+                                                   "\n[composition]\natmosphere = \"co2\"\natmosphere_bar = 90\nwater = " + water + "\n", "x")));
+        };
+        CHECK(sky("2.6", "1") > 0.9 && sky("50", "1") == 0 && sky("1.9", "0") > 0.9 && sky("50", "0") == 0);
         // nitrogen_clouds_are_water: a deep dry nitrogen sky has no deck, a wet one water's, never ammonia
         const auto deep = [](const char *gas, const char *water) {
             return physical_world(std::string("[body]\nradius_km = 7000\ngravity = 11\n[star]\ninsolation = 0.3\n[composition]\natmosphere_bar = 60\n"

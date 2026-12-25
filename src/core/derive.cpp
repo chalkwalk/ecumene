@@ -360,6 +360,10 @@ constexpr double DECK_FROM_VISIBLE = 0.3, DECK_SPAN = 0.25;     // a deck where 
 constexpr double DECK_HAZE_FROM = 0.4, DECK_HAZE_SPAN = 0.2;    // a haze-dominated veil stays a veil (Titan)
 constexpr double DECK_TOP_K = 196.6;                            // a bright deck's effective K at Earth's light (Venus ~231)
 constexpr double SULFURIC_FROM_K = 180;
+// Cloud needs air cool enough to condense in. At the 0.1 to 1 bar a deck's tops
+// sit at, water does under 320 to 373 K and sulfuric acid not much hotter; the
+// air up there is about as warm as the world would be without any (ours).
+constexpr double SKY_CLEARS_K = 350, SKY_CLEARS_SPAN = 100;
 
 bool water_cloud_only(const World &world)
 {
@@ -381,7 +385,8 @@ double deck_weight(const World &world)
     // The air's own veil: a hydrogen envelope's deck is the giant's, not this.
     const Visibility v = surface_visibility(world);
     return smooth01((DECK_FROM_VISIBLE - std::exp(-2 * v.tau)) / DECK_SPAN) *
-           (1 - smooth01((v.haze_share - DECK_HAZE_FROM) / DECK_HAZE_SPAN)) * (1 - v.envelope);
+           (1 - smooth01((v.haze_share - DECK_HAZE_FROM) / DECK_HAZE_SPAN)) * (1 - v.envelope) *
+           (1 - smooth01((mean_surface_k(physical(world, "star.insolation"), 0) - SKY_CLEARS_K) / SKY_CLEARS_SPAN));
 }
 
 std::string derive_giant_family(const World &world)

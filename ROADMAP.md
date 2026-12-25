@@ -59,6 +59,7 @@ looking different (`out/review-2026-12-24/REVIEW.md`). In its order, on branch `
 - [x] Caps of the air's own frost (N2, CO2, SO2); drawn airs settle to what can stay up
 - [x] No seas without air: a hot airless world's water lies on a locked world's night, or is gone
 - [x] Ice only where a world's weight leaves room for it; sulfur moons as pale as Io
+- [x] No cloud deck where the upper air is too hot for one
 - [ ] Ammonia-water; steam worlds
 - [ ] Day-to-night flow on hot locked giants. Done: `giant.day_night` heats the flow, clears
       clouds by day and gathers them by night, and swings the glow, hottest east of noon.
