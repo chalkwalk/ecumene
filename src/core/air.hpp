@@ -72,6 +72,9 @@ struct MethaneSea {
 };
 MethaneSea methane_sea(const World &world);
 
+// Water that left an airless or nearly airless locked world's day for its night, km over the world.
+double night_ice_km(const World &world);
+
 // What in the description can't last: air that would freeze onto the ground,
 // rain out, or escape. Said, never corrected.
 std::vector<std::string> doubts(const World &world);

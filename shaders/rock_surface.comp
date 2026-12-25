@@ -496,7 +496,11 @@ vec3 albedo(vec3 d, uint i, float steep)
     c *= 1.0 - 0.6 * dark;
     if (uSulfur > 0.0) {
         float warm = 0.5 + 0.5 * tanh(fbm(d, 2.2, 6, 0.6));
-        float frost = 0.7 * smooth01(0.5 * fbm(d, 2.5, 6, 0.65) + 0.1);
+        // Sulfur dioxide snows out where it is cold: more of it than Io's (112 K)
+        // farther out, less nearer in, where more of the sulfur bakes orange.
+        float colder = clamp((112.0 - uTmean) / 40.0, -1.0, 1.0);
+        float frost = 0.7 * smooth01(0.5 * fbm(d, 2.5, 6, 0.65) + 0.1 + 0.3 * colder);
+        warm = clamp(warm - 0.3 * colder, 0.0, 1.0);
         vec3 base = mix(vec3(0.88, 0.80, 0.52), vec3(0.72, 0.54, 0.34), warm);
         base = mix(base, vec3(0.95, 0.94, 0.86), frost);
         float polar = smooth01((abs(d.y) - 0.7) / 0.25);

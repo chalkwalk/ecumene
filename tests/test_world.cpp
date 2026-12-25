@@ -423,6 +423,15 @@ void ice_air_water()
             for (const std::string &m : doubts(settled(parse_world(draw_world(seed).text, "x"))))
                 frozen += m.find("can't stay up") != std::string::npos;
         CHECK(frozen == 0);
+        // no_seas_in_a_vacuum: a hot airless world's water goes to a locked one's night, or to space
+        const auto bare = [](const char *locked, const char *light) {
+            return settled(parse_world(std::string("look = 1\n[body]\nradius_km = 2900\ngravity = 3.5\ntidally_locked = ") + locked +
+                                       "\n[star]\ninsolation = " + light + "\n[composition]\natmosphere_bar = 0\nwater = 0.05\n", "x"));
+        };
+        CHECK(bare("true", "1.5").numbers.at("composition.water") == 0 && night_ice_km(bare("true", "1.5")) == 0.05);
+        CHECK(derive_rock_knobs(bare("true", "1.5")).at("caps") > 0);
+        CHECK(bare("false", "3").numbers.at("composition.water") == 0 && night_ice_km(bare("false", "3")) == 0);
+        CHECK(bare("false", "0.04").numbers.at("composition.water") == 0.05);   // ice, and it stays
         // caps_of_the_air's_own_frost: nitrogen at 38 K lies on the poles; bare ice as cold has nothing to move
         const auto cold = [](const char *bar) {
             return K(std::string("[body]\nradius_km = 1200\ngravity = 0.62\ntidally_locked = false\n[star]\ninsolation = 0.00066\n"

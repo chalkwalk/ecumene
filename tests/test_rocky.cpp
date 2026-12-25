@@ -65,7 +65,7 @@ uint64_t fnv(const std::vector<float> &v, uint64_t h = 1469598103934665603ull)
 }
 
 // The Moon at 96 before the climate stage (no water: untouched by it).
-constexpr uint64_t CLIMATE_OFF_GOLDEN = 0x60cc514ff4564189ull;   // the caps' code moved the albedo's rounding (4e-7 of it; was 0x635ccc86d2882acf: maria by batches, at one level against the ground (was 0x009c26d2cc3f7ee9: impacts in time, Task 6: gardening by size, craters to a texel (Task 4: 0xc569f4b01db4fad5; Task 2: 0xdd39aacf2649051e; was 0x4faec2bed5e31d3a)))
+constexpr uint64_t CLIMATE_OFF_GOLDEN = 0x04db1102a2d32f60ull;   // airless ground reddens (albedo only; was 0x60cc514ff4564189: the caps' code moved the albedo's rounding (4e-7 of it; was 0x635ccc86d2882acf: maria by batches, at one level against the ground (was 0x009c26d2cc3f7ee9: impacts in time, Task 6: gardening by size, craters to a texel (Task 4: 0xc569f4b01db4fad5; Task 2: 0xdd39aacf2649051e; was 0x4faec2bed5e31d3a))))
 
 // The mean luminance of the land texels mostly under plants (grass and forest).
 double plant_luminance(const BakedWorld &w)
@@ -1076,11 +1076,20 @@ int main(int argc, char **argv)
     CHECK(s0 > s1 && s1 > s2 && s2 > s3 && s3 < 1e-4);
     // Thin air leaves the ground as it is; thick air stops small impactors (impacts.hpp), by design.
     CHECK(thin.height == clear.height);
-    // As layers: the surface is the airless one's, the air a layer over it
-    // that composes to the baked-down maps.
+    // As layers: the surface is the ground alone, whatever the air's depth, the
+    // air a layer over it that composes to the baked-down maps. Its colour is
+    // the airless one's but for what bare space does: that one is redder.
     BakedWorld layered = at(4, false);
     CHECK(layered.air != nullptr && clear.air == nullptr);
-    CHECK(layered.albedo == clear.albedo && layered.height == clear.height);
+    CHECK(layered.albedo == at(1, false).albedo && layered.height == clear.height);
+    auto redness = [](const BakedWorld &w) {
+        double r = 0, b = 0;
+        for (std::size_t t = 0; t < w.albedo.size() / 4; t++)
+            r += w.albedo[t * 4], b += w.albedo[t * 4 + 2];
+        return r / b;
+    };
+    std::fprintf(stderr, "rocky: red over blue, airless %.3f, under air %.3f\n", redness(clear), redness(layered));
+    CHECK(redness(clear) > 1.1 * redness(layered));
     double worst_compose = 0;
     if (layered.air) {
         const float c = float(layered.air_cover);

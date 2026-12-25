@@ -51,6 +51,7 @@ double number(const World &w, const char *key, double fallback)
 }
 
 const char *STEAM = "air.steam_bar";   // set by settled(), never a file's key
+const char *NIGHT_ICE = "(night ice)";   // km of it, over the world
 
 }   // namespace
 
@@ -158,6 +159,8 @@ double lapse_k_per_km(const World &w)
     return lapse_k_per_km(physical(w, "composition.atmosphere_bar")) * surface_gravity(w) / EARTH_G * EARTH_CP / gas_of(w).cp;
 }
 
+double night_ice_km(const World &w) { return number(w, NIGHT_ICE, 0); }
+
 double eddy_size(const World &w)
 {
     const double wave = std::sqrt(mean_surface_k(w) / EARTH_MEAN_K * 29 / air_molar_mass(w));
@@ -185,6 +188,19 @@ World settled(const World &given)
     // Sunlight makes an orange haze of the methane over its seas, Titan's 4 a bar.
     if (methane_sea(w).km > 0)
         w.numbers.emplace("composition.haze", METHANE_HAZE);
+    // Under less than its triple point's pressure water is ice or vapour, never a
+    // sea. Where the warmest lasting ground is over freezing it has gone: to a
+    // locked world's night, as ice, or to space. (Traces, as Mars's, are left be.)
+    if (const double sea = number(w, "composition.water", 0); sea > 0.01 && !is_giant(w) && w.numbers.count("body.radius_km") &&
+        number(w, "composition.atmosphere_bar", 0) < 0.0061) {
+        const double thin = number(w, "composition.atmosphere_bar", 0), mean = mean_surface_k(w);
+        const bool locked = spin(w).locked;
+        if ((locked ? locked_k(mean, thin, 1) : mean) > 273.15) {
+            w.numbers["composition.water"] = 0;
+            if (locked)
+                w.numbers[NIGHT_ICE] = sea;
+        }
+    }
     const double water = number(w, "composition.water", 0);
     if (w.numbers.count(STEAM) || water <= 0 || !w.numbers.count("body.radius_km") || is_giant(w))
         return w;

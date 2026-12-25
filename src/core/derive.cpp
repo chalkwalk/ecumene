@@ -307,7 +307,7 @@ std::map<std::string, double> derive_rock_knobs(const World &world)
                                     SHELL_ALBEDO * shell + DUST_ALBEDO * dust);
     const double pole_k =
         surface_k_at(t_air, hadley_edge_deg(spin(world).rotation_h, ins), 1);
-    if (spin(world).locked && bar > CAPS_AIR_BAR && water < CAPS_DRY_KM) {
+    if (spin(world).locked && (bar > CAPS_AIR_BAR || night_ice_km(world) > 0) && water < CAPS_DRY_KM) {
         // One cap, about midnight, out to where the ground stays frozen the year round.
         double mu = -1;
         while (mu < 1 && locked_k(t_air, bar, mu) < FROST_K)
