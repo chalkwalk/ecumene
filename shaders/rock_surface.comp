@@ -97,6 +97,8 @@ float temperature(vec3 d, float h)
         // With hardly any, each place as its own sun heats it, and a night
         // with only the ground's old heat (LHS 3844 b's is dark: Kreidberg et al. 2019).
         // The star's disc sets over a band as wide as it looks: a close one's is broad.
+        // Hills cast long shadows where it stands low, so the edge is no line.
+        mu += 0.12 * fbm(d + vec3(6.1), 5.0, 6, 0.62);
         float w = uStarDisc, lit = mu >= w ? mu : mu <= -w ? 0.0 : (mu + w) * (mu + w) / (4.0 * w);
         float bare = uTmean * max(1.545 * pow(lit, 0.25), 0.12);
         return mix(under_air, bare, 1.0 / (1.0 + uAirBar / 0.02)) - lapse;
@@ -503,7 +505,7 @@ vec3 albedo(vec3 d, uint i, float steep)
         float sw = uTidalLock > 0.5 ? 0.0 : uSeasonOn * uSeason * hemi;   // > 0 in this hemisphere's summer, < 0 in winter
         float shift = sw > 0.0 ? 14.0 * sw : 18.0 * sw;
         float year = polar_limit(dp, uCaps, uTidalLock), limit = year + shift;   // the lasting ice's edge, and today's frost's
-        float into = polar_into(dp, year);
+        float into = polar_into(dp, year, uTidalLock);
         float up = 0.8 * (height[i] - uSurfaceKm);
         up = max(up, up * (1.0 - smooth01(into / 1.5)));   // but the lasting ice covers a hollow too
         float edge = into + year + up;
@@ -516,6 +518,9 @@ vec3 albedo(vec3 d, uint i, float steep)
         // but in winter new frost lies over all of it.
         float bare = polar_trough(dp, year, uR, uSheet, uPolarTurn, uR * 1.5707963 / float(size)) * (1.0 - clamp(-sw, 0.0, 1.0));
         cap *= 1.0 - 0.9 * bare;
+        // A whole night side shares the frost: thin and dusty toward its edge.
+        if (uTidalLock > 0.5)
+            cap *= clamp(0.35 + 0.6 * smooth01(into / 35.0) + 0.35 * fbm(d + vec3(2.2), 9.0, 5, 0.6), 0.1, 1.0);
         c = mix(c, vec3(0.945, 0.945, 0.96) * uIceTone, cap);
         g_ice = max(g_ice, cap);
     }

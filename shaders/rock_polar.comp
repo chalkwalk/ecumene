@@ -32,7 +32,7 @@ void main()
     uint i = grid_index(t, size);
     vec3 d = grid_dir(t, size);
     vec3 dp = polar_frame(d, uLocked);
-    float limit = polar_limit(dp, uCaps, uLocked), into = polar_into(dp, limit);
+    float limit = polar_limit(dp, uCaps, uLocked), into = polar_into(dp, limit, uLocked);
     height[i] = before[i];
     if (into <= 0.0)
         return;

@@ -12,18 +12,23 @@ const float TROUGH_SPACING = 17.0;   // over the ice's thickness at the pole (Ma
 // A locked world has one, about its midnight point.
 float polar_limit(vec3 d, float caps, float locked)
 {
-    return locked > 0.5 ? (d.y > 0.0 ? caps : 200.0) : d.y > 0.0 ? caps : caps + 3.0;
+    return locked > 0.5 || d.y > 0.0 ? caps : caps + 3.0;
 }
 
 // The direction with the cold pole at +y: the spin's own, or midnight (-x) on a locked world.
 vec3 polar_frame(vec3 d, float locked) { return locked > 0.5 ? vec3(d.y, -d.x, d.z) : d; }
 
 // Degrees inside the edge, ragged at every scale: broad lobes, then patches.
-float polar_into(vec3 d, float limit)
+// A locked world's wanders far more: no season sweeps it to a circle, and the
+// frost lies where hollows and slopes keep the low sun off.
+float polar_into(vec3 d, float limit, float locked)
 {
-    float lat = abs(degrees(asin(clamp(d.y, -1.0, 1.0))));
-    if (lat < limit - 16.0)
+    float lat = degrees(asin(clamp(d.y, -1.0, 1.0)));   // from the terminator, on a locked world
+    if (locked < 0.5)
+        lat = abs(lat);
+    if (lat < limit - 16.0 - 14.0 * locked)
         return -16.0;
+    lat += locked * (16.0 * fbm(d, 2.6, 4, 0.5) + 6.0 * fbm(d + vec3(4.4), 13.0, 5, 0.62));
     return lat - limit + 2.6 * fbm(d, 6.0, 5, 0.55) + 1.1 * fbm(d, 55.0, 4, 0.65);
 }
 

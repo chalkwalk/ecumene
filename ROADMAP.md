@@ -40,6 +40,12 @@ looking different (`out/review-2026-12-24/REVIEW.md`). In its order, on branch `
 - [x] A table of gases: greenhouse, veil, lapse rate and export read the gas; air that
       would freeze out or escape warns
 - [x] One temperature field for every layer, locked or not
+      Round `2026-12-24-foundations` scored 2026-12-24: the new preferred in 5 of 8 (steam,
+      hydrogen and CO2 airs, the ocean world, the Earth-like one; the scorer was unsure of
+      the physics in several). The old in two: a half-sea world, kept all the same (20 K
+      warmer only because nitrogen was counted a strong greenhouse gas), and a hot airless
+      locked world, for a ruler-straight band at its terminator, since broken up. A locked
+      Mars: "R seems too frosty, and L not enough"; its night frost now thins and patches.
 - [x] Draws between 9000 and 25000 km; rings on drawn giants; locking by the year
 - [ ] Giants' weather from heat, spin and depth: cold drawn giants all come out pale and hazy
 - [ ] Surface colour from the rock state (the open "Materials from the state")
