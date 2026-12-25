@@ -57,6 +57,7 @@ looking different (`out/review-2026-12-24/REVIEW.md`). In its order, on branch `
 - [x] Methane seas, rain, rivers, frost and brown fallout (`composition.methane`)
 - [x] Nearly dry worlds no longer freeze over: snow and cloud need a sea to come from
 - [x] Caps of the air's own frost (N2, CO2, SO2); drawn airs settle to what can stay up
+- [x] No seas without air: a hot airless world's water lies on a locked world's night, or is gone
 - [ ] Ammonia-water; steam worlds
 - [ ] Day-to-night flow on hot locked giants. Done: `giant.day_night` heats the flow, clears
       clouds by day and gathers them by night, and swings the glow, hottest east of noon.
