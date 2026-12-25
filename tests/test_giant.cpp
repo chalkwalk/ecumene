@@ -247,6 +247,16 @@ int main(int argc, char **argv)
                 if (auto dep = departures.find(w.name); dep != departures.end())
                     for (const auto &[key, was] : dep->second)
                         d.values[key] = was;
+                // Pinned in the files at what the physics gave them before the
+                // seed drew a giant's weather; the descriptions leave them out.
+                static const std::map<std::string, std::vector<std::string>> pinned = {
+                    {"jupiter", {"eddy_size"}},
+                    {"saturn", {"eddy_size"}},
+                    {"uranus", {"eddy_size", "turbulence"}},
+                    {"neptune", {"eddy_size", "turbulence", "haze"}}};
+                if (auto pin = pinned.find(w.name); pin != pinned.end())
+                    for (const std::string &key : pin->second)
+                        d.values.erase(key);
                 bool same = derive_giant(d, GiantRandom::Python).options == it->second;
                 if (!same)
                     std::fprintf(stderr, "%s: the world file's options differ\n", w.name.c_str());
