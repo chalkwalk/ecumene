@@ -44,25 +44,22 @@ class Stream {
 
 }   // namespace
 
-double lock_chance(char star_class, double insolation, bool giant)
+double lock_chance(double year_days, bool giant)
 {
-    if (giant && insolation > 100)
-        return 1;
-    const char c = char(std::toupper(static_cast<unsigned char>(star_class)));
-    if (c == 'M' && insolation > 0.2)
-        return 0.8;
-    if (c == 'K' && insolation > 0.5)
-        return 0.3;
-    return 0.03;
+    // How long tides take to stop a spin goes as the orbit's sixth power over
+    // the star's mass squared, so by Kepler's law as the year's fourth, whatever
+    // the star. Rock locks within a few Gyr inside ~20 days, seldom past 200;
+    // some stay in a resonance, as Mercury, or are turned by their air's tides,
+    // as Venus. Gas loses less to tides: a giant locks inside ~5, never past 40.
+    const double sure = giant ? 5 : 20, never = giant ? 40 : 200;
+    const double x = std::clamp(std::log(std::max(year_days, 1e-3) / sure) / std::log(never / sure), 0.0, 1.0);
+    return (giant ? 1.0 : 0.9) * (1 - x * x * (3 - 2 * x));
 }
 
 Spin spin(const World &world)
 {
     Spin p;
     p.year_days = year_days(world);
-    const auto type = world.texts.find("star.spectral_type");
-    const char cls = type == world.texts.end() || type->second.empty() ? 'G' : type->second[0];
-    const auto ins = world.numbers.find("star.insolation");
     // A giant's day: a giant's file, or a body mostly envelope whatever its
     // tables say (it is shaped as the giant with the same keys).
     const auto radius = world.numbers.find("body.radius_km");
@@ -78,7 +75,7 @@ Spin spin(const World &world)
         p.locked = it->second;
         p.locked_set = true;
     } else {
-        p.locked = lock_draw < lock_chance(cls, ins == world.numbers.end() ? 1.0 : ins->second, giant);
+        p.locked = lock_draw < lock_chance(p.year_days, giant);
     }
     if (auto it = world.numbers.find("body.rotation_hours"); it != world.numbers.end()) {
         p.rotation_h = it->second;

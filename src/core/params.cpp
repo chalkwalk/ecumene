@@ -93,6 +93,10 @@ const std::vector<Param> &world_params()
          "The time of year shown: 0 (and 1) the height of the northern summer, 0.5 of the southern. Snow, sea "
          "ice, plants, the rain belts and the monsoons follow the season. Unset: the year's mean.",
          true},
+        {"body.ring", K::Number, "", 0, 5,
+         "A ring: its typical optical depth, 0 none, 0.05 a faint one, 1 half hides what is behind it. Its width, "
+         "gaps and moons are drawn from the seed, its ice from the temperature; the `giant.ring_*` keys set them.",
+         true},
         {"body.year_days", K::Number, "d", 0.1, 1e6,
          "The year, in Earth days. Unset: from the star (its spectral type) and the light received, by "
          "Kepler's law. Sets how deep the seasons go and, with the day, the solar day.",

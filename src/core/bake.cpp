@@ -368,6 +368,19 @@ flow::GiantDescription giant_description(const World &world, bool derive)
     d.seed = world.seed;
     if (derive)
         d.values = derive_giant_knobs(world);   // explicit keys, below, override
+    if (const double ring = number(world, "body.ring", 0); derive && ring > 0) {
+        // Drawn from the seed in a fixed order; an explicit key, below, overrides.
+        uint64_t s = uint64_t(world.seed) ^ 0x72696E67ULL;   // "ring"
+        auto draw = [&s](double a, double b) {   // SplitMix64
+            uint64_t z = (s += 0x9e3779b97f4a7c15ULL);
+            z = (z ^ (z >> 30)) * 0xbf58476d1ce4e5b9ULL, z = (z ^ (z >> 27)) * 0x94d049bb133111ebULL;
+            return a + (b - a) * double((z ^ (z >> 31)) >> 11) * (1.0 / 9007199254740992.0);
+        };
+        d.values["rings"] = 1, d.values["ring_tau"] = std::clamp(ring, 0.01, 5.0);
+        d.values["ring_inner"] = draw(1.15, 1.9), d.values["ring_width"] = draw(0.3, 1);
+        d.values["ring_fill"] = draw(0, 1), d.values["ring_moons"] = std::floor(draw(1, 7));
+        d.values["ring_age"] = std::min(physical(world, "body.age_gyr"), std::exp(draw(std::log(0.02), std::log(4.5))));
+    }
     for (const auto &[k, v] : world.numbers) {
         if (k.rfind("giant.", 0) == 0)
             d.values[k.substr(6)] = v;
@@ -403,9 +416,11 @@ flow::GiantDescription giant_description(const World &world, bool derive)
 // A ring, for a world with giant.rings = 1 (fluid_advect's rings.py).
 static void add_ring(const World &world, BakedWorld &out)
 {
-    if (number(world, "giant.rings", 0) < 1)
+    const flow::GiantDescription desc = giant_description(world);
+    const auto rings = desc.values.find("rings");
+    if (rings == desc.values.end() || rings->second < 1)
         return;
-    out.ring = flow::make_ring(giant_description(world));
+    out.ring = flow::make_ring(desc);
     std::fprintf(stderr, "%s: ring %.2f to %.2f planet radii, Roche limit %.2f, ice %.2f\n", world.name.c_str(),
                  out.ring.inner, out.ring.outer, out.ring.roche, out.ring.ice);
 }

@@ -698,7 +698,7 @@ std::string derive_report(const World &given)
         knob_lines("rock.", derive_rock_knobs(world), rocky_description(world).values);
     if (giant)
         knob_lines("giant.", derive_giant_knobs(world), giant_description(world).values);
-    if (number(world, "giant.rings", 0) >= 1) {
+    if (number(world, "giant.rings", 0) >= 1 || number(world, "body.ring", 0) > 0) {
         flow::Ring r = flow::make_ring(giant_description(world));
         add("%-26s %.2f to %.2f planet radii (Roche limit %.2f), ice %.2f", "ring", r.inner, r.outer, r.roche,
             r.ice);

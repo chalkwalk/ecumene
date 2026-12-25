@@ -11,7 +11,7 @@
 
 namespace ecumene {
 
-enum class DrawClass { Airless, Icy, Dusty, Wet, Volcanic, Veiled, Giant };
+enum class DrawClass { Airless, Icy, Dusty, Wet, Volcanic, Veiled, Midsize, Giant };
 
 struct Drawn {
     DrawClass cls;

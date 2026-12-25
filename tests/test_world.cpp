@@ -245,6 +245,9 @@ void locked_and_eddies()
     };
     CHECK_NEAR(size(6371, 24), 1, 0.01);
     CHECK_NEAR(size(12742, 24), 0.5, 0.01);   // bigger world, smaller weather on it
+    // lock_by_year: hot Jupiters and M dwarfs' close worlds, not Earth, Mercury seldom, nothing far out
+    CHECK(lock_chance(3, true) == 1 && lock_chance(12, false) == 0.9 && lock_chance(365, false) == 0 && lock_chance(60, true) == 0);
+    CHECK(lock_chance(88, false) > 0.05 && lock_chance(88, false) < 0.5);
     CHECK(size(6371, 12) < 0.55 && size(6371, 5000) == 2.5);
 }
 
@@ -500,7 +503,7 @@ void draws()
     CHECK(draw_world(7).text == draw_world(7).text);   // draw_same_seed_same_text
     CHECK(draw_world(7).text != draw_world(8).text);
     std::map<DrawClass, int> count;
-    int forced = 0, needs_air = 0;
+    int forced = 0, needs_air = 0, bare = 0, partly = 0, full = 0, between = 0, ringed = 0;
     auto num = [](const World &w, const char *k, double d) {
         auto it = w.numbers.find(k);
         return it == w.numbers.end() ? d : it->second;
@@ -523,8 +526,15 @@ void draws()
         // draw_kinds
         if (d.cls == DrawClass::Giant)
             CHECK(is_giant(w));
-        else
+        else if (d.cls == DrawClass::Midsize) {   // draw_midsize: bare, veiled in hydrogen, or a small giant
+            const double e = envelope_share(w), r = num(w, "body.radius_km", 0);
+            CHECK(r > 7000 && r < 32000);
+            bare += e < 0.01, partly += e >= 0.01 && e < 1, full += e >= 1;
+            between += r > 9000 && r < 25000;
+            CHECK(is_giant(w) == (e >= 1));
+        } else
             CHECK(is_rocky(w) && !is_giant(w));
+        ringed += num(w, "body.ring", 0) > 0 && d.cls == DrawClass::Giant;
         const double S = num(w, "star.insolation", 1), P = num(w, "composition.atmosphere_bar", 0);
         const double g = num(w, "body.gravity", 0), R = num(w, "body.radius_km", 0);
         const double q = 2 * g * R / 1000 / mean_surface_k(S, 0);
@@ -534,7 +544,7 @@ void draws()
             CHECK(P > 0);
             if (q <= 0.06)
                 forced++;
-        } else if (d.cls != DrawClass::Giant && P > 0) {
+        } else if (d.cls != DrawClass::Giant && d.cls != DrawClass::Midsize && P > 0) {
             CHECK(q > 0.005);
         }
         if (d.cls == DrawClass::Wet) {   // draw_wet_is_temperate
@@ -547,9 +557,12 @@ void draws()
     CHECK(forced * 20 < needs_air);
     for (const auto &[cls, n] : count) {   // draw_classes_balanced
         std::fprintf(stderr, "draw: %s %d\n", class_name(cls), n);
-        CHECK(n >= 200 && n <= 380);
+        CHECK(n >= 180 && n <= 340);
     }
-    CHECK(count.size() == 7);
+    std::fprintf(stderr, "draw: mid-size %d bare, %d partly enveloped, %d all gas, %d of 9000 to 25000 km; %d giants ringed\n", bare,
+                 partly, full, between, ringed);
+    CHECK(bare > 40 && partly > 30 && full > 40 && between > 150 && ringed > 40);
+    CHECK(count.size() == 8);
 }
 
 void stars()

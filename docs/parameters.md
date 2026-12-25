@@ -16,6 +16,7 @@
 | `body.rotation_hours` | number | h | 2 to 6000 | Length of a day. Faster rotation gives more, narrower bands and smaller storms. |
 | `body.obliquity_deg` | number | deg | 0 to 180 | Axial tilt (Earth 23.4). Sets how the year's sunlight falls by latitude: little tilt, cold poles; past about 55 degrees, poles warmer than the equator. And how strong the seasons are. |
 | `body.season` | number | year | 0 to 1 | The time of year shown: 0 (and 1) the height of the northern summer, 0.5 of the southern. Snow, sea ice, plants, the rain belts and the monsoons follow the season. Unset: the year's mean. |
+| `body.ring` | number |  | 0 to 5 | A ring: its typical optical depth, 0 none, 0.05 a faint one, 1 half hides what is behind it. Its width, gaps and moons are drawn from the seed, its ice from the temperature; the `giant.ring_*` keys set them. |
 | `body.year_days` | number | d | 0.1 to 1e+06 | The year, in Earth days. Unset: from the star (its spectral type) and the light received, by Kepler's law. Sets how deep the seasons go and, with the day, the solar day. |
 | `body.tidally_locked` | true/false |  |  | One face always toward the star: a day side and a night side instead of bands. |
 | `body.age_gyr` | number | Gyr | 0.01 to 13 | Age (default 4.5). Older: more craters, softer ones, fewer rays, and a cooler interior, so less lava, fewer shields and rifts; a younger giant is more active. |

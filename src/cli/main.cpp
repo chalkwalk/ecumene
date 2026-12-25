@@ -51,7 +51,7 @@ const char *USAGE =
     "  ecumene draw SEED [-o FILE]\n"
     "      Draw a whole world from a seed (0 to 4294967295): a world file of physical keys only\n"
     "      (star, body, composition), drawn in formation order from a population of airless, icy,\n"
-    "      dusty, wet, volcanic, veiled and giant worlds. To stdout, or FILE.\n"
+    "      dusty, wet, volcanic, veiled, mid-size and giant worlds. To stdout, or FILE.\n"
     "  ecumene params [--markdown]\n"
     "      Every world file key, with its unit, range and effect.\n"
     "  ecumene --version\n";

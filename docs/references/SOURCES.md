@@ -51,3 +51,7 @@ and summaries, not in full, except where a figure is given.
 - Fray, N. and Schmitt, B. (2009). Sublimation of ices of astrophysical interest.
   *Planetary and Space Science* 57, 2053-2080. Not used yet: where to check the other
   gases' sublimation.
+- Lopez, E. and Fortney, J. (2014). Understanding the mass-radius relation for
+  sub-Neptunes. *ApJ* 792, 1 (arXiv:1311.0329). Its equation 3, read in the preprint: an
+  envelope's thickness by mass, share, light and age (1 to 20 Earths; rough, ~0.1 dex).
+- Fulton, B. et al. (2017), arXiv:1703.10375. The gap in planet sizes near 1.8 Earth radii.

@@ -14,9 +14,8 @@ struct Spin {
 };
 Spin spin(const World &world);
 
-// The chance a world is tidally locked to its star: close orbits of small
-// stars; hot Jupiters always. star_class is the spectral type's letter.
-double lock_chance(char star_class, double insolation, bool giant);
+// The chance tides have locked a world to its star, by its year (Earth days).
+double lock_chance(double year_days, bool giant);
 
 // A locked world's mean temperature where the sun stands mu above the horizon
 // (its sine: 1 noon, 0 the terminator, -1 midnight): each place's own heat with

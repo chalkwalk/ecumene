@@ -7,6 +7,7 @@
 #include "core/air.hpp"
 #include "core/conditions.hpp"
 #include "core/derive.hpp"
+#include "core/star.hpp"
 
 namespace ecumene {
 
@@ -50,7 +51,7 @@ double smooth01(double x)
 }
 
 struct Body {
-    double r = 0, rho = 0, g = 0, s = 1, bar = 0, water = 0, haze = 0, ice = -1, age = -1, tidal = 0;
+    double r = 0, rho = 0, g = 0, s = 1, bar = 0, water = 0, haze = 0, ice = -1, age = -1, tidal = 0, ring = 0;
     std::string gas;
 };
 
@@ -65,6 +66,7 @@ const char *class_name(DrawClass cls)
     case DrawClass::Wet: return "wet";
     case DrawClass::Volcanic: return "volcanic";
     case DrawClass::Veiled: return "veiled";
+    case DrawClass::Midsize: return "mid-size";
     case DrawClass::Giant: return "giant";
     }
     return "?";
@@ -78,7 +80,7 @@ Drawn draw_world(uint32_t seed)
     const char type = st < 0.40 ? 'M' : st < 0.65 ? 'K' : st < 0.85 ? 'G' : 'F';
     const int sub = int(std::round(rng.uniform(0, 9)));
     // The class.
-    const DrawClass cls = DrawClass(std::min(6, int(rng.uniform() * 7)));
+    const DrawClass cls = DrawClass(std::min(7, int(rng.uniform() * 8)));
     Body b;
     auto rocky_size = [&](double r0, double r1, double rho0, double rho1) {
         b.r = rng.log_uniform(r0, r1);
@@ -158,22 +160,58 @@ Drawn draw_world(uint32_t seed)
             b.haze = rng.log_uniform(0.5, 6);
         gas(0.5);
         break;
+    case DrawClass::Midsize: {
+        // Between Earth and Neptune: a rock core of 2 to 20 Earths, and the
+        // hydrogen it kept. Strong light strips it, a lighter world's sooner
+        // (the radius valley, near 1.8 Earth radii: Fulton et al. 2017); what is
+        // left swells it by Lopez and Fortney (2014), their equation 3.
+        const double mass = rng.log_uniform(2, 20);
+        b.s = rng.log_uniform(0.05, 1000);
+        b.age = rng.uniform(0.5, 10);
+        const bool stripped = rng.chance(smooth01(0.5 + std::log10(b.s / (20 * std::pow(mass / 5, 1.5))) / 1.5));
+        const double share = rng.log_uniform(0.002, 0.1);   // of its mass, hydrogen and helium
+        double r = std::pow(mass, 0.27);
+        if (!stripped)
+            r += 2.06 * std::pow(mass, -0.21) * std::pow(share / 0.05, 0.59) * std::pow(b.s, 0.044) * std::pow(b.age / 5, -0.18);
+        b.r = r * 6371;
+        b.g = 9.81 * mass / (r * r);
+        if (stripped) {   // the air it breathed out since, and perhaps deep seas
+            b.bar = rng.log_uniform(0.3, 60);
+            gas(0.5);
+            if (rng.chance(0.6))
+                b.water = rng.log_uniform(0.3, 40);
+        } else {
+            b.bar = rng.log_uniform(5, 100);
+            b.gas = "h2";
+        }
+        if (rng.chance(0.15))
+            b.ring = rng.log_uniform(0.03, 1.5);
+        break;
+    }
     case DrawClass::Giant: {
         const double mass = rng.log_uniform(0.03, 8);
         b.s = rng.log_uniform(1e-4, 3000);
         b.r = JUPITER_KM * (0.35 + 0.65 * smooth01(std::log10(mass / 0.03) / 1.2)) *
               (1 + 0.3 * smooth01(std::log10(b.s / 30) / 2));
         b.g = JUPITER_G * mass * (JUPITER_KM / b.r) * (JUPITER_KM / b.r);
+        // Rings: all four of ours have them, from ghosts to Saturn's. Not close
+        // to the star, where even rock dust is soon lost.
+        if (rng.chance(0.5 * (1 - smooth01(std::log10(b.s) / 2))))
+            b.ring = rng.log_uniform(0.03, 2);
         break;
     }
     }
     if (b.age < 0)
         b.age = rng.uniform(0.5, 10);
-    // Tidal locking: close orbits of small stars; hot Jupiters always.
-    bool locked = rng.chance(lock_chance(type, b.s, cls == DrawClass::Giant));
+    // Tidal locking, by the year the star and the light give.
+    World orbit;
+    orbit.texts["star.spectral_type"] = std::string(1, type) + std::to_string(sub);
+    orbit.numbers["star.insolation"] = b.s;
+    const double year = year_days(orbit);
+    bool locked = rng.chance(lock_chance(year, cls == DrawClass::Giant));
     if (cls == DrawClass::Volcanic && b.tidal > 0)
         locked = false;   // locked to its giant, not to the star
-    const double rot = locked ? rng.log_uniform(100, 2000)
+    const double rot = locked ? std::clamp(year * 24, 2.0, 6000.0)
                        : cls == DrawClass::Giant ? rng.uniform(8, 20)
                                                  : rng.log_uniform(8, 200);
     const double obliquity = rng.chance(0.9) ? std::min(180.0, std::abs(rng.normal() * 12)) : rng.uniform(0, 180);
@@ -192,6 +230,8 @@ Drawn draw_world(uint32_t seed)
     t += locked ? "tidally_locked = true\n" : "tidally_locked = false\n";
     if (b.tidal > 0)
         put("tidal_heating = %.4g\n", b.tidal);
+    if (b.ring > 0)
+        put("ring = %.3g\n", b.ring);
     if (cls != DrawClass::Giant) {
         put("\n[composition]\natmosphere_bar = %.6g\n", b.bar);
         if (b.bar > 0)

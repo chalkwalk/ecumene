@@ -179,10 +179,13 @@ knobs it means to override, and `ecumene derive` shows each one as derived or se
 
 `ecumene draw SEED` (`src/core/draw.cpp`) writes a whole world of physical keys only,
 drawn in formation order: the star, a class (airless, icy, dusty, wet, volcanic, veiled,
-giant; equal weights, for variety, not exoplanet statistics), size and density, light,
+mid-size, giant; equal weights, for variety, not exoplanet statistics), size and density, light,
 ices, air kept or lost by escape, water, age, tides, locking, spin and tilt. The class
 is a comment, never a key, so derivation makes the look and drawn worlds take every
-later improvement to it. `tools/sheet.py --draw N` sheets them.
+later improvement to it. `tools/sheet.py --draw N` sheets them. A mid-size world (2026-12-24)
+is a core of 2 to 20 Earths with the hydrogen its star's light has left it, so it may come
+out bare, under a deck, or all gas (Lopez and Fortney 2014 for its size). About a third of
+drawn giants have a ring (`body.ring`, a depth; its other features come from the seed).
 
 The inputs the three passes read (`docs/superpowers/specs/2026-11-23-three-passes-design.md`;
 `src/core/star.cpp`, `src/core/conditions.cpp`, 2026-11-23). Each is its key where a file
@@ -190,7 +193,7 @@ sets it, else derived, and `ecumene derive` says which:
 
 - **Spin and orbit.** `body.rotation_hours`, `body.obliquity_deg` and `body.tidally_locked`
   are drawn from the seed when a file leaves them out (a fixed order, so setting one never
-  moves another): the lock by the star's class and the light (as `draw` does), the day
+  moves another): the lock by the year (tides act as its fourth power; as `draw` does), the day
   log-uniform 8 to 200 h (8 to 20 for a giant, the year when locked), the tilt mostly
   small, one in ten anything. The shipped files pin theirs. `body.year_days` comes from
   Kepler's law: the star's mass and luminosity from its spectral type, and the distance
