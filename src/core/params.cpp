@@ -52,7 +52,7 @@ void add_rock_params(std::vector<Param> &params)
         if (k == "radius_km" || k == "gravity" || k == "water_km" || k == "insolation" || k == "rotation_h" ||
             k == "atmosphere_bar" || k == "obliquity_deg" || k == "season" || k == "tidally_locked" ||
             k == "star_temp_k" || k == "basement_plates" || k == "basement_continents" || k == "heat" || k == "daily_swing_k" || k == "life" || k == "eddy" || k == "mean_k" || k == "lapse" || k == "year_days" ||
-            k == "boiling_k")
+            k == "boiling_k" || k == "methane")
             continue;
         keys.push_back("rock." + k);
         params.push_back({keys.back().c_str(), r.integer ? ParamKind::Integer : ParamKind::Number,
@@ -124,6 +124,9 @@ const std::vector<Param> &world_params()
          true},
         {"composition.water", K::Number, "km", 0, 500,
          "Water as a global layer. From dry, through lakes and seas, to an ocean world.", true},
+        {"composition.methane", K::Number, "km", 0, 20,
+         "Liquid methane as a global layer: seas, rivers, rain and frost as water makes, on a world of about 90 to 115 K "
+         "under more than 0.12 bar of air (Titan). Elsewhere it freezes or boils and leaves no sea. Any water is then rock-hard ice.", true},
         {"composition.atmosphere_bar", K::Number, "bar", 0, 1000,
          "Surface pressure. The air veils a rocky surface by its optical depth: Earth's a little, above about "
          "10 bar entirely, so the cloud tops (the `giant.*` deck, or a plain veil) are what is seen. It also warms the "

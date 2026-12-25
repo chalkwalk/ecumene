@@ -416,6 +416,24 @@ void ice_air_water()
     ch4.replace(ch4.find("co2"), 3, "ch4");
     CHECK(K(ch4).at("rust") == 0);
     {
+        // methane_seas_where_methane_is_liquid, and its rivers wear the ground
+        const auto of = [](const char *light, const char *bar) {
+            return physical_world(std::string("[body]\nradius_km = 2575\ngravity = 1.35\n[star]\ninsolation = ") + light +
+                                  "\n[composition]\natmosphere = \"n2\"\nmethane = 0.2\natmosphere_bar = " + bar + "\n");
+        };
+        const World cold = of("0.011", "1.5");
+        CHECK(methane_sea(cold).km == 0.2 && methane_sea(of("1", "1.5")).km == 0 && methane_sea(of("0.011", "0.01")).km == 0);
+        CHECK(methane_sea(of("0.011", "20")).km == 0);   // liquid under 20 bar, but too warm to stay a sea
+        const auto d = rocky_description(cold).values;
+        CHECK(d.at("mean_k") > 262 && d.at("mean_k") < d.at("boiling_k") && d.at("life") == 0 && d.at("water_km") == 0.2);
+        CHECK(derive_rock_knobs(cold).at("erosion") > 0.3 && derive_rock_knobs(cold).at("organics") == 1);
+        // an orange haze of its own, unless the file gives one
+        World clear = cold;
+        clear.numbers["composition.haze"] = 0;
+        CHECK(settled(cold).numbers.at("composition.haze") == 4 && settled(clear).numbers.at("composition.haze") == 0);
+        std::fprintf(stderr, "methane: %.0f of water's degrees, boils at %.0f\n", d.at("mean_k"), d.at("boiling_k"));
+    }
+    {
         // colour_follows_the_ground: no iron no rust, too cold no rust, organics under a cold methane air
         const std::string at = "[body]\nradius_km = 3390\ngravity = 3.71\n[star]\ninsolation = ";
         const auto of = [&](const std::string &light, const std::string &comp) {

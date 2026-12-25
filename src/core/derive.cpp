@@ -214,7 +214,10 @@ std::map<std::string, double> derive_rock_knobs(const World &world)
                    : ICE_MAX * smooth01((ICE_LINE_K - t0) / ICE_LINE_SPAN_K) * (1 - smooth01(tidal / ICE_LOST_TIDAL));
 
     const double age = std::max(physical(world, "body.age_gyr"), 0.01);
-    const double bar = physical(world, "composition.atmosphere_bar"), water = physical(world, "composition.water");
+    // What flows here: methane, where it can, does all that water does to the ground.
+    const MethaneSea methane = methane_sea(world);
+    const double bar = physical(world, "composition.atmosphere_bar"),
+                 water = methane.km > 0 ? methane.km : physical(world, "composition.water");
     // A world file's own continents are its plates: the rest follows from them.
     const double ice = k["ice"], now = heat_now(world),
                  plates = world.numbers.count("rock.continents")
@@ -293,9 +296,10 @@ std::map<std::string, double> derive_rock_knobs(const World &world)
     k["iron"] = std::clamp(0.025 * iron, 0.0, 0.6);   // the Moon's place 0.2
     // Sunlight makes organics of methane in a cold reducing air, and they fall out.
     const auto gas = world.texts.find("composition.atmosphere");
-    const bool methane = gas != world.texts.end() && gas->second == "ch4";
-    k["organics"] = (1 - oxidising(world)) * smooth01((160 - t_air) / 50) * smooth01(bar / DUST_AIR_BAR) *
-                    std::max(methane ? 1.0 : 0.0, smooth01(number(world, "composition.haze", 0) / 0.5));
+    const bool methane_air = gas != world.texts.end() && gas->second == "ch4";
+    k["organics"] = methane.km > 0 ? 1.0 :   // no oxygen lasts over methane
+                    (1 - oxidising(world)) * smooth01((160 - t_air) / 50) * smooth01(bar / DUST_AIR_BAR) *
+                    std::max(methane_air ? 1.0 : 0.0, smooth01(number(world, "composition.haze", 0) / 0.5));
     // Ice left in the sun loses its frost and keeps its dirt, a dark lag, the
     // faster the warmer (Callisto's); cold ice stays paler; a shell the tides keep young is frost.
     k["albedo"] = std::min(0.8, ROCK_ALBEDO + ICE_ALBEDO * ice + COLD_ICE_ALBEDO * ice * smooth01((COLD_ICE_K - t0) / 25) +
@@ -614,6 +618,8 @@ double scale_height_km(const World &world, double t_k)
 
 double life(const World &world)
 {
+    if (methane_sea(world).km > 0)
+        return 0;   // the only life here is in water
     if (auto it = world.numbers.find("history.life"); it != world.numbers.end())
         return std::clamp(it->second, 0.0, 1.0);
     return smooth01((physical(world, "body.age_gyr") - LIFE_FROM_GYR) / LIFE_SPAN_GYR);
@@ -693,7 +699,14 @@ std::string derive_report(const World &given)
         else
             add("%-26s %.1f deg; no storm tracks", "Hadley cell edge", hadley);
         const double water = number(world, "composition.water", 0);
-        add("%-26s %.2f (water %.3g km)", "climate weight", climate_weight(water, mean_k), water);
+        if (const MethaneSea m = methane_sea(world); m.km > 0)
+            add("%-26s %.3g km, boils at %.0f K", "methane seas", m.km, m.boils_k);
+        else if (number(world, "composition.methane", 0) > 0)
+            add("%-26s %s", "doubtful", "methane is no liquid here: it wants 91 to ~115 K and over 0.12 bar");
+if (const MethaneSea m = methane_sea(world); m.km > 0)
+            add("%-26s %.2f (methane %.3g km)", "climate weight", climate_weight(m.km, mean_k * m.to_water), m.km);
+        else
+            add("%-26s %.2f (water %.3g km)", "climate weight", climate_weight(water, mean_k), water);
         add("%-26s %.2f", "heat darkening", smooth01((mean_k - 500) / 500));
         add("%-26s equator %.2f, poles %.2f", "molten", smooth01((eq - 1150) / 300), smooth01((pole - 1150) / 300));
         auto glow = blackbody_glow(eq);

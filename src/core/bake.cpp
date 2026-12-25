@@ -348,6 +348,12 @@ rock::RockyDescription rocky_description(const World &world)
     d.values["daily_swing_k"] = std::isfinite(cond.daily_swing_k) ? cond.daily_swing_k : 0.0;
     d.values["year_days"] = sp.year_days;
     d.values["boiling_k"] = cond.boiling_k;
+    if (const MethaneSea m = methane_sea(world); m.km > 0) {   // in water's degrees, from here on
+        d.values["methane"] = 1, d.values["water_km"] = m.km;
+        d.values["boiling_k"] = m.boils_k * m.to_water;
+        for (const char *key : {"mean_k", "lapse", "daily_swing_k"})
+            d.values[key] *= m.to_water;
+    }
     if (auto it = world.texts.find("star.spectral_type"); it != world.texts.end() && !it->second.empty())
         d.values["star_temp_k"] = star_temperature_k(it->second, world.name);
     return d;

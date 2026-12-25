@@ -62,6 +62,16 @@ World settled(const World &world);
 // The share of the air that is steam from the world's own seas.
 double steam_share(const World &world);
 
+// Methane seas (composition.methane). Liquid only between its freezing (90.7 K)
+// and boiling, under at least its triple point's pressure. Everything weather
+// and rivers do turns on how far a liquid is from freezing and boiling, so the
+// climate runs in water's degrees: a temperature times `to_water` (methane at
+// 94 K stands where water does at 283). km 0: no such sea on this world.
+struct MethaneSea {
+    double km = 0, to_water = 1, boils_k = 0;
+};
+MethaneSea methane_sea(const World &world);
+
 // What in the description can't last: air that would freeze onto the ground,
 // rain out, or escape. Said, never corrected.
 std::vector<std::string> doubts(const World &world);

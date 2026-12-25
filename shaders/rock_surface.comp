@@ -65,6 +65,7 @@ layout(set = 2, binding = 1) uniform Surface {
     float uAirBar;     // the air's pressure at the surface
     float uStarDisc;   // the star's radius over its distance
     float uOrganics;   // dust of brown organics, 0..1
+    float uMethane;    // 1: the seas are methane, temperatures in water's degrees
 };
 
 float lat_of(vec3 d) { return degrees(asin(clamp(d.y, -1.0, 1.0))); }
@@ -220,6 +221,14 @@ vec3 climate_colour(vec3 d, uint i, float grain, float steep)
     soil = mix(soil, vec3(0.175, 0.155, 0.136), desert_rock);                                        // dark rock
     vec3 tundra_bare = vec3(0.168, 0.162, 0.132);   // cold rocky lichen/peat tundra, not tan desert
     vec3 bare = mix(tundra_bare, soil, smooth01((T - 270.0) / 14.0)) * uSoilTone;
+    if (uMethane > 0.5) {
+        // The bedrock is water ice, dirty, under organics fallen from the haze:
+        // Titan's dark dunes and paler uplands (~0.1 and ~0.25).
+        vec3 icy = mix(vec3(0.34, 0.35, 0.37), vec3(0.50, 0.51, 0.53), smooth01(0.5 + 1.4 * s1));
+        vec3 brown = mix(vec3(0.115, 0.075, 0.040), vec3(0.30, 0.215, 0.125), smooth01(0.5 + 1.4 * s1));
+        bare = mix(icy, brown, max(uOrganics, 0.25)) * uSoilTone;
+        desert_rock = 0.0;
+    }
     // Life is tuned to its world: its thresholds read the temperature against
     // the world's own mean (Earth's within 5 K reads as Earth's).
     float life_dt = uModel > 0.5 ? clamp(uLifeK - 288.0, -40.0, 30.0) : 0.0;
@@ -270,6 +279,8 @@ vec3 climate_colour(vec3 d, uint i, float grain, float steep)
     float treel = 1.4 + 0.35 * fbm(d, 18.0, 4, 0.55);
     float alpine = max(steep, smooth01((h - max(uSea, uSurfaceKm) - treel) / 0.55));
     vec3 mtn_rock = mix(vec3(0.11, 0.098, 0.092), vec3(0.265, 0.24, 0.216), grain) * uSoilTone;
+    if (uMethane > 0.5)
+        mtn_rock = mix(vec3(0.30, 0.30, 0.31), vec3(0.50, 0.51, 0.53), grain) * uSoilTone;   // washed ice
     land = mix(land, mtn_rock, 0.90 * alpine);
     float snow = smooth01((264.0 - T) / 4.0);   // polar ice sheets and alpine snowfields
     // Steep wind-scoured alpine peaks shed snow near the snowline so dark rock ribs show through.
@@ -290,7 +301,7 @@ vec3 climate_colour(vec3 d, uint i, float grain, float steep)
     land = mix(land, star_pigment(vec3(0.055, 0.14, 0.065), false) * (0.85 + 0.3 * grain), 0.55 * delta * (1.0 - snow) * uLife);
     float rough_land = mix(mix(0.9, 0.8, veg), 0.78, snow);
     rough_land = mix(rough_land, 0.55, 0.6 * delta * (1.0 - snow));
-    land = mix(land, vec3(0.03, 0.07, 0.10), 0.75 * smooth01((river - 0.5) / 0.5));   // the river's water
+    land = mix(land, uMethane > 0.5 ? vec3(0.022, 0.019, 0.016) : vec3(0.03, 0.07, 0.10), 0.75 * smooth01((river - 0.5) / 0.5));   // the river's water
     float depth = g_water - h;
     // The sea: deep blue offshore; over the shelves the floor shows through,
     // pale turquoise over the carbonate sand and reefs of warm shallows,
@@ -308,6 +319,10 @@ vec3 climate_colour(vec3 d, uint i, float grain, float steep)
     // is fed from below: cold seas, and the cold currents' upwelling. Eddies stir it.
     float plankton = clamp(0.8 * smooth01((290.0 - T_sea) / 16.0) + 0.8 * cl.w + 0.35 * fbm(d - vec3(6.4), 5.0, 6, 0.6), 0.0, 1.0) * uLife;
     vec3 open_sea = mix(vec3(0.008, 0.044, 0.125), vec3(0.013, 0.060, 0.112), plankton);
+    if (uMethane > 0.5) {   // clear, nearly black (Titan's seas reflect ~1-2 %), its floor brown in the shallows
+        open_sea = vec3(0.012, 0.013, 0.014);
+        shallow = mix(vec3(0.030, 0.026, 0.020), vec3(0.055, 0.040, 0.024), silt);
+    }
     vec3 ocean = mix(open_sea, shallow, shelf * shelf);
     float sea_ice = smooth01((268.0 - T_sea) / 8.0);
     ocean = mix(ocean, vec3(0.90, 0.92, 0.94) * uIceTone, sea_ice);
@@ -495,6 +510,10 @@ vec3 albedo(vec3 d, uint i, float steep)
     if (uTholins > 0.0) {
         float belt = smooth01((0.6 - abs(d.y)) / 0.35) * (0.55 + 0.45 * tanh(2.0 * fbm(d, 2.0, 5, 0.55)));
         c = mix(c, vec3(0.40, 0.21, 0.11), clamp(uTholins * belt, 0.0, 1.0) * (1.0 - fl.z));
+    }
+    if (uOrganics > 0.0) {   // a haze's brown fallout on any ground, thin on steep and high places
+        float lie = 0.55 + 0.45 * tanh(2.0 * fbm(d + vec3(2.9), 2.2, 6, 0.55)) - 0.5 * steep - 0.12 * clamp(height[i] - uSurfaceKm, -2.0, 4.0);
+        c = mix(c, vec3(0.42, 0.29, 0.17), 0.85 * uOrganics * clamp(lie, 0.0, 1.0) * (1.0 - fl.z));
     }
     // Steep slopes on airless/cratered worlds stay fresh and slightly brighter
     // (regolith slumping exposes unweathered rock on crater walls, as on Eros/Moon).

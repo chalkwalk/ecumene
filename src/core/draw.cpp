@@ -51,7 +51,7 @@ double smooth01(double x)
 }
 
 struct Body {
-    double r = 0, rho = 0, g = 0, s = 1, bar = 0, water = 0, haze = 0, ice = -1, age = -1, tidal = 0, ring = 0;
+    double r = 0, rho = 0, g = 0, s = 1, bar = 0, water = 0, methane = 0, haze = 0, ice = -1, age = -1, tidal = 0, ring = 0;
     std::string gas;
 };
 
@@ -222,6 +222,13 @@ Drawn draw_world(uint32_t seed)
         std::snprintf(line, sizeof line, fmt, v...);
         t += line;
     };
+    // Methane seas where methane is liquid. The last draw, so it moves no other.
+    if (const Gas &ch4 = gas_of("ch4"); cls != DrawClass::Giant && b.water <= 0 && b.bar > ch4.triple_bar) {
+        const double t_k = mean_surface_k(b.s, b.bar, gas_of(b.gas), b.g);
+        if (t_k > std::max(ch4.triple_k - 4, condenses_k(gas_of(b.gas), b.bar)) && t_k < std::min(condenses_k(ch4, b.bar), 113.0) &&
+            rng.chance(0.6))
+            b.methane = rng.log_uniform(0.02, 1.5);
+    }
     put("look = 1\n# drawn: class %s, star %c%d (ecumene draw %u)\n", class_name(cls), type, sub, seed);
     put("seed = %u\nname = \"drawn_%u\"\n\n[star]\nspectral_type = \"%c%d\"\ninsolation = %.6g\n", seed, seed, type,
         sub, b.s);
@@ -238,6 +245,8 @@ Drawn draw_world(uint32_t seed)
             put("atmosphere = \"%s\"\n", b.gas.c_str());
         if (b.water > 0)
             put("water = %.6g\n", b.water);
+        if (b.methane > 0)
+            put("methane = %.4g\n", b.methane);
         if (b.haze > 0)
             put("haze = %.4g\n", b.haze);
         if (b.ice >= 0)

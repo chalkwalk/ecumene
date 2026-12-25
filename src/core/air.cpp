@@ -164,9 +164,27 @@ double eddy_size(const World &w)
     return std::clamp(wave * std::abs(spin(w).rotation_h) / 24 * 6371 / physical(w, "body.radius_km"), 0.35, 2.5);
 }
 
+constexpr double METHANE_SEA_MOST_K = 113;   // its vapour alone is ~1 bar: warmer, a sea is mostly air
+constexpr double METHANE_HAZE = 4;   // optical depth a bar (worlds/veiled/titan.toml)
+
+MethaneSea methane_sea(const World &world)
+{
+    const Gas &ch4 = gas_of("ch4");
+    const double km = number(world, "composition.methane", 0), bar = number(world, "composition.atmosphere_bar", 0);
+    if (km <= 0 || bar < ch4.triple_bar)
+        return {};
+    const double boils = condenses_k(ch4, bar);
+    if (mean_surface_k(world) >= std::min(boils, METHANE_SEA_MOST_K))
+        return {};
+    return {km, 273.15 / ch4.triple_k, boils};
+}
+
 World settled(const World &given)
 {
     World w = given;
+    // Sunlight makes an orange haze of the methane over its seas, Titan's 4 a bar.
+    if (methane_sea(w).km > 0)
+        w.numbers.emplace("composition.haze", METHANE_HAZE);
     const double water = number(w, "composition.water", 0);
     if (w.numbers.count(STEAM) || water <= 0 || !w.numbers.count("body.radius_km") || is_giant(w))
         return w;
