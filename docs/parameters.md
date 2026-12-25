@@ -9,7 +9,10 @@
 | `look` | integer |  | 1 to 1 | The look version the world was made with. A newer Ecumene renders that look, or says it cannot. |
 | `seed` | integer |  | 0 to 4.29497e+09 | Chooses one world among all those the description allows. |
 | `name` | text |  |  | The world's name, used for output files. Defaults to the file's name. |
-| `preset` | text |  |  | A starting description that every other key overrides. *Not yet used.* |
+| `preset` | text |  |  | A starting description that every other key overrides: `ecumene presets` lists them. |
+| `seeds.terrain` | integer |  | 0 to 4.29497e+09 | Its own seed for the ground: plates, lava, valleys. Unset: `seed`. |
+| `seeds.craters` | integer |  | 0 to 4.29497e+09 | Its own seed for the impacts. Unset: `seed`. On a world with a long history they shape the ground too. |
+| `seeds.weather` | integer |  | 0 to 4.29497e+09 | Its own seed for clouds, dust storms and a giant's winds, bands and storms. Unset: `seed`. |
 | `body.radius_km` | number | km | 200 to 120000 | Size. Sets the scale of every feature: jet count and storm size on giants, crater sizes on rocky worlds. |
 | `body.gravity` | number | m/s^2 | 0.05 to 250 | Surface gravity. Lower gravity gives taller mountains, wider craters and deeper atmospheres. |
 | `body.density` | number | g/cm^3 | 0.1 to 30 | Mean density: another way to give the gravity, which wins if both are set. Neither: a world of its size, ice and envelope. Earth 5.5, Mars 3.9, the ice moons 1.5 to 2, Jupiter 1.3. |

@@ -19,6 +19,7 @@
 
 #include <cstdint>
 #include <map>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -56,6 +57,7 @@ Seasons seasons(double obliquity_deg, double season, double hadley_deg);
 // keys not given take their defaults.
 struct RockyDescription {
     uint32_t seed = 1;
+    std::optional<uint32_t> crater_seed, weather_seed;   // unset: `seed`
     std::map<std::string, double> values;
     bool serial = false;   // tests: one crater a GPU pass, as rocky_planet.py stamps them
     // Tests: craters to carve into the history in place of the record's own

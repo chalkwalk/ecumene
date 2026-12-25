@@ -72,7 +72,10 @@ const std::vector<Param> &world_params()
         {"seed", K::Integer, "", 0, 4294967295.0,
          "Chooses one world among all those the description allows.", true},
         {"name", K::Text, "", 0, 0, "The world's name, used for output files. Defaults to the file's name.", true},
-        {"preset", K::Text, "", 0, 0, "A starting description that every other key overrides.", false},
+        {"preset", K::Text, "", 0, 0, "A starting description that every other key overrides: `ecumene presets` lists them.", true},
+        {"seeds.terrain", K::Integer, "", 0, 4294967295.0, "Its own seed for the ground: plates, lava, valleys. Unset: `seed`.", true},
+        {"seeds.craters", K::Integer, "", 0, 4294967295.0, "Its own seed for the impacts. Unset: `seed`. On a world with a long history they shape the ground too.", true},
+        {"seeds.weather", K::Integer, "", 0, 4294967295.0, "Its own seed for clouds, dust storms and a giant's winds, bands and storms. Unset: `seed`.", true},
 
         {"body.radius_km", K::Number, "km", 200, 120000,
          "Size. Sets the scale of every feature: jet count and storm size on giants, crater sizes on rocky worlds.",

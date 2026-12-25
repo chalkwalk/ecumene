@@ -9,6 +9,7 @@
 #include "core/bake.hpp"
 #include "core/cube.hpp"
 #include "core/outputs.hpp"
+#include "core/profile.hpp"
 
 using namespace ecumene;
 
@@ -67,6 +68,40 @@ int main()
     for (const auto &f : files)
         CHECK(std::filesystem::file_size(f) > 0);
     std::filesystem::remove_all(dir);
+
+    // An export profile: its names, its maps, and what it can't use folded in.
+    {
+        const ExportProfile p = parse_profile("files = \"{world}/T_{map}{face}\"\nnormal_y = \"down\"\n"
+                                              "faces = [\"0\", \"1\", \"2\", \"3\", \"4\", \"5\"]\n"
+                                              "[maps]\nalbedo = \"BaseColor\"\nnormal = \"Normal\"\n", "test");
+        BakedWorld cloudy = b;
+        cloudy.clouds.assign(texels * 4, 0.0f), cloudy.emission.assign(texels * 4, 1.0f);
+        cloudy.clouds[0] = cloudy.clouds[1] = cloudy.clouds[2] = 0.75f, cloudy.clouds[3] = 0.5f;
+        cloudy.normal[4] = 0, cloudy.normal[5] = 0.6f, cloudy.normal[6] = 0.8f;
+        std::vector<std::string> left;
+        const BakedWorld f = fold(cloudy, p, left);
+        CHECK_NEAR(f.albedo[0], 0.5, 1e-6);    // half cloud over 0.25
+        CHECK_NEAR(f.albedo[4], 0.25, 1e-6);   // clear beside it
+        CHECK_NEAR(f.normal[5], -0.6, 1e-6);
+        CHECK(f.clouds.empty() && f.height.empty() && f.emission.empty() && f.orm.empty());
+        CHECK(left == std::vector<std::string>({"emission", "orm"}));
+        OutputOptions to;
+        to.dir = dir.string(), to.profile = &p;
+        const auto out = write_world(world, cloudy, to);
+        CHECK(out.size() == 2 * 6 + 1);
+        CHECK(std::filesystem::exists(dir / world.name / "T_BaseColor0.png") && std::filesystem::exists(dir / world.name / "T_Normal5.png"));
+        std::filesystem::remove_all(dir);
+        for (const char *bad : {"files = \"{map}\"", "layout = \"dice\"", "colour = 1", "[maps]\nalbdo = \"x\"", "[maps]\nalbedo = \"x\"\norm = \"x\"",
+                                "faces = [\"a\", \"a\", \"b\", \"c\", \"d\", \"e\"]"}) {
+            bool threw = false;
+            try {
+                parse_profile(bad, "bad");
+            } catch (const WorldError &) {
+                threw = true;
+            }
+            CHECK(threw);
+        }
+    }
 
     return test_result("bake");
 }

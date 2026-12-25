@@ -53,11 +53,13 @@ looking different (`out/review-2026-12-24/REVIEW.md`). In its order, on branch `
       stay quiet worlds, with gaps in their belts and thin salt cloud. Judge giants at --size 256
       or more: small bakes are grainy.
 - [ ] Surface colour from the rock state (the open "Materials from the state")
-- [ ] Liquids and frosts other than water, methane first; steam worlds
+- [x] Methane seas, rain, rivers, frost and brown fallout (`composition.methane`)
+- [ ] Other liquids and frosts; steam worlds
 - [ ] Day-to-night flow on hot locked giants. Done: `giant.day_night` heats the flow, clears
       clouds by day and gathers them by night, and swings the glow, hottest east of noon.
       The cooler ones (~700 K) barely show it, as expected.
-- [ ] Separate seeds for terrain, craters and weather; presets; export profiles
+- [x] Separate seeds for terrain, craters and weather (`seeds.*`); 23 presets (`ecumene presets`); export
+      profiles (`--profile`, `profiles/`)
 
 ## Foundations
 
@@ -363,10 +365,10 @@ Ecumene with StarCanopy and the asteroid generator (`DESIGN.md §13`).
 
 ### Export profiles
 
-- [ ] Generic: cube faces, equirectangular, cross; EXR, KTX2, PNG
-- [ ] Profiles as data files: names, face order, layout, supported maps
-- [ ] Folding unsupported maps into supported ones: height into normals, clouds
-      over albedo (`DESIGN.md §7`)
+- [x] Generic: cube faces, equirectangular, cross; EXR, PNG
+- [ ] KTX2
+- [x] Profiles as data files: names, layout, supported maps
+- [x] Folding unsupported maps into supported ones: clouds over albedo (`DESIGN.md §7`)
 - [ ] One example profile for a real game, to prove the format
 
 ### Preview ladder

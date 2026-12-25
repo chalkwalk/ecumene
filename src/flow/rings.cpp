@@ -259,7 +259,7 @@ Ring make_ring(const GiantDescription &desc)
     const Values v{desc};
     if (v("rings") < 1)
         return ring;
-    PyRandom rng(uint64_t(desc.seed) * 7919 + 13);
+    PyRandom rng(uint64_t(desc.ring_seed.value_or(desc.seed)) * 7919 + 13);
 
     // ring(d, rng, tight=True)
     const double ice = ice_fraction(v, rng);

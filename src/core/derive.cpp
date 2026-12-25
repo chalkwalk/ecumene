@@ -366,7 +366,7 @@ std::string derive_giant_family(const World &world)
 // gives, is drawn from its seed, always in this order.
 static void giant_weather(const World &world, double mass, double emitted, std::map<std::string, double> &k)
 {
-    uint64_t s = uint64_t(world.seed) ^ 0x77656174686572ULL;   // "weather"
+    uint64_t s = uint64_t(part_seed(world, "weather")) ^ 0x77656174686572ULL;   // "weather"
     auto draw = [&s](double a, double b) {   // SplitMix64
         uint64_t z = (s += 0x9e3779b97f4a7c15ULL);
         z = (z ^ (z >> 30)) * 0xbf58476d1ce4e5b9ULL, z = (z ^ (z >> 27)) * 0x94d049bb133111ebULL;

@@ -124,9 +124,30 @@ OpenGL (+Y) convention; flip green for DirectX-style engines. At the poles, east
 undefined; within a texel of a pole the normal is written flat. Object-space normals may
 become an export option when an engine asks for them.
 
-**Height** is relative to the world's mean radius, in metres, positive outward. An
-export profile can fold it into the normal map for engines without height or
-displacement (`DESIGN.md §7`).
+**Height** is relative to the world's mean radius, in metres, positive outward. The
+normals are made from it, so an engine without height or displacement loses only the
+parallax.
+
+## Export profiles
+
+`ecumene bake WORLD.toml --profile FILE.toml` writes the maps as one target wants
+them. Everything above is what is written without one. `profiles/` holds examples.
+
+| Key | Says | Default |
+|---|---|---|
+| `name` | the profile's name, for `_world.json` | the file's name |
+| `files` | a map's file name, without its extension; may hold folders | `{world}_{map}_{face}` |
+| `layout` | `faces`, `equirect`, `cross` (4 x 3, +Z in the middle, +Y over it) or `all` | `faces` |
+| `faces` | six names, for +X -X +Y -Y +Z -Z | `px nx py ny pz nz` |
+| `normal_y` | `up` (OpenGL) or `down` (DirectX) | `up` |
+| `exr`, `detail_tiles` | whether to write them | `false` |
+| `[maps]` | the maps the target takes: our name = its name | all, by our names |
+
+What the target has no map for is folded into what it has: clouds are laid over the
+albedo (and flatten the normals, dull the ORM and hide the glow under them), the air is
+composed into the surface (as `--bake-down`), and heights need nothing, since the normals
+are made from them. What can't be folded (a glow with no `emission` map) is listed in
+`_world.json`'s `profile.left_out`; `profile.map_names` gives each map's name.
 
 ## Versioning
 

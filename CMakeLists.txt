@@ -69,6 +69,8 @@ add_library(ecumene_core STATIC
   src/core/gpu.cpp
   src/core/world.cpp
   src/core/params.cpp
+  src/core/presets.cpp
+  src/core/profile.cpp
   src/core/png.cpp
   src/core/outputs.cpp
   src/core/snis.cpp

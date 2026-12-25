@@ -19,6 +19,7 @@
 #include "core/draw.hpp"
 #include "rock/rocky.hpp"
 #include "core/params.hpp"
+#include "core/presets.hpp"
 #include "core/star.hpp"
 #include "core/world.hpp"
 
@@ -830,9 +831,34 @@ void derive_reports_model(const std::string &dir)
     CHECK(derive_report(load_world(dir + "/twins/mercury_twin.toml")).find("climate model mean") == std::string::npos);
 }
 
+void presets_and_seeds()
+{
+    for (const Preset &p : presets()) {   // every preset reads cleanly and stands as described
+        const World w = parse_world("look = 1\npreset = \"" + std::string(p.name) + "\"\n", "x");
+        if (!w.warnings.empty() || !doubts(settled(w)).empty())
+            std::fprintf(stderr, "preset %s: %s\n", p.name, w.warnings.empty() ? doubts(settled(w))[0].c_str() : w.warnings[0].c_str());
+        CHECK(w.warnings.empty() && doubts(settled(w)).empty());
+        CHECK(is_giant(w) == (std::string(p.name).rfind("giant.", 0) == 0));
+    }
+    // the file's keys win over its preset's, whichever comes first
+    const World w = parse_world("look = 1\nseed = 5\npreset = \"rocky.dusty\"\n[body]\nradius_km = 5000\n[seeds]\ncraters = 9\n", "x");
+    CHECK(w.numbers.at("body.radius_km") == 5000 && w.numbers.at("star.insolation") == 0.43);
+    CHECK(part_seed(w, "craters") == 9 && part_seed(w, "terrain") == 5 && part_seed(w, "weather") == 5);
+    const auto d = rocky_description(w);
+    CHECK(d.seed == 5 && d.crater_seed == 9u && d.weather_seed == 5u);
+    bool threw = false;
+    try {
+        parse_world("look = 1\npreset = \"rocky.dusky\"\n", "x");
+    } catch (const WorldError &e) {
+        threw = std::string(e.what()).find("rocky.dusty") != std::string::npos;
+    }
+    CHECK(threw);
+}
+
 int main(int argc, char **argv)
 {
     basics();
+    presets_and_seeds();
     table();
     derived();
     knobs();

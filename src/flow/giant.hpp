@@ -17,6 +17,7 @@
 #include "flow/spectrum.hpp"
 #include <cstdint>
 #include <map>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -43,6 +44,7 @@ struct GiantDescription {
     std::map<std::string, double> values;
     std::string family;
     uint32_t seed = 1;
+    std::optional<uint32_t> ring_seed;   // unset: `seed`
     SpectrumAir air = {};   // the gas over its clouds: a giant's, or a rocky world's own
 };
 

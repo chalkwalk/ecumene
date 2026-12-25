@@ -6,6 +6,7 @@
 #include <exception>
 #include <fstream>
 #include <stdexcept>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -13,6 +14,8 @@
 #include "core/bake.hpp"
 #include "core/outputs.hpp"
 #include "core/params.hpp"
+#include "core/presets.hpp"
+#include "core/profile.hpp"
 #include "core/snis.hpp"
 #include "core/sweep.hpp"
 #include "core/derive.hpp"
@@ -24,10 +27,12 @@ namespace {
 const char *USAGE =
     "usage:\n"
     "  ecumene bake WORLD.toml [-o DIR] [--size N] [--particles N|auto] [--no-exr] [--no-equirect] [--warped]\n"
-    "               [--solver-res N] [--bake-down] [--snis] [--state] [--driver NAME]\n"
+    "               [--solver-res N] [--bake-down] [--profile FILE] [--snis] [--state] [--driver NAME]\n"
     "      Bake a world's maps into DIR (default: out/NAME). N texels a face (default 256).\n"
     "      The air over a rocky surface is its own layer (NAME_air_*); --bake-down composes it into\n"
     "      the surface maps instead, for a renderer without layers.\n"
+    "      --profile FILE.toml writes the maps as one target wants them (names, layout, which maps),\n"
+    "      folding in what it can't use; profiles/ has examples. Implies --bake-down.\n"
     "      --state writes NAME_state: a rocky world's rock kinds (colour), their age (darker, older) and\n"
     "      regolith (alpha), from its history; for review.\n"
     "      --snis also writes DIR/snis/NAME-*N.png and NAME-planet.txt for SNIS's pbr_lab (--planet-maps).\n"
@@ -52,6 +57,9 @@ const char *USAGE =
     "      Draw a whole world from a seed (0 to 4294967295): a world file of physical keys only\n"
     "      (star, body, composition), drawn in formation order from a population of airless, icy,\n"
     "      dusty, wet, volcanic, veiled, mid-size and giant worlds. To stdout, or FILE.\n"
+    "  ecumene presets [NAME]\n"
+    "      The starting descriptions a world file can name (preset = \"NAME\"); with NAME, a whole world\n"
+    "      file written out from it, to edit.\n"
     "  ecumene params [--markdown]\n"
     "      Every world file key, with its unit, range and effect.\n"
     "  ecumene --version\n";
@@ -77,6 +85,7 @@ int cmd_bake(int argc, char **argv)
     ecumene::BakeOptions bake;
     ecumene::OutputOptions opt;
     bool snis = false;
+    std::optional<ecumene::ExportProfile> profile;
     for (int i = 0; i < argc; ++i) {
         std::string a = argv[i];
         auto next = [&]() -> std::string {
@@ -95,6 +104,8 @@ int cmd_bake(int argc, char **argv)
             bake.solver_res = std::stoi(next());
         else if (a == "--bake-down")
             bake.bake_down = true;
+        else if (a == "--profile")
+            profile = ecumene::load_profile(next()), bake.bake_down = true;
         else if (a == "--state")
             bake.state = true;
         else if (a == "--snis")
@@ -120,6 +131,8 @@ int cmd_bake(int argc, char **argv)
     ecumene::World world = ecumene::load_world(world_path);
     report_warnings(world);
     opt.dir = dir.empty() ? "out/" + world.name : dir;
+    if (profile)
+        opt.profile = &*profile;
 
     auto device = ecumene::Device::create_headless(driver);
     std::fprintf(stderr, "gpu: %s (%s)\n", device->name().c_str(), device->driver().c_str());
@@ -261,6 +274,20 @@ int cmd_params(int argc, char **argv)
     return 0;
 }
 
+int cmd_presets(int argc, char **argv)
+{
+    if (argc == 0) {
+        for (const ecumene::Preset &p : ecumene::presets())
+            std::printf("%-20s %s\n", p.name, p.what);
+        return 0;
+    }
+    const ecumene::Preset *p = argc == 1 ? ecumene::find_preset(argv[0]) : nullptr;
+    if (!p)
+        return usage_error("presets takes one name from its own list, or nothing");
+    std::printf("# %s\nlook = %d\nseed = 1\nname = \"%s\"\n%s", p->what, ecumene::LOOK_VERSION, p->name, p->text);
+    return 0;
+}
+
 }   // namespace
 
 int main(int argc, char **argv)
@@ -279,6 +306,8 @@ int main(int argc, char **argv)
             return cmd_derive(argc - 2, argv + 2);
         if (cmd == "draw")
             return cmd_draw(argc - 2, argv + 2);
+        if (cmd == "presets")
+            return cmd_presets(argc - 2, argv + 2);
         if (cmd == "params")
             return cmd_params(argc - 2, argv + 2);
         if (cmd == "--version") {

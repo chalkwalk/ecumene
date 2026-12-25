@@ -16,6 +16,7 @@
 #include "core/detail.hpp"
 #include "core/glow.hpp"
 #include "core/png.hpp"
+#include "core/profile.hpp"
 #include "core/star.hpp"
 #include "rock/rocky.hpp"
 #include "tinyexr.h"
@@ -186,6 +187,21 @@ std::vector<float> equirect_of(const std::vector<float> &map, int size, int widt
     return out;
 }
 
+// The faces as one image, 4 x 3 with +Z in the middle: +Y over it, -Y under it,
+// -X to its left, +X and -Z to its right; black where there is no face.
+std::vector<float> cross_of(const std::vector<float> &map, int size)
+{
+    const std::size_t n = std::size_t(size);
+    static const std::size_t col[] = {2, 0, 1, 1, 1, 3}, row[] = {1, 1, 0, 2, 1, 1};
+    std::vector<float> out(4 * n * 3 * n * 4, 0.0f);
+    for (int f = 0; f < CUBE_FACES; f++) {
+        const std::vector<float> face = face_of(map, size, f, false);
+        for (std::size_t y = 0; y < n; y++)
+            std::copy_n(&face[y * n * 4], n * 4, &out[((row[f] * n + y) * 4 * n + col[f] * n) * 4]);
+    }
+    return out;
+}
+
 std::string json_escape(const std::string &s)
 {
     std::string o;
@@ -276,6 +292,8 @@ std::string describe(const World &world, const BakedWorld &b)
     if (rocky) {
         j << "  \"surface\": {\"mean_k\": " << c.mean_k << ", \"daily_swing_k\": " << num(c.daily_swing_k)
           << ", \"wind_ms\": " << c.wind_ms << ", \"water_km\": " << physical(world, "composition.water");
+        if (const MethaneSea m = methane_sea(world); m.km > 0)
+            j << ", \"methane_km\": " << m.km;
         if (b.sea_share > 0)
             j << ", \"sea_level_m\": " << b.sea_level_m << ", \"sea_share\": " << b.sea_share;
         j << "},\n";
@@ -310,35 +328,62 @@ std::string describe(const World &world, const BakedWorld &b)
 
 }   // namespace
 
-std::vector<std::string> write_world(const World &given, const BakedWorld &b, const OutputOptions &opt)
+std::vector<std::string> write_world(const World &given, const BakedWorld &baked, const OutputOptions &asked)
 {
     const World world = settled(given);
+    const ExportProfile *profile = asked.profile;
+    OutputOptions opt = asked;
+    std::vector<std::string> left_out;
+    BakedWorld folded;
+    if (profile) {
+        opt.exr = profile->exr, opt.warped = false;
+        opt.faces = profile->layout == "faces" || profile->layout == "all";
+        opt.equirect = profile->layout == "equirect" || profile->layout == "all";
+        folded = fold(baked, *profile, left_out);
+    }
+    const BakedWorld &b = profile ? folded : baked;
+    const bool cross = profile && (profile->layout == "cross" || profile->layout == "all");
+    // A map's file name without its extension, by the profile's pattern if there is one.
+    auto stem_of = [&](const std::string &map, const std::string &face) {
+        if (!profile)
+            return world.name + "_" + map + "_" + face;
+        std::string s = profile->files;
+        const std::pair<const char *, std::string> parts[] = {{"{world}", world.name}, {"{map}", profile->map_name(map)}, {"{face}", face}};
+        for (const auto &[tag, text] : parts)
+            for (std::size_t at = s.find(tag); at != std::string::npos; at = s.find(tag, at + text.size()))
+                s.replace(at, std::char_traits<char>::length(tag), text);
+        return s;
+    };
     namespace fs = std::filesystem;
     fs::create_directories(opt.dir);
     std::vector<std::string> files;
-    auto path_of = [&](const std::string &leaf) { return (fs::path(opt.dir) / leaf).string(); };
+    auto path_of = [&](const std::string &leaf) {
+        const fs::path p = fs::path(opt.dir) / leaf;
+        fs::create_directories(p.parent_path());   // a profile's names may hold folders
+        return p.string();
+    };
 
-    // A layer's maps: NAME_[prefix]MAP_FACE.png (and .exr), and equirects.
+    // A layer's maps: NAME_[prefix]MAP_FACE.png (and .exr), equirects and crosses.
     auto write_maps = [&](const BakedWorld &w, const std::string &prefix) {
         for (const MapSpec &m : MAPS) {
             const std::vector<float> &map = w.*(m.data);
             if (map.empty())
                 continue;
-            for (int f = 0; f < CUBE_FACES && opt.faces; ++f) {
-                std::string stem = world.name + "_" + prefix + m.name + "_" + CUBE_FACE_NAMES[f];
-                std::vector<float> face = face_of(map, w.size, f, opt.warped);
+            auto put = [&](const std::string &face, int wd, int ht, const std::vector<float> &px, bool exr) {
+                const std::string stem = stem_of(prefix + m.name, face);
                 files.push_back(path_of(stem + ".png"));
-                write_png_image(files.back(), m, w, w.size, w.size, face);
-                if (opt.exr) {
+                write_png_image(files.back(), m, w, wd, ht, px);
+                if (exr) {
                     files.push_back(path_of(stem + ".exr"));
-                    write_exr_image(files.back(), m, w.size, w.size, face);
+                    write_exr_image(files.back(), m, wd, ht, px);
                 }
-            }
-            if (opt.equirect) {
-                const int wd = 4 * w.size, ht = 2 * w.size;
-                files.push_back(path_of(world.name + "_" + prefix + m.name + "_equirect.png"));
-                write_png_image(files.back(), m, w, wd, ht, equirect_of(map, w.size, wd, ht));
-            }
+            };
+            for (int f = 0; f < CUBE_FACES && opt.faces; ++f)
+                put(profile ? profile->faces[std::size_t(f)] : CUBE_FACE_NAMES[f], w.size, w.size, face_of(map, w.size, f, opt.warped), opt.exr);
+            if (opt.equirect)
+                put("equirect", 4 * w.size, 2 * w.size, equirect_of(map, w.size, 4 * w.size, 2 * w.size), profile && opt.exr);
+            if (cross)
+                put("cross", 4 * w.size, 3 * w.size, cross_of(map, w.size), opt.exr);
         }
     };
     write_maps(b, "");
@@ -347,7 +392,7 @@ std::vector<std::string> write_world(const World &given, const BakedWorld &b, co
 
     // Detail tiles, for close range: NAME_detail_MATERIAL_{albedo,normal}.png.
     DetailTiles tiles;
-    if (!b.detail.empty() && opt.faces) {
+    if (!b.detail.empty() && opt.faces && (!profile || profile->detail_tiles)) {
         auto r = world.numbers.find("body.radius_km");
         const double radius = r == world.numbers.end() ? 6371.0 : r->second;
         // The mask (NAME_detail) weights the ground's materials; the air, if
@@ -361,6 +406,26 @@ std::vector<std::string> write_world(const World &given, const BakedWorld &b, co
         write_png8(files.back(), b.ring.size, b.ring.size, 4, b.ring.rgba);
     }
 
+    std::string face_list, seeds, target;
+    for (std::size_t f = 0; f < 6; f++)
+        face_list += (f ? ", \"" : "\"") + json_escape(profile ? profile->faces[f] : CUBE_FACE_NAMES[f]) + "\"";
+    for (const char *part : {"terrain", "craters", "weather"})
+        if (part_seed(world, part) != world.seed)
+            seeds += (seeds.empty() ? "\"" : ", \"") + std::string(part) + "\": " + std::to_string(part_seed(world, part));
+    if (profile) {
+        target = "  \"profile\": {\"name\": \"" + json_escape(profile->name) + "\", \"files\": \"" + json_escape(profile->files) +
+                 "\", \"layout\": \"" + profile->layout + "\", \"map_names\": {";
+        bool first = true;
+        for (const MapSpec &m : MAPS)
+            if (!(b.*(m.data)).empty()) {
+                target += std::string(first ? "\"" : ", \"") + m.name + "\": \"" + json_escape(profile->map_name(m.name)) + "\"";
+                first = false;
+            }
+        target += "}, \"left_out\": [";
+        for (std::size_t i = 0; i < left_out.size(); i++)
+            target += (i ? ", \"" : "\"") + left_out[i] + "\"";
+        target += "]},\n";
+    }
     std::ostringstream j;
     j << std::setprecision(9);
     j << "{\n"
@@ -368,19 +433,24 @@ std::vector<std::string> write_world(const World &given, const BakedWorld &b, co
       << "  \"conventions\": 1,\n"
       << "  \"look\": " << world.look << ",\n"
       << "  \"seed\": " << world.seed << ",\n"
+      << (seeds.empty() ? "" : "  \"seeds\": {" + seeds + "},\n") << target
       << "  \"name\": \"" << json_escape(world.name) << "\",\n"
       << describe(world, b) << "  \"layout\": \"cube\",\n"
       << "  \"face_size\": " << b.size << ",\n"
-      << "  \"faces\": [\"px\", \"nx\", \"py\", \"ny\", \"pz\", \"nz\"],\n"
+      << "  \"faces\": [" << face_list << "],\n"
       << "  \"warp\": \"" << (opt.warped ? "equi-angular" : "none") << "\",\n"
       << "  \"north\": \"+y\",\n"
       << "  \"maps\": {\n"
-      << "    \"albedo\": {\"encoding\": \"srgb\", \"channels\": \"rgb\"},\n"
-      << "    \"normal\": {\"encoding\": \"linear\", \"channels\": \"xyz\", \"space\": \"tangent-enu\", "
-         "\"convention\": \"opengl\"},\n"
-      << "    \"height\": {\"encoding\": \"linear\", \"bits\": 16, \"min_m\": " << b.height_min_m
-      << ", \"max_m\": " << b.height_max_m << "},\n"
-      << "    \"orm\": {\"encoding\": \"linear\", \"channels\": \"occlusion,roughness,metallic\"}"
+      << "    \"albedo\": {\"encoding\": \"srgb\", \"channels\": \"rgb\"}";
+    if (!b.normal.empty())
+        j << ",\n    \"normal\": {\"encoding\": \"linear\", \"channels\": \"xyz\", \"space\": \"tangent-enu\", \"convention\": \""
+          << (profile && profile->normal_y_down ? "directx" : "opengl") << "\"}";
+    if (!b.height.empty())
+        j << ",\n    \"height\": {\"encoding\": \"linear\", \"bits\": 16, \"min_m\": " << b.height_min_m
+          << ", \"max_m\": " << b.height_max_m << "}";
+    if (!b.orm.empty())
+        j << ",\n    \"orm\": {\"encoding\": \"linear\", \"channels\": \"occlusion,roughness,metallic\"}";
+    j
       << (b.clouds.empty() ? "" : ",\n    \"clouds\": {\"encoding\": \"linear\", \"channels\": \"rgb,cover\"}")
       << (b.state.empty() ? "" : ",\n    \"state\": {\"encoding\": \"srgb\", \"channels\": \"rock kind as colour, darker the older\", \"for\": \"review\"}")
       << (b.emission.empty()

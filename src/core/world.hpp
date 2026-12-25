@@ -28,6 +28,9 @@ struct World {
     std::vector<std::string> warnings;          // unknown keys, values out of range
 };
 
+// The seed of one part of it: `seeds.PART` ("terrain", "craters", "weather"), else the world's own.
+uint32_t part_seed(const World &world, const char *part);
+
 // Reads and checks a world file. Errors (unreadable, wrong types, a look this
 // version can't render) throw WorldError; doubtful values become warnings.
 World load_world(const std::string &path);

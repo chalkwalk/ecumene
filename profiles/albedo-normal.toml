@@ -1,0 +1,12 @@
+# A plain target: colour and a DirectX normal map on six cube faces. Clouds are
+# laid over the colour, the air baked in, and heights live on in the normals.
+files = "{world}/T_{map}_{face}"
+layout = "faces"
+faces = ["PosX", "NegX", "PosY", "NegY", "PosZ", "NegZ"]
+normal_y = "down"
+
+[maps]
+albedo = "BaseColor"
+normal = "Normal"
+orm = "ORM"
+emission = "Emissive"

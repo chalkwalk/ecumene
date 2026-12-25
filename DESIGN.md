@@ -100,7 +100,7 @@ A world is a TOML file:
 
 ```toml
 look = 1
-seed = 4127
+seed = 4127                     # [seeds] terrain, craters, weather: a seed of their own
 preset = "rocky.dusty"          # a starting description (§11); every key below overrides it
 
 [body]
@@ -499,8 +499,7 @@ model knowing about any target. A profile is a small data file that says:
 
 What a target doesn't support is **folded into what it does**, not dropped:
 
-- no height or displacement: height is baked into the normal map, combined with
-  the surface normals
+- no height or displacement: nothing to do, the normals are made from the height
 - no separate cloud layer: clouds are composited over the albedo
 - no emission map: the glow is left out and listed in the metadata
 
@@ -573,7 +572,8 @@ north-east lines from a north-west light).
 
 ## 11. Worlds
 
-A preset is a starting description. The first set, by the layers they use:
+A preset is a starting description, of physical keys only (`src/core/presets.cpp`;
+`ecumene presets` lists the ones there are). The families, by the layers they use:
 
 | Family | Presets | Layers that matter |
 |---|---|---|

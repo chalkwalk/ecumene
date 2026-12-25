@@ -10,11 +10,14 @@
 
 namespace ecumene {
 
+struct ExportProfile;   // core/profile.hpp
+
 struct OutputOptions {
     std::string dir = ".";
     bool exr = true;         // linear half-float EXR beside each PNG
     bool equirect = true;    // NAME_MAP_equirect.png, 4 x 2 face sizes
     bool warped = false;     // faces as baked (equi-angular), not as a game's cube map samples them
+    const ExportProfile *profile = nullptr;   // set: names, layout and maps as it says (exr, equirect and faces too)
     bool faces = true;       // false: no cube faces and no detail tiles (equirects only, for previews and frames)
 };
 

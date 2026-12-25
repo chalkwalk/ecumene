@@ -316,7 +316,7 @@ bool has_table(const World &world, const char *prefix)
 rock::RockyDescription rocky_description(const World &world)
 {
     rock::RockyDescription d;
-    d.seed = world.seed;
+    d.seed = part_seed(world, "terrain"), d.crater_seed = part_seed(world, "craters"), d.weather_seed = part_seed(world, "weather");
     d.values = derive_rock_knobs(world);   // explicit keys, below, override
     for (const auto &[k, v] : world.numbers) {
         if (k.rfind("rock.", 0) == 0)
@@ -390,7 +390,7 @@ bool is_rocky(const World &world)
 flow::GiantDescription giant_description(const World &world, bool derive)
 {
     flow::GiantDescription d;
-    d.seed = world.seed;
+    d.seed = part_seed(world, "weather"), d.ring_seed = world.seed;
     if (derive)
         d.values = derive_giant_knobs(world);   // explicit keys, below, override
     if (const double ring = number(world, "body.ring", 0); derive && ring > 0) {

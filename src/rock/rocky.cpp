@@ -853,7 +853,7 @@ BakedWorld bake_rocky(Device &device, const RockyDescription &desc, int size, Ro
     st.smallest_air_km = smallest_crater_km(d("atmosphere_bar"), d("gravity"));
     CraterInputs cin;
     cin.R = R, cin.rate = d("impact_rate"), cin.density = d("craters"), cin.slope = d("crater_slope");
-    cin.largest_km = d("largest_basin"), cin.seed = desc.seed, cin.smallest_air_km = st.smallest_air_km;
+    cin.largest_km = d("largest_basin"), cin.seed = desc.crater_seed.value_or(desc.seed), cin.smallest_air_km = st.smallest_air_km;
     cin.exposure_gyr = history_on ? age_gyr : surface_gyr;
     cin.system_gyr = age_gyr;
     std::vector<Crater> record = crater_record(cin, rmin, STATS_CRATER_KM / 2, &st.smallest_km);
@@ -1371,7 +1371,7 @@ BakedWorld bake_rocky(Device &device, const RockyDescription &desc, int size, Ro
             v[4] = float(1 - cr.age_myr / std::max(rays_myr, 1e-6) * 0.8);
             v[5] = float(a);
             v[6] = float(std::cos(std::min(reach, PI)));
-            Rng rng(stream(desc.seed, RAY_STREAM, cr.id));
+            Rng rng(stream(desc.crater_seed.value_or(desc.seed), RAY_STREAM, cr.id));
             for (int w = 0; w < RAY_WAVES; w++) {
                 float *x = &v[8 + 4 * w];
                 x[0] = float(3 + long(rng.uniform() * 38));   // randint(3, 40)
@@ -1956,7 +1956,7 @@ BakedWorld bake_rocky(Device &device, const RockyDescription &desc, int size, Ro
             const Top &tp = tops[std::size_t(k)];
             u.top[k][0] = float(tp.c.x), u.top[k][1] = float(tp.c.y), u.top[k][2] = float(tp.c.z), u.top[k][3] = float(tp.a);
         }
-        Rng rng(stream(desc.seed, CLOUDS));
+        Rng rng(stream(desc.weather_seed.value_or(desc.seed), CLOUDS));
         u.storms = std::min(4, int(d("dust_storms")));
         for (int k = 0; k < u.storms; k++) {
             double x = rng.normal(), y = rng.normal() * 0.5, z = rng.normal();

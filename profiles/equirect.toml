@@ -1,0 +1,13 @@
+# One wide picture a map, for a sphere with ordinary latitude and longitude
+# texture coordinates (Blender, and most viewers).
+files = "{world}_{map}_{face}"
+layout = "equirect"
+exr = true
+
+[maps]
+albedo = "colour"
+normal = "normal"
+height = "height"
+orm = "orm"
+clouds = "clouds"
+emission = "emission"

@@ -9,6 +9,7 @@
 #include <toml.hpp>
 
 #include "core/params.hpp"
+#include "core/presets.hpp"
 
 namespace ecumene {
 
@@ -68,6 +69,12 @@ void walk(World &w, const toml::table &table, const std::string &prefix)
 
 }   // namespace
 
+uint32_t part_seed(const World &world, const char *part)
+{
+    const auto it = world.numbers.find(std::string("seeds.") + part);
+    return it != world.numbers.end() ? static_cast<uint32_t>(it->second) : world.seed;
+}
+
 World parse_world(const std::string &text, const std::string &default_name)
 {
     toml::table table;
@@ -81,6 +88,16 @@ World parse_world(const std::string &text, const std::string &default_name)
 
     World w;
     w.numbers.clear();
+    if (const auto name = table["preset"].value<std::string>()) {
+        const Preset *p = find_preset(*name);
+        if (!p) {
+            std::string known;
+            for (const Preset &each : presets())
+                known += std::string(known.empty() ? "" : ", ") + each.name;
+            throw WorldError("no preset `" + *name + "`; there are " + known);
+        }
+        walk(w, toml::parse(p->text), "");
+    }
     walk(w, table, "");
 
     auto look = w.numbers.find("look");
