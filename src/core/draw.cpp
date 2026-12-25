@@ -159,6 +159,10 @@ Drawn draw_world(uint32_t seed)
         if (rng.chance(1.0 / 3))   // a Titan, all orange veil; the rest show a deck
             b.haze = rng.log_uniform(0.5, 6);
         gas(0.5);
+        // Air that kept its nitrogen in no more light than Earth's kept water
+        // more often than not: seas, ice or cloud under it. (Its own stream.)
+        if (Rng wet(uint64_t(seed) ^ 0x7761746572ULL); b.gas == "n2" && b.haze == 0 && b.s < 1 && wet.chance(0.7))   // "water"
+            b.water = wet.log_uniform(0.02, 4);
         break;
     case DrawClass::Midsize: {
         // Between Earth and Neptune: a rock core of 2 to 20 Earths, and the
