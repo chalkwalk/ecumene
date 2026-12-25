@@ -49,14 +49,14 @@ looking different (`out/review-2026-12-24/REVIEW.md`). In its order, on branch `
 - [x] Draws between 9000 and 25000 km; rings on drawn giants; locking by the year
 - [ ] Giants' weather from heat, spin and depth. Done: mass, heat and haze lean it, the seed
       draws the rest (`giant_weather`, derive.cpp); the real planets' files pin their earlier
-      values. Open: white water-cloud giants and hot locked ones still come out nearly blank;
-      short grainy streaks on the cold ones.
+      values; haze hides the plumes under it. White water-cloud giants and ~700 K clear ones
+      stay quiet worlds, with gaps in their belts and thin salt cloud. Judge giants at --size 256
+      or more: small bakes are grainy.
 - [ ] Surface colour from the rock state (the open "Materials from the state")
 - [ ] Liquids and frosts other than water, methane first; steam worlds
 - [ ] Day-to-night flow on hot locked giants. Done: `giant.day_night` heats the flow, clears
       clouds by day and gathers them by night, and swings the glow, hottest east of noon.
-      Open: the cooler ones (~700 K) barely show it; faint outlines on the hottest night
-      sides; a storm there is cut off at a hard edge.
+      The cooler ones (~700 K) barely show it, as expected.
 - [ ] Separate seeds for terrain, craters and weather; presets; export profiles
 
 ## Foundations

@@ -240,6 +240,21 @@ void compose(BakedWorld &surface, const BakedWorld &deck, double visible)
     }
 }
 
+// The ground's own light crosses the air once, sunlight on the ground twice, and
+// clear air scatters blue out of it (Rayleigh's law) and lets red through: lava
+// under thick air glows deep red. Folded into the emission map, since a renderer
+// dims every colour of it by the same `visible`; at most 30 times, for an air
+// nothing shows through anyway.
+void redden_glow(BakedWorld &surface, double tau, double haze_share, double visible)
+{
+    constexpr double COLOUR[3] = {0.51, 1.0, 2.23};   // (550 nm / 650, 550, 450)^4
+    for (std::size_t t = 0; t < surface.emission.size(); t += 4)
+        for (std::size_t k = 0; k < 3; k++) {
+            const double through = tau * (haze_share + (1 - haze_share) * COLOUR[k]);
+            surface.emission[t + k] *= float(std::min(std::exp(-through) / std::max(visible, 1e-30), 30.0));
+        }
+}
+
 // The world's height and its range moved toward the deck's by `share`.
 void shape_to_deck(BakedWorld &surface, const BakedWorld &deck, double share)
 {
@@ -470,6 +485,8 @@ BakedWorld bake_world(Device &device, const World &given, int size, const BakeOp
                                        : 1.0;
             if (flow && by_deck < 1)
                 compose(deck, plain_veil(size, vis.haze_share, veil), by_deck);
+            if (env < 1)
+                redden_glow(out, tau, vis.haze_share, visible / (1 - env));
             if (options.bake_down) {
                 compose(out, deck, visible);
                 if (env > 0 && !deck.height.empty())
