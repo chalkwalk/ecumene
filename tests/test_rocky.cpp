@@ -705,6 +705,18 @@ void lid_tests(Device &device, const std::string &worlds)
         std::fprintf(stderr, "lid_history_runs: %s history %d\n", name, int(st.history_ran));
         CHECK(st.history_ran);
     }
+    // repaved_uncratered: a moon whose tides repave it in thousands of years keeps no crater,
+    // on its old continents either (Io has none); the same moon left to cool keeps them.
+    for (bool heated : {true, false}) {
+        rock::RockyStats st;
+        const World w = parse_world("look = 1\nseed = 920042\n[body]\nradius_km = 2446\ngravity = 2.265\nage_gyr = 1.694\ntidal_heating = " +
+                                        std::string(heated ? "1.2" : "0") + "\n[star]\nspectral_type = \"M2\"\ninsolation = 0.0162\n"
+                                        "[composition]\natmosphere_bar = 0\ncrust_iron = 24.2\n", "moon");
+        rock::bake_rocky(device, rocky_description(w), 128, &st);
+        std::fprintf(stderr, "repaved_uncratered: %s, surface %.3g Gyr, %d craters over 20 km carved, %d drawn\n",
+                     heated ? "heated by tides" : "left to cool", st.surface_age_gyr, st.carved_alive, st.craters_20km);
+        CHECK(heated ? st.carved_alive + st.craters_20km == 0 : st.carved_alive + st.craters_20km > 10);
+    }
     // venus_tessera: an overturned lid's old crust stands above plains of nearly one age.
     rock::RockyStats v;
     rock::bake_rocky(device, twin(worlds, "venus"), 128, &v);

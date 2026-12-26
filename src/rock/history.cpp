@@ -20,6 +20,7 @@ namespace ecumene::rock {
 namespace {
 
 constexpr double SPAN_MYR = HISTORY_SPAN_MYR;
+constexpr double REPAVED = 5;   // no ground on a lid is older than this many times its mean age
 constexpr int DRY_BROAD_EVERY = 8;   // steps between a dry world's broad heights
 constexpr int STEPS = 300;
 constexpr int SEA_EVERY = 20;
@@ -561,6 +562,7 @@ History run_history(const HistoryInput &in)
     // gap adds what grew in it, pass 2 grows the rest. On a world with plates
     // then and a lid now, pass 1 is the plates' (3a's basement, at the plate
     // strength it had), and the lid and its plumes begin with pass 2.
+    const double oldest = SPAN_MYR - REPAVED * (SPAN_MYR - in.crust_formed_myr);   // of a lid's ground
     const bool plates_then = in.lid && in.basement_continents > 0;
     const double lid_from = plates_then ? 0.0 : LID_FROM_MYR;
     const std::vector<Plume> plumes =
@@ -579,6 +581,12 @@ History run_history(const HistoryInput &in)
     if (plates_then) {
         HistoryInput then = in;
         then.continents = in.basement_continents;
+        // Lava repaves the old continents too: of ground renewed every `life`
+        // on average, under 1% is older than five times that (Io's craters:
+        // none), so neither is what landed on it.
+        then.carves.erase(std::remove_if(then.carves.begin(), then.carves.end(),
+                                         [&](const Carve &cv) { return cv.clock_myr < oldest; }),
+                          then.carves.end());
         const Plates old = make_plates(g, in.seed, in.basement_continents);
         const Basement b = run_basement(then, old.land, &carved);
         // The plates have stopped; the continents' light crust floats still,
@@ -586,7 +594,7 @@ History run_history(const HistoryInput &in)
         const std::vector<float> crust = crust_km(old, g, in.basement_continents);
         for (std::size_t t = 0; t < T; t++) {
             h[t] += float(in.old_granite * crust[t]) + b.relief_km[t];
-            if (old.land[t] > 0.5f) {
+            if (old.land[t] > 0.5f && b.state.formed_myr[t] >= oldest) {
                 state.rock[t] = b.state.rock[t];
                 state.below[t] = b.state.below[t];
                 state.top_km[t] = b.state.top_km[t];
@@ -703,6 +711,9 @@ History run_history(const HistoryInput &in)
     hotspot_basalt(g, trails, SPAN_MYR, state);
     if (plumes_on) {
         erupt(field, state, lid_from, SPAN_MYR, &h, n, canyon.empty() ? nullptr : &canyon);   // the volcanoes' lava and the plains around them
+        for (std::size_t t = 0; t < T; t++)   // its first lava lies under later flows where the lid is repaved
+            if (Rock(state.rock[t]) == Rock::Basalt)
+                state.formed_myr[t] = std::max(state.formed_myr[t], float(oldest));
     }
     if (in.lid && in.contraction_km > 0)   // the cooled lid shrinks: scarps over the old ground
         contraction_scarps(g, state, in.contraction_km, in.radius_km, elastic_lid_km(in.heat, in.gravity, in.radius_km),
