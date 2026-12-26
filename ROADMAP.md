@@ -65,8 +65,13 @@ looking different (`out/review-2026-12-24/REVIEW.md`). In its order, on branch `
 - [x] No cloud deck where the upper air is too hot for one
 - [x] Ammonia-water seas (`composition.ammonia`): liquid down to 176 K, on grey or icy ground with no life; one drawn
       wet world in six
-- [x] Steam worlds: seas run away past ~1.3 Suns (more for dry or slow worlds), all of them; clear steam
+- [x] Steam worlds (round `2026-12-25-steam-worlds`: the new preferred in 6 of 6): seas run away past ~1.3 Suns (more for dry or slow worlds), all of them; clear steam
       is blue, so belts open onto blue and a locked world has a clear day side and a cloudy night
+- [x] Night of 2026-12-26, from 68 drawn worlds looked over (round `2026-12-26-ground-ice-haze`, unscored): recent
+      lava gathers in provinces; old salt and old flows fade; icy cracks taper; tide-repaved moons
+      keep no craters; warm hydrogen worlds' haze colour by the seed; plain haze has Titan's seasons;
+      deep clear air is nearly white
+- [ ] Dusty worlds with a young lid read as a patchwork of flows, one tone each (draw 900024)
 - [ ] Day-to-night flow on hot locked giants. Done: `giant.day_night` heats the flow, clears
       clouds by day and gathers them by night, and swings the glow, hottest east of noon.
       The cooler ones (~700 K) barely show it, as expected.
