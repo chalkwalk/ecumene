@@ -57,6 +57,10 @@ std::vector<Vent> fissure_vents(const std::vector<float> &height, int n, const s
 float flow_at(const std::vector<float> &age, int n, const Vec3 &dir);
 void valleys(Fields &f, double strength, StampRandom &rng);
 void calderas(Fields &f, int count, StampRandom &rng);
+// How far a crack in an ice shell stands open, 0..1, `way` along it: widest in
+// the middle and shut at its tips (an ellipse, as a crack in an elastic sheet
+// opens), or a wedge, hinged at its start and widest near its end.
+double crack_open(double way, bool wedge);
 void lineae(Fields &f, double radius_km, int count, StampRandom &rng);
 
 }   // namespace ecumene::rock

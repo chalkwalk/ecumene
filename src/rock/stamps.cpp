@@ -396,6 +396,12 @@ static double tide_crack(const Vec3 &p, double from, double slip, Vec3 *along)
 // cycloids, a day's arc at a time (Hoppa et al. 1999). A stain that fades with
 // age, and on the broad ones a trough between double ridges. A crack finer
 // than a texel is drawn as faint as its share of it.
+double crack_open(double way, bool wedge)
+{
+    way = std::clamp(way, 0.0, 1.0);
+    return wedge ? way * std::sqrt(std::min(1.0, 8 * (1 - way))) : 2 * std::sqrt(way * (1 - way));
+}
+
 void lineae(Fields &f, double radius_km, int count, StampRandom &rng)
 {
     constexpr double BROAD_KM = 6.3, FINEST_KM = 1, WIDEST_KM = 18, FALL = 2.5;   // Europa's ridges ~1 km, its great bands ~20
@@ -419,8 +425,7 @@ void lineae(Fields &f, double radius_km, int count, StampRandom &rng)
         double pull = 0;
         for (int k = 0; k < 20 && pull <= 0; k++)
             p = random_direction(rng), pull = tide_crack(p, from, SLIP, &h);
-        const double true_half = 0.5 * km / radius_km, half = std::max(true_half, 0.8 * pixel);
-        const double share = std::min(1.0, true_half / half);
+        double true_half = 0.5 * km / radius_km, half = std::max(true_half, 0.8 * pixel);
         const double step = std::max(0.02, 0.5 * half) < 0.5 * arc_len || !scallop ? std::max(0.02, 0.5 * half) : 0.25 * arc_len;
         if (rng.uniform() < 0.5)
             h = scale(h, -1);
@@ -440,11 +445,15 @@ void lineae(Fields &f, double radius_km, int count, StampRandom &rng)
         }
         if (track.size() < 2)
             continue;
+        // A crack opens by its length: one stopped short is the narrower for it.
+        true_half *= std::min(1.0, double(track.size() - 1) * step / length);
+        half = std::max(true_half, 0.8 * pixel);
+        const bool wedge = i % 3 == 0;   // hinged at one end, the other against an older crack
         const double fade = std::exp(-1.8 * age), broad = smooth01((km - 2) / 10);
         const double dark = (0.6 + 0.4 * broad) * fade;
         // Its ridges, where the bake can draw them: up to ~0.3 km on the broad ones.
         const double relief = std::min(0.3, 0.06 * km) * (0.4 + 0.6 * fade) * smooth01((true_half / pixel - 0.8) / 1.2);
-        if (dark * share < 0.002 && relief <= 0)
+        if (dark * std::min(1.0, true_half / half) < 0.002 && relief <= 0)
             continue;
         const double reach = 1.6 * half;
         across.clear();
@@ -468,15 +477,17 @@ void lineae(Fields &f, double radius_km, int count, StampRandom &rng)
                 reach + 0.5 * std::sqrt(len2));
         }
         for (const auto &[t, near] : across) {
-            const double x = near.first, ends = smooth01(6 * std::min(near.second, 1 - near.second) + 0.1);
+            const double open = crack_open(near.second, wedge);
+            const double here = std::max(true_half * open, 0.8 * pixel), share = std::min(1.0, true_half * open / here);
+            const double x = near.first * half / here;
             if (x >= 1.6)
                 continue;
             float &stain = f.more[t * 4 + 1];
             // Laid over what is there by the share of the texel it covers, so fine ones add up.
-            stain = float(stain + std::max(0.0, dark - stain) * share * ends * smooth01(1.6 - x));
+            stain = float(stain + std::max(0.0, dark - stain) * share * smooth01(1.6 - x));
             if (relief > 0) {
                 const double trough = std::exp(-std::pow(x / 0.28, 2.0)), ridge = std::exp(-std::pow((x - 0.62) / 0.22, 2.0));
-                f.height[t] = float(f.height[t] + relief * ends * (0.55 * ridge - trough));
+                f.height[t] = float(f.height[t] + relief * open * (0.55 * ridge - trough));
             }
         }
     }

@@ -554,6 +554,15 @@ void icy_craters(Device &device, const std::string &worlds)
 // their share of the ground is the world's, not the bake's size.
 void cracks()
 {
+    // bands_taper: a crack is shut at both tips and never wider than its share.
+    for (bool wedge : {false, true}) {
+        double widest = 0, at = 0;
+        for (int k = 0; k <= 100; k++)
+            if (const double w = rock::crack_open(k / 100.0, wedge); w > widest)
+                widest = w, at = k / 100.0;
+        CHECK(rock::crack_open(0, wedge) == 0 && rock::crack_open(1, wedge) == 0 && widest <= 1);
+        CHECK(wedge ? at > 0.8 && widest > 0.8 : at == 0.5 && widest == 1);
+    }
     double mean[2] = {}, meshed = 0, bold = 0;
     for (int k = 0; k < 2; k++) {
         rock::Fields f;

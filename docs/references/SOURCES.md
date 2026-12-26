@@ -66,6 +66,13 @@ and summaries, not in full, except where a figure is given.
   dry planets. *Astrobiology* 11(5), 443-460. A land planet freezes over at 77 % of the
   Sun's light, a sea planet at 90 %: less water for cloud, snow and ice. Read as a summary:
   the sea share the snow and cloud fade below (climate.cpp) is ours.
+- Lorenz, R. et al. (1997). Seasonal change on Titan observed with the Hubble Space Telescope
+  WFPC-2; Lorenz, R. et al. (2004) on its narrow bands. Titan's halves 15% apart at 439 nm in
+  1994, 6% in 1997, about level at 619 nm. Read as summaries: how the contrast goes with tilt
+  and the year's length (`haze_season`) is ours.
+- Sullivan, R. et al. (1998). Episodic plate separation and fracture infill on the surface of
+  Europa; Tufts, B. et al. (2000). Lithospheric dilation on Europa. Wedge-shaped bands, filled
+  as fractures widened. Read as summaries: a third of the cracks as wedges is ours.
 - Cahoy, K., Marley, M. and Fortney, J. (2010). Exoplanet albedo spectra and colors as a
   function of planet phase, separation, and metallicity (arXiv:1009.3071); Gao, P. et al.
   (2017). Sulfur hazes in giant exoplanet atmospheres (arXiv:1701.00318). Giants warmer than

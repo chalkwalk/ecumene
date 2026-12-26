@@ -1061,7 +1061,7 @@ int main(int argc, char **argv)
     // knobs the air would derive (dust, wear, valleys...) are pinned, so the
     // surface under the veil is the same at every pressure.
     auto at = [&](double bar, bool down = true) {
-        std::string toml = "look = 1\nseed = 3\n[body]\nradius_km = 1737\ngravity = 1.62\n[rock]\ncraters = 1\n"
+        std::string toml = "look = 1\nseed = 3\n[body]\nradius_km = 1737\ngravity = 1.62\nobliquity_deg = 0\n[rock]\ncraters = 1\n"
                            "degradation = 0.6\nrays = 0.05\nalbedo = 0.12\ndust = 0\nrust = 0\ncaps = 0\nclouds = 0\n"
                            "dust_storms = 0\nvalleys = 0\nsalt = 0\nerosion = 0\n"
                            "[composition]\nhaze = 0.2\natmosphere_bar = " + std::to_string(bar) + "\n";   // hazy: a veil, not a deck
@@ -1083,6 +1083,21 @@ int main(int argc, char **argv)
     double s0 = spread(clear), s1 = spread(thin), s2 = spread(mid), s3 = spread(thick);
     std::fprintf(stderr, "rocky: albedo spread under 0, 1, 4, 100 bar: %.4f %.4f %.4f %.4f\n", s0, s1, s2, s3);
     CHECK(s0 > s1 && s1 > s2 && s2 > s3 && s3 < 1e-4);
+    // haze_has_seasons: Titan's two halves, 15% apart in the blue near the equinox, change places by the next.
+    auto halves = [&](double season, double tilt) {
+        BakeOptions o;
+        o.bake_down = true;
+        const BakedWorld w = bake_world(*device, parse_world("look = 1\nseed = 3\n[body]\nradius_km = 2575\ngravity = 1.35\nyear_days = 10759\n"
+            "obliquity_deg = " + std::to_string(tilt) + "\nseason = " + std::to_string(season) +
+            "\n[composition]\nhaze = 1\natmosphere_bar = 100\n", "titan"), 32, o);
+        double north = 0, south = 0;
+        for (std::size_t t = 0; t < w.albedo.size() / 4; t++)
+            (w.direction[t * 4 + 1] > 0 ? north : south) += w.albedo[t * 4 + 2];
+        return north / south;
+    };
+    const double autumn = halves(0.25, 26.7), spring = halves(0.75, 26.7), untilted = halves(0.25, 0);
+    std::fprintf(stderr, "rocky: hazy north over south in the blue, %.3f in autumn, %.3f in spring, %.3f untilted\n", autumn, spring, untilted);
+    CHECK(autumn > 1.08 && autumn < 1.17 && spring > 0.86 && spring < 0.93 && std::abs(untilted - 1) < 1e-3);
     // Thin air leaves the ground as it is; thick air stops small impactors (impacts.hpp), by design.
     CHECK(thin.height == clear.height);
     // As layers: the surface is the ground alone, whatever the air's depth, the

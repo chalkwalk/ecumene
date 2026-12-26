@@ -188,8 +188,24 @@ BakedWorld bake_giant(Device &device, const World &world, int size, const BakeOp
     return out;
 }
 
-// A deck of uniform haze over the whole world.
-BakedWorld plain_veil(int size, double haze_share, const double *clear, double gas_albedo = VEIL_ALBEDO_GAS)
+// How much bluer and brighter a hazy world's north is than its mean, now: the
+// winds carry haze across the equator each season, so its two halves differ and
+// change places every half year, a quarter behind the Sun (Titan's north was 15%
+// the brighter at 439 nm in 1994, near its autumn equinox: Lorenz et al. 1997).
+// Not where the year is short beside the years the haze takes to move, nor with
+// no tilt. No body.season: the seed says when.
+double haze_season(const World &world)
+{
+    const Spin sp = spin(world);
+    const double tilt = std::min(std::sin(sp.obliquity_deg * M_PI / 180) / std::sin(26.7 * M_PI / 180), 1.5);
+    const double years = sp.year_days / 365.25, slow = 1.17 * years / (years + 5);   // 1 at Titan's 29.5
+    const auto shown = world.numbers.find("body.season");
+    const double when = shown != world.numbers.end() ? shown->second : (part_seed(world, "weather") % 4096) / 4096.0;
+    return 0.075 * tilt * slow * std::sin(2 * M_PI * when);
+}
+
+// A deck of haze over the whole world, its two hemispheres `north` apart (haze_season).
+BakedWorld plain_veil(int size, double haze_share, const double *clear, double gas_albedo = VEIL_ALBEDO_GAS, double north = 0)
 {
     BakedWorld v;
     v.size = size;
@@ -202,9 +218,12 @@ BakedWorld plain_veil(int size, double haze_share, const double *clear, double g
     v.albedo.resize(n * 4);
     v.normal.resize(n * 4);
     v.orm.resize(n * 4);
+    constexpr double BY_COLOUR[3] = {0, 0.4, 1};   // all in the blue, none by 619 nm (Lorenz et al. 2004)
+    const std::vector<float> dir = directions(size);
     for (std::size_t t = 0; t < n; t++) {
+        const double side = north * haze_share * std::tanh(double(dir[t * 4 + 1]) / 0.2);
         for (int k = 0; k < 3; k++)
-            v.albedo[t * 4 + std::size_t(k)] = float(c[k] * albedo / lum);
+            v.albedo[t * 4 + std::size_t(k)] = float(c[k] * albedo / lum * (1 + BY_COLOUR[k] * side));
         v.albedo[t * 4 + 3] = 1;
         v.normal[t * 4 + 2] = 1;
         v.orm[t * 4] = 1, v.orm[t * 4 + 1] = 1;
@@ -432,15 +451,17 @@ flow::GiantDescription giant_description(const World &world, bool derive)
         d.family = f->second;
     else if (derive)
         d.family = derive_giant_family(world);
-    // How brown sunlight makes a giant's haze is measured for the cold ones; in
+    // How brown sunlight makes hydrogen's haze is measured for the cold giants; in
     // air warmer than Jupiter's nobody knows, so there the seed says.
-    if (const auto t = d.values.find("temperature"); derive && is_giant(world) && t != d.values.end()) {
+    double brown = 1;
+    if (const auto t = d.values.find("temperature"); derive && t != d.values.end()) {
         const double unknown = smooth01((t->second - 170) / 40);
         uint64_t z = (uint64_t(part_seed(world, "weather")) ^ 0x68617A65ULL) + 0x9e3779b97f4a7c15ULL;   // "haze"; SplitMix64
         z = (z ^ (z >> 30)) * 0xbf58476d1ce4e5b9ULL, z = (z ^ (z >> 27)) * 0x94d049bb133111ebULL;
         const double u = double((z ^ (z >> 31)) >> 11) * (1.0 / 9007199254740992.0);
-        d.air.organic = 1 - unknown * (1 - u * u);
+        brown = 1 - unknown * (1 - u * u);
     }
+    d.air.organic = brown;
     if (!is_giant(world) && world.numbers.count("body.radius_km")) {
         // Clouds in a rocky world's own air, going over to hydrogen's as it takes on an envelope.
         const double e = envelope_share(world), steam = steam_share(world);
@@ -451,7 +472,7 @@ flow::GiantDescription giant_description(const World &world, bool derive)
         d.air.rayleigh = e + (1 - e) * own / h2.rayleigh;
         d.air.methane = gas.name == std::string("ch4") ? (1 - e) * (1 - steam) : 0;
         d.air.vapour = (1 - e) * vapour_share(world);
-        d.air.organic = e + (1 - e) * (1 - steam) * (1 - gas.oxidises / 2.0);
+        d.air.organic = e * brown + (1 - e) * (1 - steam) * (1 - gas.oxidises / 2.0);
     }
     return d;
 }
@@ -514,14 +535,14 @@ BakedWorld bake_world(Device &device, const World &given, int size, const BakeOp
             }
             bool flow = (is_giant(world) || env > 0 || deck_weight(world) > 0) && visible < DECK_SKIPPED_ABOVE;
             BakedWorld deck = flow ? bake_giant(device, world, size, options)
-                                   : plain_veil(size, vis.haze_share, veil.data(), veil_albedo);
+                                   : plain_veil(size, vis.haze_share, veil.data(), veil_albedo, haze_season(world));
             // Under a thin envelope what is seen over the ground is mostly
             // the air's own veil, as with none: the deck comes in by its share.
             const double by_deck = env > 0 && !is_giant(world)
                                        ? std::max(env / (1 - visible), smooth01(deck_weight(world) / 0.1))
                                        : 1.0;
             if (flow && by_deck < 1)
-                compose(deck, plain_veil(size, vis.haze_share, veil.data(), veil_albedo), by_deck);
+                compose(deck, plain_veil(size, vis.haze_share, veil.data(), veil_albedo, haze_season(world)), by_deck);
             if (env < 1)
                 redden_glow(out, tau, vis.haze_share, visible / (1 - env),
                             vapour_share(world) * physical(world, "composition.atmosphere_bar") * 1e4 / surface_gravity(world));
