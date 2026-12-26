@@ -21,6 +21,8 @@ layout(std430, set = 0, binding = 2) readonly buffer Flood { vec4 flood[]; };   
 layout(std430, set = 0, binding = 3) readonly buffer Climate { vec4 climate[]; };  // y: rain's factor, z: monsoon, w: cold current
 layout(std430, set = 0, binding = 4) readonly buffer ClimateTable { vec4 ctable[]; };
 #include "climate_table.glsl"
+layout(std430, set = 0, binding = 5) readonly buffer Weather { vec2 air[]; };   // the simulated weather: cloud and moisture against its latitude's, in standard deviations
+GRID_SAMPLER(air_at, air, vec2)
 layout(set = 1, binding = 0, rgba32f) uniform writeonly image2D uCloudsOut;
 layout(set = 2, binding = 1) uniform Clouds {
     float uClouds, uCaps;
@@ -41,7 +43,8 @@ layout(set = 2, binding = 1) uniform Clouds {
     int uCommas;
     float uModel;     // 1: the climate model's rain sets the cloud's share
     float uRust;      // how red the dust is, as the ground's (rock_surface.comp)
-    float uPad2;
+    int uAirN;        // the weather's cells a face edge; 0: none was run
+    float uRain;      // the model's mean rain over the whole world, as the table's (1: the equator's 2 m a year; Earth's mean ~0.41)
 };
 
 // A cloud's cover from how far the air there is past saturation, x (0: none;
@@ -54,6 +57,18 @@ float cloud_cover(vec3 d, float x)
     float lumps = exp(0.55 * fbm(d + vec3(9.1), 19.0, 4, 0.62));
     float tau = 75.0 * pow(max(x, 0.0), 1.8) * lumps;
     return tau / (tau + 13.0);
+}
+
+// The share of sea within some 4 degrees of d, on three rings, each turned.
+float sea_around(vec3 d)
+{
+    vec3 a = normalize(cross(d, abs(d.y) < 0.9 ? vec3(0.0, 1.0, 0.0) : vec3(1.0, 0.0, 0.0))), b = cross(d, a);
+    float wet = 0.0;
+    for (int k = 0; k < 24; k++) {
+        float r = 0.025 * float(1 + k / 8), t = 0.7853982 * (float(k % 8) + 0.33 * float(k / 8));
+        wet += height[grid_index(grid_texel(normalize(d + r * (cos(t) * a + sin(t) * b)), size), size)] < uSea ? 1.0 : 0.0;
+    }
+    return wet / 24.0;
 }
 
 // Weather cloud's cover at d (texel i).
@@ -75,14 +90,23 @@ float weather(vec3 d, uint i)
     vec4 cl = climate[i];
     float moist = flood[i].x;
     float sea = height[i] < uSea ? 1.0 : 0.0;
+    float open_sea = uAirN > 0 && sea > 0.5 ? smooth01((sea_around(d) - 0.55) / 0.4) : 0.0;   // not a lake or a strait: the air there is the land's
+    if (uAirN > 0)
+        moist = mix(moist, 1.0, 0.7 * sea);   // open water soon wets the air again: an island casts no long dry shadow
     float rising = exp(-pow((lat - uShift) / (0.3 * H), 2.0));
     float tracks = exp(-pow((a - 1.75 * H) / (0.5 * H), 2.0)) * (1.0 - smooth01((1.75 * H - 80.0) / 10.0));
     float highs = exp(-pow((a - 0.8 * H) / (0.35 * H), 2.0));
     float share = 0.5 + 0.3 * rising + 0.3 * tracks - 0.16 * highs + 0.8 * (uClouds - 0.6);
-    if (uModel > 0.5)   // the model's rain, its belts and its total (Earth's near the old curve)
-        share = 0.35 + 0.35 * model_row(lat - uShift, CLIMATE_STEPS).z + 0.8 * (uClouds - 0.6);
+    if (uModel > 0.5) {   // the model's rain, its belts and its total (Earth's near the old curve)
+        float rain = model_row(lat - uShift, CLIMATE_STEPS).z;
+        if (uAirN > 0)   // the weather places its own belts: the total counts in full, the bands little
+            rain = 0.25 + uRain + 0.14 * (rain - uRain) - 0.2 * tracks;   // clear air between the fronts
+        share = 0.35 + 0.35 * rain + 0.8 * (uClouds - 0.6);
+    }
     share *= mix(0.15, 1.1, moist * moist) * mix(cl.y, 1.0, sea);
     share += 0.4 * cl.z * (1.0 + sign(lat) * uMonsoon) * (1.0 - sea) + 0.3 * cl.w * sea;
+    for (int k = 0; k < uCyclones && uAirN > 0; k++)   // a tropical cyclone brings its own rain, whatever its belt's
+        share += 0.35 * exp(-pow(angle_between(d, uCyclone[k].xyz) / (0.75 * abs(uCyclone[k].w)), 4.0));
     // Swirled twice, drawn out along the winds in the westerlies and the
     // trades; torn at the edges by finer eddies.
     // All at the size of the world's own eddies: many small ones on a big or
@@ -93,10 +117,26 @@ float weather(vec3 d, uint i)
     float drawn = 1.0 + 1.6 * tracks + 0.8 * highs;
     float body = fbm(q * vec3(1.0, drawn, 1.0), 2.4 / e, 7, 0.6);
     float tufts = fbm(d, 14.0, 3, 0.5) * (0.5 + rising);   // convection's small cells
+    vec2 now = vec2(0.0);
+    if (uAirN > 0) {   // the weather itself; the noise only roughens it, below its cells
+        now = clamp(air_at(normalize(d + 0.006 * vec3(fbm(d, 40.0, 3, 0.6), fbm(d + vec3(4.1), 40.0, 3, 0.6), fbm(d - vec3(3.7), 40.0, 3, 0.6))), uAirN), -2.5, 3.0);
+        body = mix(0.66, 0.8, tracks) * now.x + 0.2 * body;   // fronts are sharp
+        q = d;
+    }
     float out_c = cloud_cover(d, share - 0.42 + 0.45 * body + 0.12 * tufts);
+    if (uAirN > 0) {
+        // Under the sinking air of the highs, low cloud over open water: decks
+        // of small cells off cold coasts, scattered trade cumulus beyond, in
+        // fields as broad as the weather, thinnest where the air aloft is wettest.
+        float field = fbm(q * vec3(1.0, 1.7, 1.0) + vec3(12.7), 2.0 / e, 5, 0.6), cells = fbm(d - vec3(6.4), 48.0, 4, 0.65);
+        float low = (0.6 * highs + 0.35 * (1.0 - highs)) * (1.0 - 0.8 * tracks) * sea + 0.35 * cl.w * sea;
+        out_c = 1.0 - (1.0 - out_c) * (1.0 - cloud_cover(d, min(0.5 * low + 0.45 * field + 0.2 * cells - 0.27 - 0.15 * tracks, 0.32) * smooth01(uClouds * 2.0) * open_sea));
+    }
     // High ice cloud: thin sheets blown out of the rain belt and ahead of the
     // storm tracks, drawn along the winds.
     float veil = fbm(q * vec3(1.0, 3.0, 1.0) + vec3(5.5), 3.1 / e, 6, 0.62);
+    if (uAirN > 0)
+        veil = 0.5 * now.y + 0.3 * veil;
     float ice_x = max(0.1 + 0.55 * veil + 0.25 * (rising + tracks) - 0.2 * highs, 0.0);
     float fibres = exp(0.7 * fbm(q * vec3(1.0, 5.0, 1.0) - vec3(8.2), 9.0 / e, 5, 0.65));
     float ice_tau = 3.0 * ice_x * ice_x * fibres * smooth01(uClouds * 2.0);
@@ -121,7 +161,7 @@ float weather(vec3 d, uint i)
         float arm = 0.5 + 0.5 * sin(2.0 * theta - twist + 1.2 * fbm(d, 7.0, 4, 0.55));
         float cdo = 1.0 - smooth01((r - 0.28) / 0.12);
         float bands = smooth01((arm - 0.35) / 0.25) * (1.0 - smooth01((r - 0.85) / 0.3));
-        float cyc = max(cdo, 0.8 * bands) * (0.85 + 0.1 * tufts);
+        float cyc = uAirN > 0 ? 0.0 : max(cdo, 0.8 * bands) * (0.85 + 0.1 * tufts);   // the weather grows its own (weather_step.comp)
         float eye = smooth01((ang - eye_r) / max(0.6 * eye_r, 1e-5));   // 0 inside the eye
         out_c = max(out_c, cyc) * mix(1.0, eye, 1.0 - smooth01((ang - 2.0 * eye_r) / max(eye_r, 1e-5)));
     }

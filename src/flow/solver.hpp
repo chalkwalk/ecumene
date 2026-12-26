@@ -44,6 +44,7 @@ class Solver {
     std::vector<float> read_psi() const;
     std::vector<float> read_velocity() const;   // 4 values per cell
     int res() const { return p_.res; }
+    const Buffer &wind() const { return *total_; }   // xyz: all that carries the vorticity, the jets too
     float kappa2() const { return kappa2_; }
 
     // false: the coarsest level's sweeps as one dispatch each per face, as

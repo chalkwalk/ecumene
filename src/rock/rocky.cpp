@@ -21,6 +21,7 @@
 #include "rock/history.hpp"
 #include "rock/state.hpp"
 #include "rock/stamps.hpp"
+#include "rock/weather.hpp"
 
 namespace ecumene::rock {
 
@@ -29,7 +30,8 @@ constexpr double WAVE_M_S = 50;            // the tropics' gravity waves, which 
 constexpr double SALT_BURIED_KM = 0.05;    // ground dug or raised by this much shows no salt (a crust is metres thick)
 constexpr double SEA_LAVA_SINK = (2.9 - 1.03) / (3.3 - 1.03);   // of its thickness (densities, t/m3)
 constexpr double GRANITE_WATER_KM = 0.1;   // water enough, over the world, to make a continent's light crust
-constexpr double FLOWS_SHOW_MYR = 300, FLOWS_FADE_MYR = 100;   // lava shows this long, its darkness fading by this e-fold (weathering, dust)
+constexpr double FLOWS_SHOW_MYR = 300, FLOWS_FADE_MYR = 100;   // lava shows this long, its darkness fading by this e-fold (weathering)
+constexpr double FLOWS_DUST_MYR = 25;   // and by this one where the air is full of dust: it settles on lava and its sand scours it (Tharsis's young flows are among the brightest, dustiest ground on Mars; the time itself is ours)
 constexpr double FLOWS_PER_MYR = 2, FLOW_KM2 = 3e4;   // flow fields a Myr on a world of Mars's size with Earth's heat now (as its cube: more melt, a thinner lid; Earth itself repaves its area in ~0.2 Gyr), and their size
 constexpr double FLOWS_MAX = 3000;
 constexpr double SALT_COVERED_GYR = 0.5;   // dust and gardening cover the salt by this e-fold (Mars's chlorides, ~3.5 Gyr old: ~640 of ~24 km2, 1e-4 of it, unseen from afar)
@@ -207,7 +209,7 @@ class Rng {
     uint64_t s_;
 };
 
-enum Stream : uint64_t { POLE = 1, LATTICE_STREAM, CRATER_SHELL, RAY_STREAM, SHIELDS_UNUSED, RIFT_UNUSED, VALLEYS, CALDERAS, LINEAE, CLOUDS, LAVA_FLOWS };
+enum Stream : uint64_t { POLE = 1, LATTICE_STREAM, CRATER_SHELL, RAY_STREAM, SHIELDS_UNUSED, RIFT_UNUSED, VALLEYS, CALDERAS, LINEAE, CLOUDS, LAVA_FLOWS, WEATHER };
 
 uint64_t stream(uint32_t seed, uint64_t purpose, uint64_t index = 0)
 {
@@ -821,6 +823,7 @@ BakedWorld bake_rocky(Device &device, const RockyDescription &desc, int size, Ro
     auto climate_input = [&] { return climate_input_of(d, tmean, hadley); };
     constexpr int TABLE_ROWS = CLIMATE_STEPS + 2;   // the steps, then (mean, ice, rain, demand), (warm, cold, sheet, 0)
     std::vector<float> table(std::size_t(CLIMATE_BANDS) * TABLE_ROWS * 4, 0.0f);
+    double contrast = 1;   // equator to pole, the model's over Earth's
 
     // 1. The crust.
     auto run_crust = [&](int crust_n, Buffer &h_, Buffer &marks_, Buffer &more_, Buffer &noise_) {
@@ -1521,6 +1524,7 @@ BakedWorld bake_rocky(Device &device, const RockyDescription &desc, int size, Ro
         sources.insert(sources.end(), fissures.begin(), fissures.end());
         const std::vector<float> age = lava_flows(ground_h, rough, FLOWS_N, R, sources, count, span,
                                                   FLOW_KM2 * std::max(warm, 1.0), random);
+        const double fade = 1 / (1 / FLOWS_FADE_MYR + d("dust") / FLOWS_DUST_MYR);   // both wear it away
         fresh_lava.assign(texels, 0.0f);
         lava_tone.assign(texels, 0.0f);
         double fresh_sum = 0;
@@ -1531,10 +1535,10 @@ BakedWorld bake_rocky(Device &device, const RockyDescription &desc, int size, Ro
                     const Vec3 c = cube_texel_direction(f, i, j, n);
                     const double jx = fl[std::size_t(t) * 4 + 1], jy = fl[(std::size_t(t) * 4 + 5) % (texels * 4)], w = 1.5 / FLOWS_N;
                     const float a = flow_at(age, FLOWS_N, normalized({c.x + w * jx, c.y + w * jy, c.z - w * jx}));
-                    fresh_lava[std::size_t(t)] = a < NO_FLOW ? float(std::exp(-double(a) / FLOWS_FADE_MYR)) : 0.0f;
+                    fresh_lava[std::size_t(t)] = a < NO_FLOW ? float(std::exp(-double(a) / fade)) : 0.0f;
                     // Ground no flow reached is lava too on a young lid, as old as its crust.
                     if (lid && a >= NO_FLOW) {
-                        fresh_lava[std::size_t(t)] = float(std::exp(-std::min(double(surface_myr[std::size_t(t)]), 1000 * surface_gyr) / FLOWS_FADE_MYR));
+                        fresh_lava[std::size_t(t)] = float(std::exp(-std::min(double(surface_myr[std::size_t(t)]), 1000 * surface_gyr) / fade));
                         lava_tone[std::size_t(t)] = float(std::clamp(0.6 + 0.25 * fl[std::size_t(t) * 4], 0.0, 1.0));
                     }
                     const double solid = cube_texel_solid_angle(i, j, n);
@@ -1544,7 +1548,7 @@ BakedWorld bake_rocky(Device &device, const RockyDescription &desc, int size, Ro
                         lava_tone[std::size_t(t)] = float(std::fmod(double(a) * 7919.0, 1.0));
                 }
         st.flow_share = covered / sphere;
-        fresh_mean = fresh_sum / sphere;
+        st.flow_fresh = fresh_mean = fresh_sum / sphere;
         report("lava flows");
     }
     // Each climate band's water balance: rain against open water's
@@ -1663,6 +1667,7 @@ BakedWorld bake_rocky(Device &device, const RockyDescription &desc, int size, Ro
                     po += c * model.t_mean[std::size_t(b)], pow_ += c;
             }
             gyre = std::clamp((eq / eqw - po / pow_) / 57.0, 0.0, 1.5);
+            contrast = std::clamp((eq / eqw - po / pow_) / 57.0, 0.3, 2.0);
             st.land_ice_km = locked;
             // Rain's unit is the equator's ~2 m a year; open water evaporates
             // ~0.9 m a year at Earth's mean (lakes: ~0.6 m cool, ~2 m hot),
@@ -1986,8 +1991,16 @@ BakedWorld bake_rocky(Device &device, const RockyDescription &desc, int size, Ro
             float eye[4];          // each cyclone's eye radius, radians
             float comma[4][4];     // an extratropical storm: centre, signed angular radius (+ north)
             int32_t commas;
-            float model, rust, pad2;
+            float model, rust;
+            int32_t air_n;
+            float rain, pad[3];
         } u = {};
+        double rain = 0, area = 0;   // the model's, over the whole world
+        for (int k = 0; k < CLIMATE_BANDS; k++) {
+            const double w = std::cos(((k + 0.5) / CLIMATE_BANDS - 0.5) * PI);
+            rain += w * table[(std::size_t(k) * TABLE_ROWS + CLIMATE_STEPS) * 4 + 2], area += w;
+        }
+        u.rain = float(rain / area);
         u.eddy = float(d("eddy"));
         u.rust = float(d("rust"));
         u.model = float(model_on ? 1 : 0);
@@ -2061,16 +2074,42 @@ BakedWorld bake_rocky(Device &device, const RockyDescription &desc, int size, Ro
                 }
             }
         }
+        Weather air;
+        Buffer cloud_table(device, table.size() * sizeof(float));
+        cloud_table.upload(table);
+        if (model_on && climate > 0 && d("clouds") > 0 && d("tidally_locked") < 0.5) {
+            WeatherInput wi;
+            wi.seed = stream(desc.weather_seed.value_or(desc.seed), WEATHER);
+            wi.n = n, wi.radius_km = R, wi.rotation_h = d("rotation_h");
+            wi.hadley_deg = hadley, wi.shift_deg = sky.shift, wi.monsoon = u.monsoon, wi.season_step = season_step;
+            if (!sky.on) {
+                // The ground shows the year's mean, but weather is one moment's:
+                // the seed says when, and the rain belt has followed the sun there.
+                Rng when(stream(desc.weather_seed.value_or(desc.seed), WEATHER) + 1);
+                wi.shift_deg = seasons(d("obliquity_deg"), when.uniform(), hadley).shift;
+                u.shift = float(wi.shift_deg);
+            }
+            wi.eddy = d("eddy"), wi.contrast = contrast, wi.sea_km = sea;
+            wi.height = &height, wi.flood = &noise, wi.climate = &climate_buf, wi.table = &cloud_table;
+            for (int k = 0; k < u.cyclones; k++)
+                wi.cyclones.push_back({{u.cyclone[k][0], u.cyclone[k][1], u.cyclone[k][2]}, u.cyclone[k][3]});
+            air = run_weather(device, wi);
+            u.air_n = air.n, u.commas = 0;   // the flow makes its own fronts
+            st.wind_ms = air.wind_ms, st.eddy_ms = air.eddy_ms;
+            report("weather");
+        } else {
+            air.cloud.assign(2, 0.0f);
+        }
+        Buffer air_buf(device, air.cloud.size() * sizeof(float));
+        air_buf.upload(air.cloud);
         Cube clouds(device, n, Format::RGBA32F);
         Kernel::Layout layout;
-        layout.read_buffers = 5;
+        layout.read_buffers = 6;
         layout.written = 1;
         layout.uniforms = 1;
         Kernel kernel(device, "rock_clouds", layout);
-        Buffer cloud_table(device, table.size() * sizeof(float));
-        cloud_table.upload(table);
         Bindings b;
-        b.read_buffers = {&lattice, &height, &noise, &climate_buf, &cloud_table};
+        b.read_buffers = {&lattice, &height, &noise, &climate_buf, &cloud_table, &air_buf};
         b.written = {&clouds};
         b.uniforms = {{&u, sizeof u}};
         kernel.run_faces(b);

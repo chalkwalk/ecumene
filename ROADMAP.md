@@ -67,11 +67,12 @@ looking different (`out/review-2026-12-24/REVIEW.md`). In its order, on branch `
       wet world in six
 - [x] Steam worlds (round `2026-12-25-steam-worlds`: the new preferred in 6 of 6): seas run away past ~1.3 Suns (more for dry or slow worlds), all of them; clear steam
       is blue, so belts open onto blue and a locked world has a clear day side and a cloudy night
-- [x] Night of 2026-12-26, from 68 drawn worlds looked over (round `2026-12-26-ground-ice-haze`, unscored): recent
+- [x] Night of 2026-12-26, from 68 drawn worlds looked over (round `2026-12-26-ground-ice-haze`: new 5 of 7; blue preferred for deep clear air, kept white by the physics; a lime warm giant preferred to a pale blue one, the seed draws either): recent
       lava gathers in provinces; old salt and old flows fade; icy cracks taper; tide-repaved moons
       keep no craters; warm hydrogen worlds' haze colour by the seed; plain haze has Titan's seasons;
       deep clear air is nearly white
-- [ ] Dusty worlds with a young lid read as a patchwork of flows, one tone each (draw 900024)
+- [x] Dusty worlds with a young lid read as a patchwork of flows (draw 900024): dust now hides a flow in
+      some tens of Myr, not a hundred
 - [ ] Day-to-night flow on hot locked giants. Done: `giant.day_night` heats the flow, clears
       clouds by day and gathers them by night, and swings the glow, hottest east of noon.
       The cooler ones (~700 K) barely show it, as expected.
@@ -232,9 +233,14 @@ looking different (`out/review-2026-12-24/REVIEW.md`). In its order, on branch `
 - [x] Gyres and eddies across longitude: tilted, frayed sea-ice edges
 - [x] Life adapted to its world's climate: forms by regime, cover by summer warmth
 - [x] Clouds' cover from the model's rain; cyclones on warm seas only; comma storms
-- [ ] Clouds from the flow, driven by the climate's winds
+- [x] Clouds from the flow, driven by the climate's winds (`src/rock/weather.*`; round
+      `2026-12-26-clouds-and-dust`: new 5 of 7, the old for Earth and its 10 h
+      day, whose fronts low cloud hid; since sharpened, and the total follows the
+      rain again. The judge had no real worlds to go by: weak votes)
+- [ ] A locked world's clouds from the flow too
+- [ ] Snow on a mountain range at low bake sizes is a ruled zigzag (earth_twin, lon 4.8)
 - [ ] A 2-D climate (latitude and longitude), after the user has seen the 1-D one
-- [ ] Runaway and moist greenhouse past ~340 K (with the composition stage)
+- [x] Runaway greenhouse (steam worlds, above)
 - [ ] Earth-like, with Earth itself as a reference world file
 - [ ] Ocean worlds, hycean worlds, eyeball worlds, snowball worlds
 

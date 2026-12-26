@@ -1,0 +1,200 @@
+#include "rock/weather.hpp"
+
+#include <algorithm>
+#include <cmath>
+#include <cstring>
+#include <utility>
+
+#include "core/cube.hpp"
+#include "flow/flow_model.hpp"
+#include "flow/solver.hpp"
+
+namespace ecumene::rock {
+
+namespace {
+constexpr double PI = 3.14159265358979323846;
+constexpr int WIND_N = 128, AIR_N = 256;
+constexpr double DAYS = 45;          // from still, even air: eddies fill in some two weeks, vapour forgets its start in ten days
+constexpr double STEP_DAYS = 0.05;
+constexpr double CYCLONE_DAYS = 5;   // a tropical cyclone's age
+constexpr float JET = 0.5f;          // the flow's fastest wind, radians per time unit
+}   // namespace
+
+double steering_wind(double lat_deg, double hadley_deg, double contrast)
+{
+    // About 600 hPa over Earth, by latitude over the Hadley cell's edge:
+    // easterly trades, westerlies strongest half as far again, weak beyond;
+    // a fast spinner has more such belts on the way to its poles.
+    static constexpr double U[] = {-5, -4.5, 6, 15, 8, 1};   // every half cell
+    const double x = std::abs(lat_deg) / hadley_deg * 2;
+    double u;
+    if (x < 5) {
+        const int k = int(x);
+        const double t = x - k, s = t * t * (3 - 2 * t);
+        u = U[k] + (U[k + 1] - U[k]) * s;
+    } else {
+        u = 1 + 5 * std::sin((x - 5) * PI / 2);
+    }
+    const double polar = std::clamp((90 - std::abs(lat_deg)) / 15, 0.0, 1.0);
+    return u * polar * (u > 0 ? contrast : 1);
+}
+
+Weather run_weather(Device &device, const WeatherInput &in)
+{
+    flow::FlowParams fp;
+    fp.seed = uint32_t(in.seed ^ (in.seed >> 32));
+    double fastest = 0;
+    for (int lat = -90; lat <= 90; lat += 3) {
+        const double u = steering_wind(lat - in.shift_deg * 0.5, in.hadley_deg, in.contrast);
+        fp.jetStops.push_back({float(lat), float(u)});
+        fastest = std::max(fastest, std::abs(u));
+    }
+    const double unit_s = JET * in.radius_km * 1000 / fastest, unit_days = unit_s / 86400;
+    fp.jetSpeed = JET;
+    fp.solver = true;
+    fp.storms = 0, fp.smallVortices = 0;
+    fp.eddySize = float(std::clamp(1.2 * in.eddy, 0.5, 4.0));   // cells of the storm tracks, ~1000 km on Earth
+    fp.eddyAmp = float(18 / fastest);
+    fp.eddyRate = 0.8f;
+    fp.eddySizeTail = 0.5f;
+    fp.intermittency = 0.5f;
+    // Easterly waves in the trades, some 3000 km long on Earth, drifting west
+    // with them: they bend the rain belt and draw its cloud out north and south.
+    for (int s = -1; s <= 1; s += 2) {
+        const double lat = in.shift_deg + s * 0.3 * in.hadley_deg, turn = 2 * PI * std::cos(lat * PI / 180);
+        for (int k = 0; k < 2; k++) {
+            const double m = std::max(1.0, std::round(turn / (0.5 * in.eddy) * (k ? 0.6 : 1.0) + (s > 0 ? 1 : 0)));
+            fp.waveTrains.push_back({float(lat), float(m), float((k ? 2.5 : 3.5) / fastest), 0.0f, float(0.35 * in.hadley_deg), 1.0f});
+        }
+    }
+    fp.planetOmega = float(2 * PI / (in.rotation_h * 3600) * unit_s);
+    flow::FlowModel model;
+    model.init(fp);
+    model.advance(float(4 * (1 + fp.seed % 1021)));   // the eddies' places go by the time alone (beltEddies): each seed has its own
+    flow::SolverParams sp;
+    sp.res = WIND_N;
+    sp.deformRadius = float(std::clamp(0.1 * in.eddy, 0.02, 2.0));   // the whole depth's, some twice an eddy's
+    sp.dragTime = float(3 / unit_days);
+    sp.jetSpeed = JET;
+    sp.force = float(unit_days / 1.5 * std::max(1.0, in.eddy));   // broad eddies are few: each must turn harder
+    flow::Solver solver(device, sp);
+    Buffer jet(device, model.jetTable().size() * sizeof(float)), palette(device, model.paletteTable().size() * sizeof(float)),
+        block(device, sizeof(flow::FlowUBO));
+    jet.upload(model.jetTable());
+    palette.upload(model.paletteTable());
+
+    const std::size_t cells = std::size_t(6) * AIR_N * AIR_N;
+    Buffer place(device, cells * 16);
+    std::unique_ptr<Buffer> air[2] = {std::make_unique<Buffer>(device, cells * 8), std::make_unique<Buffer>(device, cells * 8)};
+    {
+        Kernel::Layout l;
+        l.read_buffers = 4, l.buffers = 1, l.uniforms = 1;
+        Kernel kernel(device, "weather_place", l);
+        struct {
+            int32_t n;
+            float sea, hadley, shift, monsoon, season_step;
+        } u{in.n, float(in.sea_km), float(in.hadley_deg), float(in.shift_deg), float(in.monsoon), float(in.season_step)};
+        Bindings b;
+        b.read_buffers = {in.height, in.flood, in.climate, in.table};
+        b.buffers = {&place};
+        b.uniforms = {{&u, sizeof u}};
+        kernel.run_all_faces(b, AIR_N);
+        const std::vector<float> p = place.read<float>();
+        std::vector<float> start(cells * 2, 0.0f);
+        for (std::size_t t = 0; t < cells; t++)
+            start[t * 2] = 0.6f * std::exp(p[t * 4]);
+        air[0]->upload(start);
+    }
+    Kernel::Layout l;
+    l.read_buffers = 3, l.buffers = 1, l.uniforms = 1;
+    Kernel kernel(device, "weather_step", l);
+    const int steps = int(DAYS / STEP_DAYS), substeps = std::max(1, int(std::ceil(STEP_DAYS / unit_days / 0.03)));
+    int cur = 0;
+    for (int s = 0; s < steps; s++) {
+        const float dt = float(STEP_DAYS / unit_days / substeps);
+        for (int k = 0; k < substeps; k++) {
+            model.advance(dt);
+            flow::FlowUBO ubo;
+            std::memset(&ubo, 0, sizeof ubo);
+            model.pack(ubo);
+            block.upload(&ubo, sizeof ubo);
+            solver.step(dt, jet, palette, block);
+        }
+        if (s * STEP_DAYS < DAYS - 30)   // the wind first
+            continue;
+        struct {
+            int32_t wind_n;
+            float days, units, time, cells;
+            uint32_t seed;
+            int32_t cyclones;
+            float grown, ms, pad[3];
+            float cyclone[4][4];
+        } u{WIND_N, float(STEP_DAYS), float(STEP_DAYS / unit_days), float(s * STEP_DAYS), float(in.radius_km / 260), fp.seed,
+            int32_t(std::min<std::size_t>(in.cyclones.size(), 4)), float(std::clamp((s * STEP_DAYS - (DAYS - CYCLONE_DAYS)) / 2, 0.0, 1.0)),
+            float(unit_s / (in.radius_km * 1000)), {}, {}};
+        for (int k = 0; k < u.cyclones; k++) {
+            const auto &c = in.cyclones[std::size_t(k)];
+            u.cyclone[k][0] = float(c.c.x), u.cyclone[k][1] = float(c.c.y), u.cyclone[k][2] = float(c.c.z), u.cyclone[k][3] = float(c.radius);
+        }
+        Bindings b;
+        b.read_buffers = {&place, &solver.wind(), air[cur].get()};
+        b.buffers = {air[1 - cur].get()};
+        b.uniforms = {{&u, sizeof u}};
+        kernel.run_all_faces(b, AIR_N);
+        cur = 1 - cur;
+    }
+
+    // How each place stands against its latitude: the climate says how cloudy
+    // a belt is (rock_clouds.comp), the weather where in it the cloud lies.
+    Weather w;
+    w.n = AIR_N;
+    const std::vector<float> a = air[cur]->read<float>(), p = place.read<float>();
+    constexpr int BANDS = 45;
+    double sum[2][BANDS] = {}, square[2][BANDS] = {}, area[BANDS] = {}, whole_mean[2] = {};
+    std::vector<double> where(cells);
+    w.cloud.resize(cells * 2);
+    std::size_t t = 0;
+    for (int f = 0; f < 6; f++)
+        for (int j = 0; j < AIR_N; j++)
+            for (int i = 0; i < AIR_N; i++, t++) {
+                const Vec3 d = cube_texel_direction(f, i, j, AIR_N);
+                const double most = std::exp(p[t * 4]), rh = a[t * 2] / most, cloud = a[t * 2 + 1] / most;
+                w.cloud[t * 2] = float(rh + 1.5 * std::sqrt(cloud)), w.cloud[t * 2 + 1] = float(rh);
+                where[t] = std::clamp((std::asin(std::clamp(d.y, -1.0, 1.0)) / PI + 0.5) * BANDS - 0.5, 0.0, BANDS - 1.001);
+                const double s = cube_texel_solid_angle(i, j, AIR_N);
+                const int k = int(where[t] + 0.5);
+                area[k] += s;
+                for (int c = 0; c < 2; c++)
+                    whole_mean[c] += s * w.cloud[t * 2 + std::size_t(c)] / (4 * PI), sum[c][k] += s * w.cloud[t * 2 + std::size_t(c)], square[c][k] += s * w.cloud[t * 2 + std::size_t(c)] * w.cloud[t * 2 + std::size_t(c)];
+            }
+    for (int c = 0; c < 2; c++) {
+        double mean[BANDS], spread = 0, all = 0;
+        for (int k = 0; k < BANDS; k++) {   // over a few bands, so no belt has a ruled edge
+            double s = 0, q = 0, ar = 0;
+            for (int o = -3; o <= 3; o++)
+                if (k + o >= 0 && k + o < BANDS)
+                    s += sum[c][k + o], q += square[c][k + o], ar += area[k + o];
+            mean[k] = s / ar;
+            spread += area[k] * (q / ar - mean[k] * mean[k]), all += area[k];
+        }
+        const double sd = std::sqrt(std::max(spread / all, 1e-9));
+        for (t = 0; t < cells; t++) {
+            const int k = int(where[t]);
+            const double m = whole_mean[c] + 0.2 * (mean[k] + (mean[k + 1] - mean[k]) * (where[t] - k) - whole_mean[c]);
+            w.cloud[t * 2 + std::size_t(c)] = float((w.cloud[t * 2 + std::size_t(c)] - m) / sd);
+        }
+    }
+    const std::vector<float> total = solver.wind().read<float>(), eddies = solver.read_velocity();
+    double whole = 0, own = 0;
+    for (t = 0; t < total.size(); t++)
+        if (t % 4 != 3)
+            whole += total[t] * total[t], own += eddies[t] * eddies[t];
+    const double to_ms = in.radius_km * 1000 / unit_s, count = double(total.size() / 4);
+    w.wind_ms = std::sqrt(whole / count) * to_ms, w.eddy_ms = std::sqrt(own / count) * to_ms;
+    w.wind_n = WIND_N, w.wind = eddies;
+    for (float &v : w.wind)
+        v *= float(to_ms);
+    return w;
+}
+
+}   // namespace ecumene::rock

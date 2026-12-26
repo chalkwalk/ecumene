@@ -1,0 +1,49 @@
+#version 450
+// What each place does to the air over it, for the weather's moisture
+// (weather_step.comp): how much vapour the air can hold, how fast sea and wet
+// ground moisten it, how much deep convection stands there, and how fast the
+// air sinks, dry, under the subtropical highs. From the climate model's table
+// and rock_moisture.comp's map, so the weather keeps to the world's climate.
+#extension GL_GOOGLE_include_directive : require
+#include "cube.glsl"
+#include "face.glsl"
+#include "grid.glsl"
+#include "rock_cap.glsl"
+
+layout(local_size_x = 8, local_size_y = 8) in;
+layout(std430, set = 0, binding = 0) readonly buffer Height { float height[]; };   // km
+layout(std430, set = 0, binding = 1) readonly buffer Flood { vec4 flood[]; };      // x: moisture
+layout(std430, set = 0, binding = 2) readonly buffer Climate { vec4 climate[]; };  // x: K warmer, y: rain's factor, z: monsoon
+layout(std430, set = 0, binding = 3) readonly buffer ClimateTable { vec4 ctable[]; };
+#include "climate_table.glsl"
+layout(std430, set = 1, binding = 0) writeonly buffer Place { vec4 place[]; };     // ln of the most vapour it holds, 288 K = 0; moistening, convection, sinking
+layout(set = 2, binding = 1) uniform Where {
+    int uN;            // the maps' cells a face edge
+    float uSea;        // sea level, km
+    float uHadley;     // degrees of latitude
+    float uShift;      // degrees the rain belt has moved north with the sun
+    float uMonsoon;    // +1 the north's summer, -1 the south's, 0 the year's mean
+    float uSeasonStep; // the time of year as a step of the table (-1: the year's mean)
+};
+
+void main()
+{
+    ivec3 c = ivec3(gl_GlobalInvocationID.xy, int(gl_WorkGroupID.z));
+    if (c.x >= size || c.y >= size)
+        return;
+    vec3 d = grid_dir(c, size);
+    uint i = grid_index(grid_texel(d, uN), uN);
+    float lat = degrees(asin(clamp(d.y, -1.0, 1.0))), H = uHadley;
+    float sea = height[i] < uSea ? 1.0 : 0.0;
+    float t = uSeasonStep < 0.0 ? model_row(lat, CLIMATE_STEPS).x : model_row(lat, int(uSeasonStep)).x;
+    float rain = model_row(lat - uShift, CLIMATE_STEPS).z;   // 1: the equator's on Earth, 2 m a year
+    vec4 cl = climate[i];
+    float wet = mix(flood[i].x * flood[i].x * cl.y, 1.0, sea);
+    // 6 % a kelvin (Clausius and Clapeyron), at the mean height of its water: the lapse and height leave the pattern alone.
+    float hold = 0.062 * (t - 288.0 + (sea > 0.5 ? 0.0 : 0.5 * cl.x) - 1.5 * max(height[i] - max(uSea, -20.0), 0.0) * (1.0 - sea));
+    float tropic = 1.0 - smooth01((abs(lat - uShift) - 0.6 * H) / (0.5 * H));
+    float deep = clamp(rain * mix(0.35, 1.0, tropic) * mix(0.3, 1.0, wet) + cl.z * (1.0 + sign(lat) * uMonsoon) * (1.0 - sea), 0.0, 2.5);
+    float a = abs(lat - 0.5 * uShift);
+    float sink = exp(-pow((a - 0.8 * H) / (0.35 * H), 2.0));
+    place[grid_index(c, size)] = vec4(hold, wet, deep, sink);
+}

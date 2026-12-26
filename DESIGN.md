@@ -422,9 +422,19 @@ whole surface.
   0 C, crusts below -20 C), but it needs liquid water and covers the ground by
   how warm the summer is (the Arctic's CAVM subzones), which no adapting changes.
 - **Clouds and storms** from the climate: cover is tau / (tau + 13) of a steeply
-  varying optical depth, so most cloud is part-clear, under thin cirrus; it follows the model's rain;
-  tropical cyclones only over sea warmer than 26.5 C at 5-20 degrees, with an
-  eye 15-30 km across; comma storms in the storm tracks.
+  varying optical depth, so most cloud is part-clear, under thin cirrus. How
+  much a belt has follows the model's rain; where in it the cloud lies is one
+  moment of simulated weather (`src/rock/weather.*`): the giants' vorticity
+  solver, with this world's trades, westerlies, spin and eddy size, carries
+  vapour for a month; sea and deep convection moisten it, slow sinking dries it,
+  and what a place is too cold to hold is cloud (advection and condensation,
+  `shaders/weather_step.comp`). Fronts, commas and dry slots come of that; none
+  is drawn. Easterly waves bend the rain belt, which stands where the season has
+  it: the seed's, where none is given. Over open sea under the highs lies low
+  cloud, decks and scattered cumulus, still from noise. The world's cloud in all
+  follows its mean rain. Tropical cyclones only over sea warmer than 26.5 C at
+  5-20 degrees, a wind that winds the showers round it, with an eye 15-30 km across. Not yet:
+  locked worlds, whose cloud is still set by the distance from noon.
 - **Later**: a 2-D model (the user's choice after this one), a runaway or moist
   greenhouse past ~340 K (with the composition stage), and the sea's own
   circulation in place of the gyres' parametrisation.

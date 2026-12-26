@@ -17,6 +17,8 @@
 #include "core/world.hpp"
 #include "rock/rocky.hpp"
 #include "rock/stamps.hpp"
+#include "rock/weather.hpp"
+#include "rock/climate.hpp"
 
 using namespace ecumene;
 
@@ -419,6 +421,86 @@ void lava(Device &device, const std::string &worlds)
     std::fprintf(stderr, "lava: flows of the last 300 Myr on %.3f of Mars, %.3f of it at 150 Myr old\n", old_.flow_share, hot.flow_share);
     CHECK(old_.flow_share < 0.1);   // Amazonian flows a few percent
     CHECK(hot.flow_share > 0.5);
+    // dust_covers_flows: the same flows lie dark for longer where no dust falls on them.
+    auto fresh_under = [&](double dust) {
+        w.numbers["rock.dust"] = dust;
+        rock::RockyStats s;
+        rock::bake_rocky(device, rocky_description(w), 128, &s);
+        return s.flow_fresh;
+    };
+    const double clean = fresh_under(0), dusty = fresh_under(1);
+    std::fprintf(stderr, "lava: mean freshness %.3f without dust, %.3f under it\n", clean, dusty);
+    CHECK(dusty < 0.5 * clean && dusty > 0);
+}
+
+double correlation(const std::vector<double> &x, const std::vector<double> &y)
+{
+    double mx = 0, my = 0, xx = 0, yy = 0, xy = 0;
+    const double n = double(x.size());
+    for (std::size_t k = 0; k < x.size(); k++)
+        mx += x[k] / n, my += y[k] / n;
+    for (std::size_t k = 0; k < x.size(); k++)
+        xx += (x[k] - mx) * (x[k] - mx), yy += (y[k] - my) * (y[k] - my), xy += (x[k] - mx) * (y[k] - my);
+    return xy / std::sqrt(xx * yy);
+}
+
+// weather_carries: over a world all sea, each seed has its own weather and the
+// same one twice; its cloud lies where the wind blows poleward, into air too
+// cold for its vapour, and not where it comes back dry; tropical cyclones are
+// cloudy; a faster spinner's westerlies lie nearer the equator.
+void weather(Device &device)
+{
+    constexpr int n = 64;
+    const std::size_t cells = std::size_t(6) * n * n;
+    Buffer height(device, cells * 4), flood(device, cells * 16), climate(device, cells * 16);
+    height.upload(std::vector<float>(cells, -4.0f));
+    flood.upload(std::vector<float>(cells * 4, 1.0f));
+    std::vector<float> calm(cells * 4, 0.0f);
+    for (std::size_t t = 0; t < cells; t++)
+        calm[t * 4 + 1] = 1;
+    climate.upload(calm);
+    std::vector<float> rows;
+    for (int b = 0; b < rock::CLIMATE_BANDS; b++) {
+        const double lat = rock::band_lat_deg(b) * M_PI / 180, s = std::sin(lat);
+        const float k = float(300 - 45 * s * s), rain = float(0.6 + 1.6 * std::exp(-std::pow(lat / 0.15, 2)));
+        for (int r = 0; r < rock::CLIMATE_STEPS + 2; r++)
+            rows.insert(rows.end(), {k, r < rock::CLIMATE_STEPS ? k : 0.0f, rain, 1.0f});
+    }
+    Buffer table(device, rows.size() * 4);
+    table.upload(rows);
+    rock::WeatherInput in;
+    in.n = n, in.height = &height, in.flood = &flood, in.climate = &climate, in.table = &table;
+    const double el = std::sqrt(0.3 * 0.3 + 0.27 * 0.27 + 0.9 * 0.9);
+    const Vec3 eye{0.3 / el, 0.27 / el, 0.9 / el};
+    in.cyclones = {{eye, 0.08}};
+    const rock::Weather one = rock::run_weather(device, in), again = rock::run_weather(device, in);
+    in.seed = 2;
+    const rock::Weather other = rock::run_weather(device, in);
+    CHECK(one.cloud == again.cloud);
+    std::vector<double> a, b, carried, cloud;
+    double storm = 0, storms = 0;
+    each_texel(one.n, [&](std::size_t t, const Vec3 &d, double w) {
+        if (dot(d, eye) > std::cos(0.03))
+            storm += w * one.cloud[t * 2], storms += w;
+        const double lat = lat_deg(d);
+        if (std::abs(lat) < 35 || std::abs(lat) > 65)
+            return;
+        a.push_back(one.cloud[t * 2]), b.push_back(other.cloud[t * 2]);
+        const FacePoint p = cube_face_point(d);
+        const int m = one.wind_n, i = std::clamp(int((p.a * 0.5 + 0.5) * m), 0, m - 1), j = std::clamp(int((p.b * 0.5 + 0.5) * m), 0, m - 1);
+        const std::size_t q = ((std::size_t(p.face) * std::size_t(m) + std::size_t(j)) * std::size_t(m) + std::size_t(i)) * 4;
+        carried.push_back((lat > 0 ? 1 : -1) * one.wind[q + 1] / std::cos(lat * M_PI / 180));   // north, where it is horizontal
+        cloud.push_back(one.cloud[t * 2]);
+    });
+    const double alike = correlation(a, b), poleward = correlation(carried, cloud);
+    std::fprintf(stderr, "weather: wind %.1f m/s, eddies %.1f; two seeds alike %.2f; cloud with poleward wind %.2f; a cyclone %.1f sd\n",
+                 one.wind_ms, one.eddy_ms, alike, poleward, storm / storms);
+    CHECK(one.eddy_ms > 6 && one.eddy_ms < 20);   // Earth's transient eddies ~10 to 15 m/s aloft
+    CHECK(std::abs(alike) < 0.3);
+    CHECK(poleward > 0.2);
+    CHECK(storm / storms > 1);
+    CHECK(rock::steering_wind(5, 30, 1) < 0 && rock::steering_wind(45, 30, 1) > 10);
+    CHECK(rock::steering_wind(25, 15, 1) > 10 && rock::steering_wind(25, 30, 1) < 6);
 }
 
 // clouds_have_depth: a cloud's brightness goes by how much water it holds, so
@@ -441,17 +523,6 @@ void clouds(Device &device, const std::string &worlds)
     CHECK(mean / sphere > 0.22 && mean / sphere < 0.42);  // the light they turn back
     CHECK(middling / any > 0.55);
     CHECK(white / any > 0.03 && white / any < 0.3);
-}
-
-double correlation(const std::vector<double> &x, const std::vector<double> &y)
-{
-    double mx = 0, my = 0, xx = 0, yy = 0, xy = 0;
-    const double n = double(x.size());
-    for (std::size_t k = 0; k < x.size(); k++)
-        mx += x[k] / n, my += y[k] / n;
-    for (std::size_t k = 0; k < x.size(); k++)
-        xx += (x[k] - mx) * (x[k] - mx), yy += (y[k] - my) * (y[k] - my), xy += (x[k] - mx) * (y[k] - my);
-    return xy / std::sqrt(xx * yy);
 }
 
 // dust_follows_ground: a dusty world's bright and dark are its terrain's:
@@ -655,6 +726,8 @@ int main(int argc, char **argv)
         salt(*device, worlds);
     if (on("lava"))
         lava(*device, worlds);
+    if (on("weather"))
+        weather(*device);
     if (on("clouds"))
         clouds(*device, worlds);
     if (on("icy_craters"))

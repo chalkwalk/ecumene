@@ -1,0 +1,142 @@
+#version 450
+// One step of the weather's moisture, by advection and condensation
+// (Pierrehumbert, Brogniez and Roca 2007): the wind carries vapour; sea, wet
+// ground and deep convection put it in, slow sinking dries it; where air comes
+// to a place too cold to hold its load -- poleward along a front, up a
+// range -- the rest is cloud, which rides the wind, rains out and thins
+// back into dry air. Fronts, dry slots and the plumes that join the
+// tropics to the storm tracks are what this makes, not what it is told.
+#extension GL_GOOGLE_include_directive : require
+#include "cube.glsl"
+#include "face.glsl"
+#include "grid.glsl"
+#include "hash.glsl"
+#include "rock_cap.glsl"
+
+layout(local_size_x = 8, local_size_y = 8) in;
+layout(std430, set = 0, binding = 0) readonly buffer Place { vec4 place[]; };   // weather_place.comp
+layout(std430, set = 0, binding = 1) readonly buffer Wind { vec4 wind[]; };     // xyz radians per time unit
+layout(std430, set = 0, binding = 2) readonly buffer Old { vec2 old[]; };       // vapour, cloud water: 1 = what 288 K air holds
+layout(std430, set = 1, binding = 0) writeonly buffer New { vec2 new_[]; };
+layout(set = 2, binding = 1) uniform Step {
+    int uWindN;
+    float uDays;     // this step, in days of 86400 s
+    float uUnits;    // and in the flow's time
+    float uTime;     // days since the start
+    float uCells;    // convective clusters a radian
+    uint uSeed;
+    int uCyclones;
+    float uGrown;    // how far those have grown, 0 to 1
+    float uMs;       // a metre a second, in radians per time unit
+    vec4 uCyclone[4];   // centre, signed angular radius (+ north)
+};
+
+GRID_SAMPLER(sample_grid, wind, vec4)
+
+// The wind, and tropical cyclones' own, too small for its cells: round each
+// some 40 m/s at a quarter of its cloud's radius, with a few inward, which
+// winds the showers about it into bands.
+vec3 sample_wind(vec3 d, int N)
+{
+    vec3 u = sample_grid(d, N).xyz;
+    for (int k = 0; k < uCyclones; k++) {
+        vec3 c = uCyclone[k].xyz;
+        float R = abs(uCyclone[k].w), x = length(d - c) / (0.25 * R);
+        if (x > 12.0)
+            continue;
+        vec3 round_ = cross(c, d) / max(length(d - c), 1e-5), in_ = normalize(c - dot(c, d) * d + 1e-7);
+        float v = 40.0 * 2.0 * x / (1.0 + x * x) * exp(-x * x / 60.0);
+        // The flow's own wind there only carries the storm along.
+        u = mix(u, vec3(0.0), uGrown * exp(-x * x / 40.0));
+        u += uGrown * uMs * v * (sign(uCyclone[k].w) * round_ + 0.12 * in_);
+    }
+    return u;
+}
+
+// Catmull and Rom's cubic, held between its four nearest cells: a linear
+// lookup would blur a front away in a day.
+vec2 carried(vec3 d)
+{
+    vec3 fp = cube_face_point(d);
+    vec2 x = (fp.yz * 0.5 + 0.5) * float(size) - 0.5;
+    ivec2 i0 = ivec2(floor(x));
+    vec2 f = x - vec2(i0);
+    vec2 w[4] = vec2[](f * (-0.5 + f * (1.0 - 0.5 * f)), 1.0 + f * f * (-2.5 + 1.5 * f),
+                       f * (0.5 + f * (2.0 - 1.5 * f)), f * f * (-0.5 + 0.5 * f));
+    vec2 s = vec2(0.0), lo = vec2(1e9), hi = vec2(-1e9);
+    for (int j = 0; j < 4; j++)
+        for (int i = 0; i < 4; i++) {
+            vec2 v = old[grid_index(grid_offset(ivec3(i0, int(fp.x)), ivec2(i - 1, j - 1), size), size)];
+            s += w[i].x * w[j].y * v;
+            if ((i == 1 || i == 2) && (j == 1 || j == 2))
+                lo = min(lo, v), hi = max(hi, v);
+        }
+    return clamp(s, lo, hi);
+}
+
+float lump(vec3 p, uint key)   // smooth noise, 0 to 1
+{
+    vec3 i = floor(p), f = p - i;
+    f = f * f * (3.0 - 2.0 * f);
+    float v = 0.0;
+    for (int k = 0; k < 8; k++) {
+        ivec3 o = ivec3(k & 1, (k >> 1) & 1, k >> 2);
+        uvec3 h = pcg3d(uvec3(ivec3(i) + o + 4096) + uvec3(key, key * 7u, key * 13u));
+        vec3 w = mix(1.0 - f, f, vec3(o));
+        v += w.x * w.y * w.z * float(h.x >> 8) / 16777215.0;
+    }
+    return v;
+}
+
+// Noise at `f` a radian that is new every `days`, fading from one to the next.
+float shifting(vec3 d, float f, float days, uint key)
+{
+    float w = uTime / days, k = floor(w), t = w - k;
+    t = t * t * (3.0 - 2.0 * t);
+    // Turned off the axes, and two sizes at once: a lattice alone shows its rows.
+    const mat3 A = mat3(0.36, 0.48, -0.80, -0.80, 0.60, 0.0, 0.48, 0.64, 0.60);
+    vec3 p = A * d * f, r = A * p * 1.9;
+    vec2 a = vec2(lump(p, key + uint(k) * 31u), lump(p, key + uint(k + 1.0) * 31u));
+    vec2 b = vec2(lump(r, key + uint(k) * 31u + 3u), lump(r, key + uint(k + 1.0) * 31u + 3u));
+    vec2 v = 0.5 + 1.15 * (0.68 * a + 0.32 * b - 0.5);
+    return mix(v.x, v.y, t);
+}
+
+void main()
+{
+    ivec3 c = ivec3(gl_GlobalInvocationID.xy, int(gl_WorkGroupID.z));
+    if (c.x >= size || c.y >= size)
+        return;
+    uint i = grid_index(c, size);
+    vec3 d = grid_dir(c, size);
+    vec3 mid = normalize(d - 0.5 * uUnits * sample_wind(d, uWindN).xyz);
+    vec2 s = carried(normalize(d - uUnits * sample_wind(mid, uWindN).xyz));
+    vec4 here = place[i];
+    float most = exp(here.x), q = s.x, cloud = s.y;
+    // Turbulence and showers lift vapour off the sea within days.
+    q += max(0.8 * most - q, 0.0) * here.y * (1.0 - exp(-uDays / 6.0));
+    q *= exp(-uDays * (1.0 / 25.0 + here.w / 5.0));
+    // Deep convection comes in clusters of a few hundred km that last half a
+    // day, gathered by slow waves (whole stretches of a warm sea lie clear), and takes in moist columns first.
+    float rh = q / most;
+    float cluster = 0.6 * shifting(d, uCells, 0.6, uSeed) + 0.4 * shifting(d, 2.3 * uCells, 0.4, uSeed + 5u);
+    // The belt itself wanders a few degrees, on waves some thousands of km long.
+    float sway = 0.45 * (shifting(d, 0.09 * uCells, 5.0, uSeed + 21u) - 0.5);
+    float deep = place[grid_index(grid_texel(normalize(d + vec3(0.0, sway, 0.0)), size), size)].z;
+    float gathered = shifting(d * vec3(1.0, 1.4, 1.0), 0.07 * uCells, 8.0, uSeed + 9u);
+    float fires = smooth01((cluster + 0.9 * (gathered - 0.5) + 0.2 * (deep - 1.2) - 0.66) / 0.12) *
+                  smooth01((rh - 0.35) / 0.35) * min(deep, 1.0);
+    for (int k = 0; k < uCyclones; k++) {   // rising air: a solid core, showers round it
+        float x = angle_between(d, uCyclone[k].xyz) / abs(uCyclone[k].w);
+        float core = exp(-pow(x / 0.4, 2.0)), round_ = exp(-pow(x / 0.85, 4.0));
+        fires = max(fires, uGrown * max(core, round_ * smooth01((cluster - 0.5) / 0.12)));
+    }
+    q += fires * max(1.35 * most - q, 0.0) * (1.0 - exp(-uDays / 0.25));
+    // What it can't hold is cloud; cloud in dry air goes back to vapour.
+    float over = max(q - most, 0.0);
+    q -= over, cloud += over;
+    float back = min(cloud, max(most - q, 0.0) * (1.0 - exp(-uDays / 0.6)));
+    q += back, cloud -= back;
+    cloud *= exp(-uDays / 0.5);   // rained out
+    new_[i] = vec2(q, cloud);
+}

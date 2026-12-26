@@ -106,3 +106,7 @@ and summaries, not in full, except where a figure is given.
 - Morley, C. V. et al. (2012). Neglected clouds in T and Y dwarf atmospheres. *ApJ* 756, 172
   (arXiv:1206.4313). Na2S, KCl, ZnS and other clouds from 400 to 1300 K. Read as a summary:
   spectrum.cpp's temperatures, colour and shares for a clear giant's salts are ours.
+- Pierrehumbert, R. T., Brogniez, H. and Roca, R. (2007). On the relative humidity of the
+  atmosphere, in *The Global Circulation of the Atmosphere* (Princeton). Vapour carried by the
+  wind through a field of saturation, the excess condensing: `shaders/weather_step.comp`. Read
+  as a summary: the times and strengths of moistening, sinking, convection and rain are ours.
