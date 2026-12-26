@@ -1109,6 +1109,17 @@ int main(int argc, char **argv)
                      layered.air_cover, worst_compose);
     }
     CHECK(worst_compose < 1e-5);
+    // opaque_air_hides_lava: nothing of a molten ground gets out through hundreds of
+    // bars of steam, though a renderer lets a millionth of it by (it was 0.04 of sunlight).
+    {
+        const BakedWorld molten = bake_world(*device, parse_world("look = 1\nseed = 10\n[body]\nradius_km = 7500\ndensity = 6\n"
+            "tidally_locked = true\n[star]\ninsolation = 30\n[composition]\natmosphere_bar = 1\nwater = 3\n", "molten"), 32, BakeOptions{});
+        float brightest = 0;
+        for (float v : molten.emission)
+            brightest = std::max(brightest, v);
+        std::fprintf(stderr, "rocky: lava under steam, brightest %.3g, cover %.6f\n", brightest, molten.air_cover);
+        CHECK(molten.air && molten.air_cover > 0.999999 && 1e-6 * brightest < 1e-3);
+    }
 
     // Water and climate: an Earth-like world repeats, its sea covers about
     // what Earth's does, and the sea is flat (no height below its level).

@@ -506,7 +506,8 @@ std::map<std::string, double> derive_giant_knobs(const World &world)
             // Nor does sunlight make a haze of it, and its belts open onto clear gas.
             k["haze"] += (std::max(0.08, 0.9 * (1 - deck)) - k["haze"]) * vapour;
             k["band_contrast"] += (deck - k["band_contrast"]) * vapour;
-            k["detail"] += (0.85 * deck - k["detail"]) * vapour;
+            if (!spin(world).locked)
+                k["detail"] += (0.85 * deck - k["detail"]) * vapour;
         }
         k["haze"] = std::max(k["haze"], 0.9 * (1 - deck));
     } else if (world.numbers.count("body.radius_km") && envelope_share(world) > 0) {

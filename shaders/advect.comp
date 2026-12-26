@@ -237,20 +237,20 @@ void main() {
       warm = uDayNight * smoothstep(-0.5, 0.6, p.x * uHotX + p.z * uHotZ + 0.12 * anomaly);
       vec3 giant = mix(target, vec3(0.62, 0.60, 0.57), 0.6 * (uDayNight - warm)) * (1.0 - 0.5 * warm);
       // Steam's day side is clear but where the air rises most.
-      vec3 steam = mix(mix(target, uNightColour.rgb, 0.6 * (uDayNight - warm)), uDayColour.rgb, warm * clamp(0.9 - 0.25 * anomaly, 0.0, 1.0));
+      vec3 steam = mix(mix(target, uNightColour.rgb, 0.75 * (uDayNight - warm)), uDayColour.rgb, warm * (1.0 - 0.3 * smoothstep(1.0, 3.0, anomaly)));
       target = mix(giant, steam, uDayColour.w);
-      relax = max(relax, 1.0 - exp(-uDt * mix(1.4, 5.0, uDayColour.w) * col.a));   // water boils off and rains out sooner yet
+      relax = max(relax, 1.0 - exp(-uDt * mix(1.4, 3.0, uDayColour.w) * col.a));   // water boils off and rains out sooner yet
     }
     col.rgb = mix(col.rgb, target, kev);
     col.rgb = mix(col.rgb, target, max(relax, segregated * col.a));
-    height = mix(height, band.a + 0.4 * anomaly - warm, max(relax, kev));
+    height = mix(height, band.a + 0.4 * anomaly * (1.0 - 0.7 * uDayNight * uDayColour.w) - warm, max(relax, kev));   // steam's: one smooth deck, not a pelt
   }
   col.a = mix(col.a, 1.0, 1.0 - exp(-uDt * uRecover));
 
   // Mild diffusion: removes sub-cell salt-and-pepper left where materials interleave.
   if (uHaveSurface != 0 && uDiffuse > 0.0)
   {
-    float k = 1.0 - exp(-uDt * uDiffuse);
+    float k = 1.0 - exp(-uDt * (uDiffuse + 4.0 * uDayNight * uDayColour.w));   // clear air and fresh cloud have no grain
     col = mix(col, textureLod(uSurface, cube_sampler_dir(p), uDiffuseLod), uDecks != 0 ? k * (1.0 - col.a) : k);  // decks: storm material only
     height = mix(height, textureLod(uHeight, cube_sampler_dir(p), uDiffuseLod).r, k);
   }
