@@ -239,7 +239,20 @@ looking different (`out/review-2026-12-24/REVIEW.md`). In its order, on branch `
       rain again. The judge had no real worlds to go by: weak votes)
 - [ ] A locked world's clouds from the flow too
 - [ ] Snow on a mountain range at low bake sizes is a ruled zigzag (earth_twin, lon 4.8)
-- [ ] A 2-D climate (latitude and longitude), after the user has seen the 1-D one
+- [ ] A climate on a map, heat and rain (user's choice, 2026-12-26;
+      `docs/superpowers/specs/2026-12-26-climate-map-design.md`):
+  - [x] heat (`run_climate_map`), tested on its own, not yet used by any world
+  - [ ] rain, tested on its own
+  - [ ] a test Earth (asked for by the user, 2026-12-26): today's real plates,
+        their motions, rough dates for each boundary and the continents'
+        outlines go in, no heights; do the mountains, ridges, deserts, wet
+        coasts and forests come out where Earth has them? A test only, never a
+        thing to tune to (PRINCIPLES 6). Needs a plate dataset with a licence
+        that allows it; outlines from ETOPO. Plates here don't travel, so no
+        ancient geography
+  - [ ] the surface, snow and ice read the map; then clouds, rivers and lakes
+- [x] Worlds with short years no longer come out too warm (13 K at 12 days):
+      the climate stopped before their seas had settled
 - [x] Runaway greenhouse (steam worlds, above)
 - [ ] Earth-like, with Earth itself as a reference world file
 - [ ] Ocean worlds, hycean worlds, eyeball worlds, snowball worlds

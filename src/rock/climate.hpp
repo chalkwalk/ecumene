@@ -43,6 +43,7 @@ struct ClimateBands {
     std::vector<float> t_mean, t_warm, t_cold;  // per band, K
     std::vector<float> ice;                     // per band: the year-mean ice share, 0..1
     std::vector<float> rain, demand, snow_net;  // per band
+    std::vector<double> cloud;                  // per band: the share the heat budget used
     double global_mean_k = 0;
     bool snowball = false;                      // ice over half of every band
 };
@@ -56,5 +57,21 @@ std::vector<double> land_by_band(const std::vector<float> &h, const std::vector<
                                  const std::vector<int> &band, double level);
 int climate_band(double sin_lat);   // the band a latitude lies in
 double band_lat_deg(int b);   // the band's centre, degrees
+
+// The climate on a map (docs/superpowers/specs/2026-12-26-climate-map-design.md):
+// North, Mengel and Short (1983)'s seasonal energy balance on the sphere, the
+// ground under a layer of air that mixes and that the prevailing winds carry.
+// `land` is each cell's land share on a cube of 6 x n x n; `bands` is
+// run_climate's answer for the same world, where it starts.
+constexpr int CLIMATE_MAP_N = 32;   // ~300 km on Earth
+struct ClimateMap {
+    int n = 0;
+    std::vector<float> t_k;                            // cells * CLIMATE_STEPS, cell-major: the ground's, at the sea's level
+    std::vector<float> t_mean, t_warm, t_cold, ice;    // per cell
+    double global_mean_k = 0;
+    int years = 0;                                     // run until steady
+};
+ClimateMap run_climate_map(const ClimateInput &in, const ClimateBands &bands, const std::vector<float> &land, int n,
+                           double radius_km);
 
 }   // namespace ecumene::rock

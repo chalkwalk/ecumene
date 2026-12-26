@@ -1,7 +1,12 @@
 #include "rock/climate.hpp"
 
 #include <algorithm>
+#include <array>
 #include <cmath>
+#include <map>
+
+#include "core/cube.hpp"
+#include "rock/weather.hpp"
 
 namespace ecumene::rock {
 
@@ -193,7 +198,9 @@ ClimateBands run_climate(const ClimateInput &in)
     out.t_k.assign(std::size_t(N) * S, 0.0f);
     std::vector<double> ice_sum(N), cloud(N, CLOUD_SHARE), land_k(std::size_t(N) * S);
     double global = in.mean_k;
-    for (int year = 0; year < MAX_YEARS; year++) {
+    const double part = std::min(in.year_days / 365.25, 1.0);   // the sea takes years of 365 days to settle, however short its own
+    const int most_years = std::min(int(MAX_YEARS / std::max(part, 1e-3)), 20000);
+    for (int year = 0; year < most_years; year++) {
         {
             // Cloud follows the rain's pattern; its global share stays
             // CLOUD_SHARE (whether more cloud warms or cools is not settled).
@@ -265,7 +272,7 @@ ClimateBands run_climate(const ClimateInput &in)
         for (int b = 0; b < N; b++)
             worst = std::max(worst, std::abs(annual[b] - last[b]));
         std::copy(annual.begin(), annual.end(), last.begin());
-        if (worst < 0.01)
+        if (worst < 0.01 * part)
             break;
     }
 
@@ -289,6 +296,7 @@ ClimateBands run_climate(const ClimateInput &in)
         wsum += cosb[b];
     }
     out.global_mean_k = sum / wsum;
+    out.cloud = cloud;
     // Rain: its pattern times the world's total. The demand on it: evaporation's.
     const double dT = out.global_mean_k - EARTH_K;
     // Warming's sharpening and widening move the rain about; they add none of
@@ -316,6 +324,209 @@ ClimateBands run_climate(const ClimateInput &in)
                 net -= DEGREE_DAY_MM * (t - 273.15) * days;
         }
         out.snow_net[b] = float(net);   // on land if there were any: a sheet's run crosses seaward bands
+    }
+    return out;
+}
+
+namespace {
+
+constexpr double C_AIR = 4e6;         // J m^-2 K^-1 a bar: the lowest 4 km or so, which feels the ground
+constexpr double AIR_GROUND = 20;     // W m^-2 K^-1, turbulence and infrared between ground and air
+constexpr double NEAR_GROUND = 0.5;   // the prevailing wind down there over the steering wind aloft
+
+// A cell's four edges, going round anticlockwise: the cell beyond, the ends'
+// latitudes and which corners of the grid they are. Cells are skewed: the line
+// between two centres meets their edge at an angle, up to 30 degrees off
+// square, so what flows across it is `conduct` times the step between the
+// cells less `skew` times the step along the edge (without that, heat spreads
+// a tenth too slowly).
+struct Edge {
+    uint32_t to, a, b;
+    double conduct, skew, lat_a, lat_b;
+};
+
+std::vector<std::array<Edge, 4>> cell_edges(int n, std::size_t &corners)
+{
+    std::map<std::array<int, 3>, uint32_t> seen;
+    auto corner = [&](const Vec3 &p) {   // one number for a corner, whichever cell or face asks
+        return seen.emplace(std::array<int, 3>{int(std::lround(p.x * 1e5)), int(std::lround(p.y * 1e5)), int(std::lround(p.z * 1e5))}, uint32_t(seen.size())).first->second;
+    };
+    auto dot = [](const Vec3 &a, const Vec3 &b) { return a.x * b.x + a.y * b.y + a.z * b.z; };
+    auto angle = [&](const Vec3 &a, const Vec3 &b) { return std::acos(std::clamp(dot(a, b), -1.0, 1.0)); };
+    std::vector<std::array<Edge, 4>> out(std::size_t(6) * n * n);
+    std::size_t t = 0;
+    for (int f = 0; f < 6; f++)
+        for (int j = 0; j < n; j++)
+            for (int i = 0; i < n; i++, t++) {
+                const Vec3 c = cube_texel_direction(f, i, j, n);
+                Vec3 p[4];
+                for (int k = 0; k < 4; k++) {
+                    const int di = k == 1 || k == 2, dj = k >= 2;
+                    p[k] = cube_direction({f, 2.0 * (i + di) / n - 1, 2.0 * (j + dj) / n - 1});
+                }
+                const Vec3 u{p[1].x - p[0].x, p[1].y - p[0].y, p[1].z - p[0].z}, v{p[2].x - p[1].x, p[2].y - p[1].y, p[2].z - p[1].z};
+                const Vec3 turn{u.y * v.z - u.z * v.y, u.z * v.x - u.x * v.z, u.x * v.y - u.y * v.x};
+                if (dot(turn, c) < 0)
+                    std::swap(p[1], p[3]);
+                for (int k = 0; k < 4; k++) {
+                    const Vec3 &a = p[k], &b = p[(k + 1) % 4];
+                    Vec3 m{a.x + b.x, a.y + b.y, a.z + b.z};
+                    const double l = std::sqrt(dot(m, m));
+                    m = {m.x / l, m.y / l, m.z / l};
+                    const double along = 2 * dot(m, c);   // the centre, mirrored in the edge's middle
+                    const FacePoint q = cube_face_point({along * m.x - c.x, along * m.y - c.y, along * m.z - c.z});
+                    auto at = [&](double x) { return std::clamp(int((x + 1) / 2 * n), 0, n - 1); };
+                    const int ni = at(q.a), nj = at(q.b);
+                    const Vec3 o = cube_texel_direction(q.face, ni, nj, n);
+                    const Vec3 across{o.x - c.x, o.y - c.y, o.z - c.z}, along_{b.x - a.x, b.y - a.y, b.z - a.z};
+                    const double cosine = dot(across, along_) / std::sqrt(dot(across, across) * dot(along_, along_));
+                    const double sine = std::sqrt(1 - cosine * cosine);
+                    out[t][std::size_t(k)] = {uint32_t((q.face * n + nj) * n + ni), corner(a), corner(b),
+                                              angle(a, b) / angle(c, o) / sine, cosine / sine, latitude(a), latitude(b)};
+                }
+            }
+    corners = seen.size();
+    return out;
+}
+
+}   // namespace
+
+ClimateMap run_climate_map(const ClimateInput &in, const ClimateBands &bands, const std::vector<float> &land, int n,
+                           double radius_km)
+{
+    const int S = CLIMATE_STEPS, N = CLIMATE_BANDS;
+    const std::size_t cells = std::size_t(6) * n * n;
+    const double eps = in.obliquity_deg * PI / 180, dt = std::max(in.year_days, 1.0) * 86400.0 / S;
+    const double bar = std::max(in.atmosphere_bar, 0.0);
+    const double A = SOLAR * in.insolation / 4 * (1 - ALBEDO_REF) - B_OLR * in.mean_k;
+    const double air_c = C_AIR * std::max(bar, 1e-3), trade = AIR_GROUND * std::min(1.0, std::sqrt(bar));
+    // The bands' diffusion is of the ground's temperature; here heat has first to
+    // get into the air. Between equator and pole (the sphere's P2, -6) that
+    // costs 1 + 6 D / trade.
+    const double wanted = D_EARTH * std::pow(in.hadley_deg / 30, 2) * std::sqrt(bar);
+    const double D = wanted / std::max(1 - 6 * wanted / std::max(trade, 1e-6), 0.2);
+    // A value by latitude, between bands.
+    auto between = [&](const auto &v, double lat, int stride, int at) {
+        const double x = std::clamp((lat / PI + 0.5) * N - 0.5, 0.0, N - 1.0);
+        const int b = std::min(int(x), N - 2);
+        const double a0 = v[std::size_t(b) * stride + at], a1 = v[std::size_t(b + 1) * stride + at];
+        return a0 + (a1 - a0) * (x - b);
+    };
+
+    // The wind's flow across an edge is the difference of a stream function of
+    // latitude at its ends, so no air piles up anywhere, to rounding.
+    constexpr int FINE = 720;
+    std::vector<double> stream(FINE + 1, 0.0);
+    double eq = 0, po = 0;
+    for (int b = 0; b < N; b++) {
+        const double l = std::abs(band_lat_deg(b));
+        eq += l < 10 ? bands.t_mean[std::size_t(b)] / 10 : 0, po += l > 80 ? bands.t_mean[std::size_t(b)] / 10 : 0;
+    }
+    const double contrast = std::clamp((eq - po) / 57, 0.3, 2.0);
+    for (int k = 0; k < FINE; k++)
+        stream[std::size_t(k) + 1] = stream[std::size_t(k)] + NEAR_GROUND * steering_wind(-90 + 180.0 * (k + 0.5) / FINE, in.hadley_deg, contrast) * PI / FINE;
+    auto flow = [&](double lat) {
+        const double x = std::clamp((lat / PI + 0.5) * FINE, 0.0, double(FINE));
+        const int k = std::min(int(x), FINE - 1);
+        return stream[std::size_t(k)] + (stream[std::size_t(k) + 1] - stream[std::size_t(k)]) * (x - k);
+    };
+
+    std::size_t corners = 0;
+    const std::vector<std::array<Edge, 4>> edges = cell_edges(n, corners);
+    std::vector<double> area(cells), lat(cells), l(cells), ground(cells), cloud(cells), cap(cells), p2(cells);
+    std::vector<std::array<double, 4>> in_from(cells);   // W m^-2 K^-1 from each neighbour
+    std::vector<double> sum_in(cells), tg(cells), ta(cells), sun(cells * S);
+    std::vector<double> at_corner(corners), round(corners, 0.0);
+    double sea = 0;
+    std::size_t t = 0;
+    for (int f = 0; f < 6; f++)
+        for (int j = 0; j < n; j++)
+            for (int i = 0; i < n; i++, t++) {
+                area[t] = cube_texel_solid_angle(i, j, n);
+                lat[t] = latitude(cube_texel_direction(f, i, j, n));
+                l[t] = std::clamp(double(land[t]), 0.0, 1.0);
+                sea += area[t] * (1 - l[t]) / (4 * PI);
+                cap[t] = l[t] * C_LAND + (1 - l[t]) * C_SEA;
+                const double x = std::sin(lat[t]);
+                p2[t] = ALBEDO_P2 * 0.5 * (3 * x * x - 1);
+                cloud[t] = between(bands.cloud, lat[t], 1, 0);
+                tg[t] = ta[t] = between(bands.t_k, lat[t], S, S - 1);
+                sum_in[t] = 0;
+                for (int k = 0; k < 4; k++) {
+                    const Edge &e = edges[t][std::size_t(k)];
+                    round[e.a] += 1;
+                    const double out = air_c / (radius_km * 1000) * (flow(e.lat_b) - flow(e.lat_a));   // eastward wind, out of the cell
+                    in_from[t][std::size_t(k)] = (D * e.conduct + std::max(-out, 0.0)) / area[t];
+                    sum_in[t] += in_from[t][std::size_t(k)];
+                }
+                for (int s = 0; s < S; s++) {
+                    const double delta = std::asin(std::sin(eps) * std::sin(2 * PI * (s + 0.5) / S));
+                    sun[t * S + std::size_t(s)] = SOLAR * in.insolation * daily_sun(lat[t], delta);
+                }
+            }
+    const double snowy = smooth01(sea / SNOWY_SEA);
+
+    ClimateMap out;
+    out.n = n;
+    out.t_k.assign(cells * S, 0.0f);
+    out.t_mean.assign(cells, 0.0f), out.t_warm.assign(cells, 0.0f), out.t_cold.assign(cells, 0.0f), out.ice.assign(cells, 0.0f);
+    std::vector<double> last(cells, 1e9), mean(cells), ice(cells), free_(cells), rhs(cells);
+    const double part = std::min(in.year_days / 365.25, 1.0);
+    const int most_years = std::min(int(MAX_YEARS / std::max(part, 1e-3)), 300);   // it starts from the bands' settled answer
+    for (int year = 0; year < most_years; year++) {
+        std::fill(mean.begin(), mean.end(), 0.0), std::fill(ice.begin(), ice.end(), 0.0);
+        for (int s = 0; s < S; s++) {
+            for (t = 0; t < cells; t++) {
+                const double bare = l[t] * ALBEDO_LAND + (1 - l[t]) * ALBEDO_SEA + p2[t];
+                const double surf = bare + (ALBEDO_ICE - bare) * ice_share(tg[t]) * (l[t] * snowy + 1 - l[t]);
+                const double alpha = surf + CLOUD_ALBEDO * cloud[t] * (1 - surf);
+                const double q = sun[t * S + std::size_t(s)] * (1 - alpha) - A;
+                // The ground's step, implicit, in terms of the air's: tg = (r + trade ta) / den.
+                const double den = cap[t] / dt + B_OLR + trade, r = cap[t] / dt * tg[t] + q;
+                ground[t] = r / den, free_[t] = trade / den;
+                rhs[t] = air_c / dt * ta[t] + trade * ground[t];
+            }
+            // The air's: successive over-relaxation.
+            for (int it = 0; it < 200; it++) {
+                double worst = 0;
+                std::fill(at_corner.begin(), at_corner.end(), 0.0);
+                for (t = 0; t < cells; t++)
+                    for (const Edge &e : edges[t])
+                        at_corner[e.a] += ta[t] / round[e.a];
+                for (t = 0; t < cells; t++) {
+                    double v = rhs[t];
+                    for (std::size_t k = 0; k < 4; k++) {
+                        const Edge &e = edges[t][k];
+                        v += in_from[t][k] * ta[e.to] - D * e.skew * (at_corner[e.b] - at_corner[e.a]) / area[t];
+                    }
+                    v /= air_c / dt + trade * (1 - free_[t]) + sum_in[t];
+                    const double change = 1.4 * (v - ta[t]);
+                    ta[t] += change;
+                    worst = std::max(worst, std::abs(change));
+                }
+                if (worst < 2e-3)
+                    break;
+            }
+            for (t = 0; t < cells; t++) {
+                tg[t] = ground[t] + free_[t] * ta[t];
+                out.t_k[t * S + std::size_t(s)] = float(tg[t]);
+                mean[t] += tg[t] / S;
+                ice[t] += ice_share(tg[t]) * (l[t] * snowy + 1 - l[t]) / S;
+            }
+        }
+        double worst = 0;
+        for (t = 0; t < cells; t++)
+            worst = std::max(worst, std::abs(mean[t] - last[t]));
+        last = mean;
+        out.years = year + 1;
+        if (worst < 0.05 * part)
+            break;
+    }
+    for (t = 0; t < cells; t++) {
+        const auto first = out.t_k.begin() + std::ptrdiff_t(t * S);
+        out.t_mean[t] = float(mean[t]), out.ice[t] = float(ice[t]);
+        out.t_warm[t] = *std::max_element(first, first + S), out.t_cold[t] = *std::min_element(first, first + S);
+        out.global_mean_k += area[t] * mean[t] / (4 * PI);
     }
     return out;
 }

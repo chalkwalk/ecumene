@@ -2,11 +2,13 @@
 // latitude. On the CPU, no GPU needed.
 
 #include <algorithm>
+#include <chrono>
 #include <cmath>
 #include <cstdio>
 #include <vector>
 
 #include "check.hpp"
+#include "core/cube.hpp"
 #include "core/derive.hpp"
 #include "rock/climate.hpp"
 #include "rock/rocky.hpp"
@@ -295,6 +297,96 @@ void ice_locks_water()
     CHECK(wh == 0);
 }
 
+// The map (run_climate_map), on made-up land: `where` says what is land.
+template <typename Where> ClimateMap on_map(ClimateInput in, Where where, ClimateBands *bands_out = nullptr)
+{
+    const int n = CLIMATE_MAP_N;
+    std::vector<float> land(std::size_t(6) * n * n);
+    std::vector<double> sum(CLIMATE_BANDS, 0.0), all(CLIMATE_BANDS, 0.0);
+    std::size_t t = 0;
+    for (int f = 0; f < 6; f++)
+        for (int j = 0; j < n; j++)
+            for (int i = 0; i < n; i++, t++) {
+                const Vec3 d = cube_texel_direction(f, i, j, n);
+                land[t] = where(latitude(d) * 180 / M_PI, longitude(d) * 180 / M_PI) ? 1.0f : 0.0f;
+                const auto b = std::size_t(climate_band(d.y));
+                sum[b] += land[t], all[b] += 1;
+            }
+    in.land.assign(CLIMATE_BANDS, 0.0);
+    for (std::size_t b = 0; b < sum.size(); b++)
+        in.land[b] = all[b] > 0 ? sum[b] / all[b] : 0;
+    const ClimateBands bands = run_climate(in);
+    if (bands_out)
+        *bands_out = bands;
+    const auto start = std::chrono::steady_clock::now();
+    ClimateMap m = run_climate_map(in, bands, land, n, 6371);
+    std::fprintf(stderr, "map: %d years in %.2f s; mean %.1f K (bands %.1f)\n", m.years,
+                 std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count(), m.global_mean_k, bands.global_mean_k);
+    return m;
+}
+
+double at(const ClimateMap &m, const std::vector<float> &v, double lat, double lon)
+{
+    const FacePoint p = cube_face_point(direction_from_lat_lon(lat * M_PI / 180, lon * M_PI / 180));
+    const int i = std::min(int((p.a + 1) / 2 * m.n), m.n - 1), j = std::min(int((p.b + 1) / 2 * m.n), m.n - 1);
+    return v[std::size_t((p.face * m.n + j) * m.n + i)];
+}
+
+void map_tests()
+{
+    // continent: 20-70 N, 110 degrees wide (Eurasia's size), sea elsewhere.
+    auto continent = [](double lat, double lon) { return lat > 20 && lat < 70 && lon > -55 && lon < 55; };
+    ClimateBands b;
+    const ClimateMap m = on_map(earth(), continent, &b);
+    auto swing_at = [&](double lon) { return at(m, m.t_warm, 55, lon) - at(m, m.t_cold, 55, lon); };
+    std::fprintf(stderr, "continent at 55 N: swing sea %.0f, west coast %.0f, inland %.0f, east coast %.0f K; coldest west %.0f, inland %.0f, east %.0f; mean %.0f, %.0f, %.0f\n",
+                 swing_at(-90), swing_at(-52), swing_at(15), swing_at(52), at(m, m.t_cold, 55, -52), at(m, m.t_cold, 55, 15),
+                 at(m, m.t_cold, 55, 52), at(m, m.t_mean, 55, -52), at(m, m.t_mean, 55, 15), at(m, m.t_mean, 55, 52));
+    CHECK(swing_at(15) > 2 * swing_at(-52));                               // interiors_swing
+    CHECK(at(m, m.t_cold, 55, -52) > at(m, m.t_cold, 55, 52) + 5);         // west_coasts_mild
+    CHECK(at(m, m.t_warm, 55, 15) > at(m, m.t_warm, 55, -90) + 5);         // summers inland
+    CHECK_NEAR(m.global_mean_k, b.global_mean_k, 3);
+    // all_sea: nothing along a latitude, and the bands' own temperatures.
+    ClimateBands sb;
+    const ClimateMap sea = on_map(earth(), [](double, double) { return false; }, &sb);
+    double along = 0, off = 0;
+    for (double lat : {-75.0, -45.0, -10.0, 20.0, 60.0}) {
+        for (double lon = -170; lon < 180; lon += 20)
+            along = std::max(along, std::abs(at(sea, sea.t_mean, lat, lon) - at(sea, sea.t_mean, lat, 0)));
+        off = std::max(off, std::abs(at(sea, sea.t_mean, lat, 0) - sb.t_mean[std::size_t(band_at(lat))]));
+    }
+    std::fprintf(stderr, "all sea: %.1f K along a latitude, %.1f K off the bands\n", along, off);
+    CHECK(along < 3 && off < 5);   // a cell is 2.8 degrees, up to ~2 K across
+    // The tipping points hold.
+    const ClimateMap cold = on_map(with_insolation(0.75), continent), hot = on_map(with_insolation(1.4), continent);
+    CHECK(*std::min_element(cold.ice.begin(), cold.ice.end()) > 0.5f);
+    CHECK(*std::max_element(hot.ice.begin(), hot.ice.end()) < 0.4f);
+    // short_years_settle: untilted, the year's length changes nothing.
+    ClimateInput still = earth();
+    still.obliquity_deg = 0;
+    const double plain = run_climate(still).global_mean_k;
+    still.year_days = 12;
+    const double brief = run_climate(still).global_mean_k;
+    std::fprintf(stderr, "untilted: %.2f K with a 365-day year, %.2f with 12 days\n", plain, brief);
+    CHECK_NEAR(plain, brief, 0.3);
+    // any_world: thick air, almost none, a world on its side, slow and fast days.
+    struct { const char *name; double bar, tilt, hours, year, mean; } odd[] = {
+        {"90 bar", 90, 3, 200, 225, 630}, {"0.01 bar", 0.01, 25, 24.6, 687, 255}, {"on its side", 1, 98, 24, 365, 288},
+        {"slow", 1, 23, 960, 365, 288}, {"fast", 1, 23, 6, 365, 288}, {"short year", 3, 10, 20, 12, 288}};
+    for (const auto &o : odd) {
+        ClimateInput in = earth();
+        in.atmosphere_bar = o.bar, in.obliquity_deg = o.tilt, in.rotation_h = o.hours, in.year_days = o.year, in.mean_k = o.mean;
+        in.hadley_deg = hadley_edge_deg(o.hours, 1);
+        ClimateBands bb;
+        const ClimateMap w = on_map(in, continent, &bb);
+        const auto [lo, hi] = std::minmax_element(w.t_k.begin(), w.t_k.end());
+        const auto [blo, bhi] = std::minmax_element(bb.t_k.begin(), bb.t_k.end());
+        std::fprintf(stderr, "%s: %.0f to %.0f K (bands' means %.0f to %.0f)\n", o.name, *lo, *hi, *blo, *bhi);
+        CHECK(std::isfinite(w.global_mean_k) && std::abs(w.global_mean_k - bb.global_mean_k) < 6);
+        CHECK(*lo > *blo - 60 && *hi < *bhi + 60);
+    }
+}
+
 }   // namespace
 
 int main()
@@ -316,6 +408,7 @@ int main()
     demand_rises();
     sheet_nye();
     ice_locks_water();
+    map_tests();
     {
         // dry_worlds_resist_freezing: the same light and air; with little sea there is no snow to whiten the
         // land, so it stays near its air's own temperature where a wetter world freezes over
