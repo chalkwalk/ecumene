@@ -377,6 +377,26 @@ void lava(Device &device, const std::string &worlds)
     CHECK(covered / sphere > 0.001 && covered / sphere < 0.1);
     CHECK(oldest <= 300);
     CHECK(south > north);
+    // flows_gather: the busier vent sends out more of them, and fissures open
+    // near volcanoes and in the lows, but anywhere through a thin lid.
+    rock::Vent busy = v, idle = v;
+    busy.c = {1, 0, 0}, busy.activity = 9, idle.c = {-1, 0, 0};
+    const std::vector<float> two = rock::lava_flows(flat, flat, n, R, {idle, busy}, 60, 300, 2e4, rng);
+    double by_busy = 0, by_idle = 0;
+    each_texel(n, [&](std::size_t t, const Vec3 &d, double w) {
+        if (two[t] < rock::NO_FLOW)
+            (d.x > 0 ? by_busy : by_idle) += w;
+    });
+    CHECK(by_busy > 3 * by_idle && by_idle > 0);
+    auto nearby = [&](double anywhere) {
+        int near = 0;
+        for (const rock::Vent &f : rock::fissure_vents(flat, n, {v}, 400, anywhere, rng))
+            near += dot(f.c, top) > std::cos(0.4);
+        return near / 400.0;
+    };
+    const double thick = nearby(0), thin = nearby(1);
+    std::fprintf(stderr, "lava: fissures within 0.4 of a volcano, %.2f through a thick lid, %.2f through a thin one\n", thick, thin);
+    CHECK(thick > 0.3 && thin < 0.1);   // by chance, 0.04
     // edges_smooth: read off its coarse grid, a flow's straight edge is no staircase.
     std::vector<float> coarse(std::size_t(6) * 32 * 32, 5.0f);
     each_texel(32, [&](std::size_t t, const Vec3 &d, double) {

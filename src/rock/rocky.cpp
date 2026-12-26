@@ -1509,15 +1509,16 @@ BakedWorld bake_rocky(Device &device, const RockyDescription &desc, int size, Ro
                     ground_h.push_back(h[t]);
                     rough.push_back(0.03f * fl[t * 4] + 0.04f * fl[t * 4 + 1]);
                 }
-        // Volcanoes, and fissures through the lid: one for every few flows.
+        // Volcanoes, a few of them far busier than the rest, and fissures
+        // through the lid: one for every few flows.
         auto rng = std::make_shared<Rng>(stream(desc.seed, LAVA_FLOWS));
         StampRandom random{[rng] { return rng->uniform(); }, [rng] { return rng->normal(); }};
         std::vector<Vent> sources = vents;
-        const int fissures = count / 6;
-        for (int k = 0; k < fissures; k++) {
-            const double x = rng->normal(), y = rng->normal(), z = rng->normal();
-            sources.push_back({normalized({x, y, z}), 0.03, 0});
-        }
+        for (Vent &v : sources)
+            v.activity = std::exp(1.2 * rng->normal());
+        const std::vector<Vent> fissures = fissure_vents(ground_h, FLOWS_N, sources, count / 6,
+                                                         smooth01((warm - 1) / 2), random);
+        sources.insert(sources.end(), fissures.begin(), fissures.end());
         const std::vector<float> age = lava_flows(ground_h, rough, FLOWS_N, R, sources, count, span,
                                                   FLOW_KM2 * std::max(warm, 1.0), random);
         fresh_lava.assign(texels, 0.0f);

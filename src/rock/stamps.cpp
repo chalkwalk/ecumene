@@ -185,6 +185,39 @@ void draw_fractures(Fields &f, double radius_km, const std::vector<Fracture> &fr
     }
 }
 
+std::vector<Vent> fissure_vents(const std::vector<float> &height, int n, const std::vector<Vent> &volcanoes, int count,
+                                double anywhere, StampRandom &rng)
+{
+    constexpr double PROVINCE_RAD = 0.3;   // a plume head's spread, ~1000 to 2000 km across (Tharsis, Deccan)
+    std::vector<float> sorted;
+    for (std::size_t t = 0; t < height.size(); t += 7)
+        sorted.push_back(height[t]);
+    std::sort(sorted.begin(), sorted.end());
+    const double middle = sorted[sorted.size() / 2], depth = std::max(middle - sorted[sorted.size() / 10], 0.2);   // km; level ground has no lows
+    double most = 1e-9;
+    for (const Vent &v : volcanoes)
+        most = std::max(most, v.activity);
+    std::vector<Vent> out;
+    while (int(out.size()) < count) {
+        Vent v;
+        v.radius_rad = 0.03;
+        bool opened = false;
+        for (int tries = 0; tries < 200 && !opened; tries++) {
+            v.c = random_direction(rng);
+            double near = 0;
+            for (const Vent &o : volcanoes) {
+                const double r = angle_between(v.c, o.c) / PROVINCE_RAD;
+                near = std::max(near, std::sqrt(o.activity / most) * std::exp(-r * r));
+            }
+            const double thin = std::clamp((middle - height[texel_of(v.c, n)]) / depth, 0.0, 1.0);
+            const double likely = std::max({near, 0.4 * thin * thin, 0.02});
+            opened = rng.uniform() < likely + (1 - likely) * anywhere;
+        }
+        out.push_back(v);
+    }
+    return out;
+}
+
 std::vector<float> lava_flows(std::vector<float> height, const std::vector<float> &rough, int n, double radius_km,
                               const std::vector<Vent> &vents, int count, double span_myr, double typical_km2,
                               StampRandom &rng)
@@ -202,8 +235,12 @@ std::vector<float> lava_flows(std::vector<float> height, const std::vector<float
     std::sort(ages.begin(), ages.end(), std::greater<>());   // the oldest first
     std::vector<int> taken(height.size(), -1);
     using Entry = std::pair<double, uint32_t>;
+    std::vector<double> upto;   // the vents' activity, summed
+    for (const Vent &v : vents)
+        upto.push_back((upto.empty() ? 0.0 : upto.back()) + v.activity);
     for (int k = 0; k < count; k++) {
-        const Vent &v = vents[std::size_t(rng.uniform() * double(vents.size()) * 0.999999)];
+        const auto pick = std::upper_bound(upto.begin(), upto.end(), rng.uniform() * upto.back() * 0.999999);
+        const Vent &v = vents[std::size_t(pick - upto.begin())];
         const double age = ages[std::size_t(k)];
         const double km2 = std::min(typical_km2 * std::exp(0.9 * rng.normal()), 0.02 * 4 * PI * radius_km * radius_km);
         // From somewhere on the volcano's flanks or the plains just round it.

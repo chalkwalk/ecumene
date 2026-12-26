@@ -60,6 +60,7 @@ struct Carved {
 struct Vent {
     Vec3 c;
     double radius_rad = 0, peak_km = 0;
+    double activity = 1;   // its share of the recent flows, against the others'
 };
 
 // A crack or fold the history made, for the bake to draw at its size (lid

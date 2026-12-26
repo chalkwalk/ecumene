@@ -47,6 +47,11 @@ constexpr float NO_FLOW = 1e30f;
 std::vector<float> lava_flows(std::vector<float> height, const std::vector<float> &rough, int n, double radius_km,
                               const std::vector<Vent> &vents, int count, double span_myr, double typical_km2,
                               StampRandom &rng);
+// Where fissures open through a lid: near the volcanoes (by their activity), as
+// the melt under them spreads, and through low ground, where the crust is thin.
+// `anywhere`, 0..1: how far the lid is thin all over, on a hot world.
+std::vector<Vent> fissure_vents(const std::vector<float> &height, int n, const std::vector<Vent> &volcanoes, int count,
+                                double anywhere, StampRandom &rng);
 // The flow over a direction, on lava_flows' grid of n a face: its age (or
 // NO_FLOW), with the edge between two flows drawn smoothly through the grid.
 float flow_at(const std::vector<float> &age, int n, const Vec3 &dir);
