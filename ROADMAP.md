@@ -242,7 +242,12 @@ looking different (`out/review-2026-12-24/REVIEW.md`). In its order, on branch `
 - [ ] A climate on a map, heat and rain (user's choice, 2026-12-26;
       `docs/superpowers/specs/2026-12-26-climate-map-design.md`):
   - [x] heat (`run_climate_map`), tested on its own, not yet used by any world
-  - [ ] rain, tested on its own
+  - [ ] rain (`run_rain_map`), tested on its own; on Earth's real coasts and
+        heights it finds the deserts and rain forests (r 0.4 against known
+        places), but subtropical west coasts are too wet and east coasts too dry
+    - [ ] the gyres' warm and cold currents in the heat, and the highs over the cold ones
+    - [ ] the latitudes' heat: with Earth's real land the equator is 6 K too hot
+          and 63 N 10 K too cold; D = 0.45 fits best but melts the caps, so the ice needs looking at with it
   - [ ] a test Earth (asked for by the user, 2026-12-26): today's real plates,
         their motions, rough dates for each boundary and the continents'
         outlines go in, no heights; do the mountains, ridges, deserts, wet

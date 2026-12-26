@@ -110,3 +110,6 @@ and summaries, not in full, except where a figure is given.
   atmosphere, in *The Global Circulation of the Atmosphere* (Princeton). Vapour carried by the
   wind through a field of saturation, the excess condensing: `shaders/weather_step.comp`. Read
   as a summary: the times and strengths of moistening, sinking, convection and rain are ours.
+- **Rain against the column's humidity**: Bretherton, Peters and Back 2004, J. Climate 17,
+  P = exp[11.4 (r - 0.522)] mm/day over the tropical oceans
+  (https://www.aos.wisc.edu/~lback/wvpprecip.pdf); used by `run_rain_map`.

@@ -342,7 +342,7 @@ constexpr double NEAR_GROUND = 0.5;   // the prevailing wind down there over the
 // a tenth too slowly).
 struct Edge {
     uint32_t to, a, b;
-    double conduct, skew, lat_a, lat_b;
+    double conduct, skew, lat_a, lat_b, run;   // run: how far east b lies of a, radians on the ground
 };
 
 std::vector<std::array<Edge, 4>> cell_edges(int n, std::size_t &corners)
@@ -382,7 +382,7 @@ std::vector<std::array<Edge, 4>> cell_edges(int n, std::size_t &corners)
                     const double cosine = dot(across, along_) / std::sqrt(dot(across, across) * dot(along_, along_));
                     const double sine = std::sqrt(1 - cosine * cosine);
                     out[t][std::size_t(k)] = {uint32_t((q.face * n + nj) * n + ni), corner(a), corner(b),
-                                              angle(a, b) / angle(c, o) / sine, cosine / sine, latitude(a), latitude(b)};
+                                              angle(a, b) / angle(c, o) / sine, cosine / sine, latitude(a), latitude(b), dot(along_, {m.z, 0, -m.x}) / std::max(std::hypot(m.x, m.z), 1e-9)};
                 }
             }
     corners = seen.size();
@@ -528,6 +528,192 @@ ClimateMap run_climate_map(const ClimateInput &in, const ClimateBands &bands, co
         out.t_warm[t] = *std::max_element(first, first + S), out.t_cold[t] = *std::min_element(first, first + S);
         out.global_mean_k += area[t] * mean[t] / (4 * PI);
     }
+    return out;
+}
+
+RainMap run_rain_map(const ClimateInput &in, const ClimateBands &bands, const ClimateMap &heat, const std::vector<float> &land,
+                     const std::vector<float> &height_km, int n, double radius_km)
+{
+    constexpr double DAY = 86400;
+    constexpr double SEA_MM_DAY = 3.5;       // evaporation from the open sea at 288 K (Earth's mean ~3.3)
+    constexpr double LAND_MM_DAY = 3.5;      // what wet ground and plants could give at 288 K, over the year
+    constexpr double CAUGHT = 0.5;           // of what a range lifts and chills, how much falls there (Smith and Barstad 2004)
+    constexpr double SCALE_KM = 2.2;         // vapour thins by e in this height
+    constexpr double MIX_M2_S = 2e6, STORM_M2_S = 2e6;   // eddies' mixing of vapour, and how much more the storm tracks'
+    constexpr double PRESSURE = 20;          // m2/s2 a K: what a warm column 2.5 km deep takes off the pressure under it, over the density, half made good by the air above (after Lindzen and Nigam 1987)
+    constexpr double FULL_A = 11.4, FULL_R = 0.522;
+    constexpr double DRAG = 1 / (0.25 * DAY);   // a second: the ground's hold on the wind
+    constexpr double BROAD_KM = 700;         // the e-folding reach of the pressure under warm air
+    constexpr double TRADES_MS = 1.5;          // toward the belt, at their strongest, over the depth that holds the vapour
+    const int S = CLIMATE_STEPS;
+    const std::size_t cells = std::size_t(6) * n * n;
+    const double R = radius_km * 1000, H = in.hadley_deg, dT = bands.global_mean_k - EARTH_K;
+    double eq = 0, po = 0;
+    for (int b = 0; b < CLIMATE_BANDS; b++) {
+        const double a = std::abs(band_lat_deg(b));
+        eq += a < 10 ? bands.t_mean[std::size_t(b)] / 10 : 0, po += a > 80 ? bands.t_mean[std::size_t(b)] / 10 : 0;
+    }
+    const double contrast = std::clamp((eq - po) / 57, 0.3, 2.0);
+    std::size_t corners = 0;
+    const auto edges = cell_edges(n, corners);
+    std::vector<double> area(cells), lat(cells);
+    std::size_t t = 0;
+    for (int f = 0; f < 6; f++)
+        for (int j = 0; j < n; j++)
+            for (int i = 0; i < n; i++, t++)
+                area[t] = cube_texel_solid_angle(i, j, n), lat[t] = latitude(cube_texel_direction(f, i, j, n)) * 180 / PI;
+
+    std::vector<double> round_it(corners), met(corners, 0.0);
+    for (const auto &c : edges)
+        for (const Edge &e : c)
+            met[e.a] += 1;
+    const double spin = 4 * PI / (std::max(std::abs(in.rotation_h), 1.0) * 3600);
+    auto coriolis = [&](double lat_deg) { return spin * std::sin(lat_deg * PI / 180); };
+
+    RainMap out;
+    out.n = n;
+    out.rain.assign(cells, 0.0f), out.seasons.assign(cells * RAIN_SEASONS, 0.0f);
+    std::vector<double> w(cells, 20.0), fall(cells), lift(cells), away(cells), damp(cells), off(cells), broad(cells);
+    std::vector<std::array<double, 4>> from(cells);
+    // Land gives back what the year's rain leaves in its soil, when it is warm
+    // enough to (Budyko 1974's curve of rain against demand). So the year is
+    // run through until the ground's share and the rain agree.
+    std::vector<double> year(cells, 1.5), thirst(cells), gives(cells);   // mm a day
+    for (int pass = 0; pass < 4; pass++) {
+        std::fill(out.rain.begin(), out.rain.end(), 0.0f);
+        std::vector<double> next(cells, 0.0);
+        for (int q = 0; q < RAIN_SEASONS; q++) {
+            std::vector<float> coarse(heat.t_mean.size());
+            for (std::size_t c = 0; c < coarse.size(); c++) {
+                double s = 0;
+                for (int k = 0; k < S / RAIN_SEASONS; k++)
+                    s += heat.t_k[c * S + std::size_t(q * (S / RAIN_SEASONS) + k)];
+                coarse[c] = float(s / (S / RAIN_SEASONS));
+            }
+            const std::vector<float> tk = heat.n == n ? coarse : upsample_faces(coarse, heat.n, n);
+            // Warmer or colder than its latitude: what the monsoon blows along.
+            double band_t[CLIMATE_BANDS] = {}, band_w[CLIMATE_BANDS] = {};
+            for (t = 0; t < cells; t++) {
+                const double x = std::clamp((lat[t] + 90) / 180 * CLIMATE_BANDS - 0.5, 0.0, CLIMATE_BANDS - 1.001);
+                for (int k = 0; k < 2; k++)
+                    band_t[int(x) + k] += area[t] * tk[t] * (k ? x - int(x) : 1 - x + int(x)), band_w[int(x) + k] += area[t] * (k ? x - int(x) : 1 - x + int(x));
+            }
+            for (t = 0; t < cells; t++) {
+                const double x = std::clamp((lat[t] + 90) / 180 * CLIMATE_BANDS - 0.5, 0.0, CLIMATE_BANDS - 1.001);
+                const int b = int(x);
+                const double a0 = band_t[b] / std::max(band_w[b], 1e-9), a1 = band_t[b + 1] / std::max(band_w[b + 1], 1e-9);
+                off[t] = tk[t] - (a0 + (a1 - a0) * (x - b));
+            }
+            // The air's pressure answers warmth spread over some 1000 km, not the step at a coast.
+            broad = off;
+            for (int it = 0; it < 60; it++)
+                for (t = 0; t < cells; t++) {
+                    double v = off[t], d = 1;
+                    for (std::size_t k = 0; k < 4; k++) {
+                        const double c = std::pow(BROAD_KM / radius_km, 2) * edges[t][k].conduct / area[t];
+                        v += c * broad[edges[t][k].to], d += c;
+                    }
+                    broad[t] += 1.6 * (v / d - broad[t]);
+                }
+            std::fill(round_it.begin(), round_it.end(), 0.0);
+            for (t = 0; t < cells; t++)
+                for (const Edge &e : edges[t]) {
+                    const double f = coriolis(e.lat_a * 180 / PI);
+                    round_it[e.a] += PRESSURE * f / (DRAG * DRAG + f * f) * broad[t] / met[e.a];
+                }
+            // The rain belt follows the sun, a third of its way and some six weeks late.
+            const double sun = std::asin(std::sin(in.obliquity_deg * PI / 180) * std::sin(2 * PI * ((q + 0.5) / RAIN_SEASONS - 0.12))) * 180 / PI;
+            const double shift = std::clamp(0.35 * sun, -0.6 * H, 0.6 * H);
+            for (t = 0; t < cells; t++) {
+                damp[t] = lift[t] = away[t] = 0;
+                double gather = 0;
+                for (std::size_t k = 0; k < 4; k++) {
+                    const Edge &e = edges[t][k];
+                    const double la = e.lat_a * 180 / PI, lb = e.lat_b * 180 / PI, mid = 0.5 * (la + lb);
+                    const double x = std::clamp((mid - shift) / H, -1.0, 1.0);
+                    const double northward = -TRADES_MS * std::sin(PI * x);   // north on the south side of the belt, south on its north
+                    // Across an edge from a to b, anticlockwise: outward is to its
+                    // right, so eastward wind crosses its rise in latitude and
+                    // northward wind its run to the west.
+                    const double rise = e.lat_b - e.lat_a;
+                    double u = NEAR_GROUND * steering_wind(mid - shift, H, contrast) * rise + northward * -e.run;   // m/s times radians
+                    // Pressure, spin and drag in balance: in toward the warmth across
+                    // the isobars, and round it along them.
+                    const double f = coriolis(mid);
+                    u += PRESSURE * DRAG / (DRAG * DRAG + f * f) * (broad[e.to] - broad[t]) * e.conduct / R;
+                    u += (round_it[e.b] - round_it[e.a]) / R;
+                    gather -= u;
+                    const double mix = (MIX_M2_S + STORM_M2_S * contrast * std::exp(-std::pow((std::abs(mid - shift) - 1.5 * H) / (0.6 * H), 2))) * e.conduct / R;
+                    // Only the air over the higher of the two passes between them.
+                    const double over = std::exp(-std::max(height_km[t], height_km[e.to]) / SCALE_KM);
+                    from[t][k] = (std::max(-u, 0.0) + mix) / (R * area[t]) * DAY * over / std::exp(-height_km[e.to] / SCALE_KM);   // a day
+                    away[t] += (std::max(u, 0.0) + mix) / (R * area[t]) * DAY * over / std::exp(-height_km[t] / SCALE_KM);
+                    // Wind climbing into the cell drops what the lift chills out of it.
+                    const double climb = std::max(double(height_km[t]) - height_km[e.to], 0.0);
+                    lift[t] += CAUGHT * std::max(-u, 0.0) / (R * area[t]) * DAY * (1 - std::exp(-climb / SCALE_KM));
+                }
+                // Rising air: the belts', and where the wind gathers; sinking where it spreads.
+                const double gathered = gather / (R * area[t]) * DAY;   // a day
+                const double belt = rain_shape(lat[t] - shift, H, dT);
+                fall[t] = std::clamp(belt + 2.5 * gathered, 0.25, 3.0);
+                const double most = 25 * std::exp(0.062 * (tk[t] - EARTH_K)) * std::exp(-height_km[t] / SCALE_KM);   // mm the air can hold
+                damp[t] = std::max(most, 0.02);
+            }
+            // What falls, mm a day, and its slope: little until the column is
+            // half full, then steeply more (Bretherton, Peters and Back 2004's fit
+            // over the tropical oceans), in proportion to what the air there can hold and how it rises.
+            auto falls = [&](std::size_t c, double v, double &slope) {
+                const double most = damp[c], full = std::min(v / most, 1.15);
+                const double r = most / 60 * fall[c] * std::exp(FULL_A * (full - FULL_R)), climb = lift[c] * std::min(v / most, 1.0);
+                slope = r * FULL_A / most + climb;
+                return r + climb * v;
+            };
+            for (t = 0; t < cells; t++) {
+                const double warm = smooth01((tk[t] - 268) / 15), could = LAND_MM_DAY * evaporative_demand(tk[t]) * warm;
+                next[t] += could / RAIN_SEASONS;
+                const double dry = thirst[t] / std::max(year[t], 1e-3);   // demand over rain, the year's
+                const double share = pass == 0 ? 0.6 : std::sqrt(dry * std::tanh(1 / std::max(dry, 1e-3)) * (1 - std::exp(-dry)));
+                gives[t] = land[t] * (pass == 0 ? share * could : share * year[t] * could / std::max(thirst[t], 1e-3));
+            }
+            // Steady vapour: in from the neighbours and the ground, out by wind and rain.
+            for (int it = 0; it < 500; it++) {
+                double worst = 0;
+                for (t = 0; t < cells; t++) {
+                    const double evap = (1 - land[t]) * SEA_MM_DAY * evaporative_demand(tk[t]) * (1 - smooth01((271 - tk[t]) / 8)) / 0.3;   // times how far from full the air is
+                    double slope, in_ = evap + gives[t] * std::clamp((1 - w[t] / damp[t]) / 0.3, 0.0, 1.0);
+                    const double drop = falls(t, w[t], slope);
+                    for (std::size_t k = 0; k < 4; k++)
+                        in_ += from[t][k] * w[edges[t][k].to];
+                    const double v = std::clamp((in_ - drop + slope * w[t]) / (away[t] + evap / damp[t] + slope), 0.0, 1.2 * damp[t]);
+                    worst = std::max(worst, std::abs(v - w[t]) / damp[t]);
+                    w[t] = v;
+                }
+                if (worst < 5e-4)
+                    break;
+            }
+            for (t = 0; t < cells; t++) {
+                double slope;
+                const double r = falls(t, w[t], slope);
+                out.seasons[t * RAIN_SEASONS + std::size_t(q)] = float(r);
+                out.rain[t] += float(r / RAIN_SEASONS);
+            }
+        }
+        for (t = 0; t < cells; t++)
+            year[t] = pass == 0 ? out.rain[t] : 0.5 * (year[t] + out.rain[t]), thirst[t] = next[t];
+    }
+    // The pattern is this map's; the world's total stays what its energy allows.
+    double here = 0, wanted = 0, whole = 0;
+    for (t = 0; t < cells; t++)
+        here += area[t] * out.rain[t];
+    for (int b = 0; b < CLIMATE_BANDS; b++) {
+        const double c = std::cos(band_lat_deg(b) * PI / 180);
+        wanted += c * bands.rain[std::size_t(b)], whole += c;
+    }
+    const float scale = float(here > 0 ? wanted / whole * 4 * PI / here : 0);
+    for (float &v : out.rain)
+        v *= scale;
+    for (float &v : out.seasons)
+        v *= scale;
     return out;
 }
 

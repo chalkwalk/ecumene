@@ -74,4 +74,19 @@ struct ClimateMap {
 ClimateMap run_climate_map(const ClimateInput &in, const ClimateBands &bands, const std::vector<float> &land, int n,
                            double radius_km);
 
+// The rain on that map: a steady budget of vapour in each of RAIN_SEASONS
+// parts of the year. Winds carry it: the trades in toward the rain belt, the
+// westerlies, and what blows in over land hotter than its latitude (the
+// monsoon) and out over colder. It rains out where the air rises and where
+// the wind climbs. `land` and `height_km` (above the sea; 0 at sea) are on a
+// cube of 6 x n x n, n a multiple of the heat's.
+constexpr int RAIN_SEASONS = 8;
+struct RainMap {
+    int n = 0;
+    std::vector<float> rain;      // per cell, the year's mean, in ClimateBands' unit (1: 2 m a year)
+    std::vector<float> seasons;   // cells * RAIN_SEASONS, cell-major
+};
+RainMap run_rain_map(const ClimateInput &in, const ClimateBands &bands, const ClimateMap &heat, const std::vector<float> &land,
+                     const std::vector<float> &height_km, int n, double radius_km);
+
 }   // namespace ecumene::rock

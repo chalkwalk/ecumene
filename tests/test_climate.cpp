@@ -357,6 +357,41 @@ void map_tests()
     }
     std::fprintf(stderr, "all sea: %.1f K along a latitude, %.1f K off the bands\n", along, off);
     CHECK(along < 3 && off < 5);   // a cell is 2.8 degrees, up to ~2 K across
+    // Rain, on the same continent with a range down its western side, in the westerlies.
+    {
+        const int n = 64;
+        std::vector<float> land(std::size_t(6) * n * n), high(land.size(), 0.0f);
+        std::vector<double> area(land.size());
+        std::size_t t = 0;
+        for (int f = 0; f < 6; f++)
+            for (int j = 0; j < n; j++)
+                for (int i = 0; i < n; i++, t++) {
+                    const Vec3 d = cube_texel_direction(f, i, j, n);
+                    const double la = latitude(d) * 180 / M_PI, lo = longitude(d) * 180 / M_PI;
+                    land[t] = continent(la, lo), area[t] = cube_texel_solid_angle(i, j, n);
+                    if (land[t] > 0 && lo > -45 && lo < -38)
+                        high[t] = 2.5f;
+                }
+        const std::vector<float> flat(land.size(), 0.0f);
+        const RainMap r = run_rain_map(earth(), b, m, land, high, n, 6371), plain = run_rain_map(earth(), b, m, land, flat, n, 6371);
+        auto rain = [&](const RainMap &q, double la, double lo) {
+            const FacePoint p = cube_face_point(direction_from_lat_lon(la * M_PI / 180, lo * M_PI / 180));
+            return double(q.rain[std::size_t((p.face * n + std::min(int((p.b + 1) / 2 * n), n - 1)) * n + std::min(int((p.a + 1) / 2 * n), n - 1))]);
+        };
+        double all = 0, wanted = 0, w = 0, least = 1e9;
+        for (t = 0; t < land.size(); t++)
+            all += area[t] * r.rain[t] / (4 * M_PI), least = std::min(least, double(r.rain[t]));
+        for (int k = 0; k < CLIMATE_BANDS; k++)
+            wanted += std::cos(band_lat_deg(k) * M_PI / 180) * b.rain[std::size_t(k)], w += std::cos(band_lat_deg(k) * M_PI / 180);
+        std::fprintf(stderr, "rain at 48 N: windward %.2f, behind the range %.2f (no range %.2f), far inland %.2f; equator's sea %.2f, 25 N inland %.2f\n",
+                     rain(r, 48, -44), rain(r, 48, -32), rain(plain, 48, -32), rain(r, 48, 20), rain(r, 0, 180), rain(r, 27, 10));
+        CHECK(rain(r, 48, -44) > 1.5 * rain(r, 48, -32));              // range_shadows
+        CHECK(rain(r, 48, -32) < 0.9 * rain(plain, 48, -32));
+        CHECK(rain(plain, 48, 20) < rain(plain, 48, -50));             // interiors_dry
+        CHECK(rain(r, 0, 180) > 3 * rain(r, 27, 10));                  // belts
+        CHECK_NEAR(all, wanted / w, 0.01 * wanted / w);                // rain_total_kept
+        CHECK(least >= 0);
+    }
     // The tipping points hold.
     const ClimateMap cold = on_map(with_insolation(0.75), continent), hot = on_map(with_insolation(1.4), continent);
     CHECK(*std::min_element(cold.ice.begin(), cold.ice.end()) > 0.5f);
