@@ -188,6 +188,20 @@ BakedWorld bake_giant(Device &device, const World &world, int size, const BakeOp
     return out;
 }
 
+// What a clear gas `tau` deep (at 550 nm) sends back by scattering alone, linear
+// rgb: blue while it is shallow, and nearly white once even red light, which it
+// scatters least, comes back out (two-stream, no absorption, asymmetry 0).
+std::array<double, 3> deep_clear_sky(double tau)
+{
+    std::array<double, 3> c;
+    constexpr double NM[3] = {610, 550, 465};
+    for (std::size_t k = 0; k < 3; k++) {
+        const double t = 0.75 * tau * std::pow(550 / NM[k], 4);
+        c[k] = t / (1 + t);
+    }
+    return c;
+}
+
 // How much bluer and brighter a hazy world's north is than its mean, now: the
 // winds carry haze across the equator each season, so its two halves differ and
 // change places every half year, a quarter behind the Sun (Titan's north was 15%
@@ -523,6 +537,15 @@ BakedWorld bake_world(Device &device, const World &given, int size, const BakeOp
             std::array<double, 3> veil;
             double veil_albedo = VEIL_ALBEDO_GAS;
             std::copy(gas_of(world).veil, gas_of(world).veil + 3, veil.begin());
+            // The gases that only scatter pale with their depth; the table's colour is a shallow sky's.
+            const std::string gas = gas_of(world).name;
+            if (gas.empty() || gas == "n2" || gas == "o2" || gas == "co2") {
+                const double clear_tau = tau * (1 - vis.haze_share), deep = smooth01((clear_tau - 0.5) / 2.5);
+                const auto sky = deep_clear_sky(clear_tau);
+                for (std::size_t c = 0; c < 3; c++)
+                    veil[c] += (sky[c] - veil[c]) * deep;
+                veil_albedo += (0.2126 * sky[0] + 0.7152 * sky[1] + 0.0722 * sky[2] - veil_albedo) * deep;
+            }
             if (const double vapour = vapour_share(world); vapour > 0) {
                 flow::SpectrumWorld sky{mean_surface_k(physical(world, "star.insolation"), 0), surface_gravity(world),
                                         physical(world, "body.radius_km"), 0, {0, 18, 1, 0, 0, 1}};

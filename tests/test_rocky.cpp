@@ -1098,6 +1098,17 @@ int main(int argc, char **argv)
     const double autumn = halves(0.25, 26.7), spring = halves(0.75, 26.7), untilted = halves(0.25, 0);
     std::fprintf(stderr, "rocky: hazy north over south in the blue, %.3f in autumn, %.3f in spring, %.3f untilted\n", autumn, spring, untilted);
     CHECK(autumn > 1.08 && autumn < 1.17 && spring > 0.86 && spring < 0.93 && std::abs(untilted - 1) < 1e-3);
+    // deep_air_pales: clear nitrogen is blue while shallow and nearly white when deep, and brighter.
+    auto sky = [&](double bar) {
+        const BakedWorld w = bake_world(*device, parse_world("look = 1\nseed = 3\n[body]\nradius_km = 6000\ngravity = 9\n"
+            "[composition]\nwater = 0\natmosphere = \"n2\"\natmosphere_bar = " + std::to_string(bar) + "\n", "sky"), 32, BakeOptions{});
+        return std::array<double, 3>{w.air->albedo[0], w.air->albedo[1], w.air->albedo[2]};
+    };
+    const auto shallow = sky(2), deeper = sky(45), deepest = sky(150);
+    std::fprintf(stderr, "rocky: clear nitrogen's red over blue, %.2f under 2 bar, %.2f under 45, %.2f under 150\n", shallow[0] / shallow[2],
+                 deeper[0] / deeper[2], deepest[0] / deepest[2]);
+    CHECK(shallow[0] < 0.5 * shallow[2] && deeper[0] > 0.7 * deeper[2] && deepest[0] > 0.9 * deepest[2]);
+    CHECK(deepest[1] > 0.85 && deepest[1] < 1 && shallow[1] < 0.7);
     // Thin air leaves the ground as it is; thick air stops small impactors (impacts.hpp), by design.
     CHECK(thin.height == clear.height);
     // As layers: the surface is the ground alone, whatever the air's depth, the
