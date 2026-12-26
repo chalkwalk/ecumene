@@ -66,6 +66,11 @@ and summaries, not in full, except where a figure is given.
   dry planets. *Astrobiology* 11(5), 443-460. A land planet freezes over at 77 % of the
   Sun's light, a sea planet at 90 %: less water for cloud, snow and ice. Read as a summary:
   the sea share the snow and cloud fade below (climate.cpp) is ours.
+- Cahoy, K., Marley, M. and Fortney, J. (2010). Exoplanet albedo spectra and colors as a
+  function of planet phase, separation, and metallicity (arXiv:1009.3071); Gao, P. et al.
+  (2017). Sulfur hazes in giant exoplanet atmospheres (arXiv:1701.00318). Giants warmer than
+  Jupiter span many colours and their hazes are uncertain. Read as summaries: that the seed
+  draws how brown (`giant_description`) is ours.
 - Kodama, T. et al. (2018). Dependence of the onset of the runaway greenhouse effect on the
   latitudinal surface water distribution of Earth-like planets (arXiv:1801.07202). Seas run
   away at about 1.3 Suns on a sea world, 1.8 on the driest. Read as a summary: what water

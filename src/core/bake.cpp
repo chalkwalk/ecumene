@@ -432,6 +432,15 @@ flow::GiantDescription giant_description(const World &world, bool derive)
         d.family = f->second;
     else if (derive)
         d.family = derive_giant_family(world);
+    // How brown sunlight makes a giant's haze is measured for the cold ones; in
+    // air warmer than Jupiter's nobody knows, so there the seed says.
+    if (const auto t = d.values.find("temperature"); derive && is_giant(world) && t != d.values.end()) {
+        const double unknown = smooth01((t->second - 170) / 40);
+        uint64_t z = (uint64_t(part_seed(world, "weather")) ^ 0x68617A65ULL) + 0x9e3779b97f4a7c15ULL;   // "haze"; SplitMix64
+        z = (z ^ (z >> 30)) * 0xbf58476d1ce4e5b9ULL, z = (z ^ (z >> 27)) * 0x94d049bb133111ebULL;
+        const double u = double((z ^ (z >> 31)) >> 11) * (1.0 / 9007199254740992.0);
+        d.air.organic = 1 - unknown * (1 - u * u);
+    }
     if (!is_giant(world) && world.numbers.count("body.radius_km")) {
         // Clouds in a rocky world's own air, going over to hydrogen's as it takes on an envelope.
         const double e = envelope_share(world), steam = steam_share(world);

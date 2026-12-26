@@ -234,6 +234,18 @@ void gases()
         const World w = sea(s, 24, 3);
         CHECK(w.numbers.at("composition.water") == 0 || mean_surface_k(w) < 420);
     }
+    // warm_haze_is_the_seeds: a cold giant's haze is as brown as Jupiter's; a warm one's, by its seed
+    auto brown = [&](double s, int seed) {
+        World w = physical_world("[body]\nradius_km = 70000\ngravity = 24\ntidally_locked = false\n[star]\ninsolation = 1\n");
+        w.seed = uint32_t(seed), w.numbers["star.insolation"] = s;
+        return giant_description(w).air.organic;
+    };
+    double least = 1, most_ = 0;
+    for (int seed = 1; seed < 40; seed++) {
+        CHECK(brown(0.03, seed) == 1);
+        least = std::min(least, brown(2, seed)), most_ = std::max(most_, brown(2, seed));
+    }
+    CHECK(least >= 0 && least < 0.1 && most_ > 0.7 && most_ <= 1);
     // steam_clouds_by_night: a locked world's day side clears; one that turns has no lasting day side
     World still = air("n2", 1, 3, 6371, 9.81, 3);
     CHECK(derive_giant_knobs(settled(still)).count("day_night") == 0);

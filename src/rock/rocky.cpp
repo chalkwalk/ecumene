@@ -1570,12 +1570,19 @@ BakedWorld bake_rocky(Device &device, const RockyDescription &desc, int size, Ro
         }
         std::sort(thick.begin(), thick.end(), std::greater<>());
         const double shown = bed * std::exp(-d("dried_gyr") / SALT_COVERED_GYR);
+        float least = 0;   // the thinnest that shows
         for (const auto &[score, t] : thick) {
-            if (kept >= shown)
+            if (kept >= shown) {
                 bed_km[t] = 0;
-            else
+            } else {
                 kept += area[t];
+                least = score;
+            }
         }
+        // Dust laps over its edges: near the least it shows through only in part.
+        if (kept < bed)
+            for (const auto &[score, t] : thick)
+                bed_km[t] *= float(smooth01((double(score) / std::max(double(least), 1e-9) - 1) / 0.8));
         st.salt_share = kept / sphere;
         for (std::size_t k = 0; k < record.size(); k++)
             if (landed[k] && !carved_in[k] && record[k].age_myr < dried_myr) {
