@@ -217,8 +217,12 @@ mix). A row gives how well the gas holds heat, how it scatters (a kilogram overh
 pressure over gravity), its veil's colour, its lapse rate (g / cp), whether it rusts iron,
 and where it freezes or condenses. The greenhouse is anchored to Earth (288 K), Mars
 (~208), Venus (~740) and Titan (~94), and to published models for more nitrogen, thick
-hydrogen and steam. Seas a hot world can't keep (a mean past ~340 to 380 K) go up as
-steam, adding their weight and greenhouse to the air, under white cloud (`settled`).
+hydrogen and steam. Seas a hot world can't keep go up as steam, adding their weight and
+greenhouse to the air (`settled`): where the mean passes ~340 to 380 K, or the light passes
+the runaway limit (`runaway_insolation`), 1.3 Suns for a spinning sea world and more for a
+dry or slow one. What goes up heats the rest, so all of it goes. Steam's cloud is white and
+its clear gas deep blue: a turning world shows blue gaps in its belts, a locked one a clear
+day side with cloud banked over the night, and one too hot for cloud is plain blue.
 Clouds take the colour of the gas they are in (`SpectrumAir`): white in steam or CO2,
 where no organic haze can form, blue-green under methane, a giant's own under hydrogen.
 `check`, `bake` and `derive` say what can't last: air that would freeze onto the ground,

@@ -65,7 +65,8 @@ looking different (`out/review-2026-12-24/REVIEW.md`). In its order, on branch `
 - [x] No cloud deck where the upper air is too hot for one
 - [x] Ammonia-water seas (`composition.ammonia`): liquid down to 176 K, on grey or icy ground with no life; one drawn
       wet world in six
-- [ ] Steam worlds
+- [x] Steam worlds: seas run away past ~1.3 Suns (more for dry or slow worlds), all of them; clear steam
+      is blue, so belts open onto blue and a locked world has a clear day side and a cloudy night
 - [ ] Day-to-night flow on hot locked giants. Done: `giant.day_night` heats the flow, clears
       clouds by day and gathers them by night, and swings the glow, hottest east of noon.
       The cooler ones (~700 K) barely show it, as expected.

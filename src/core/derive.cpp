@@ -371,6 +371,18 @@ bool water_cloud_only(const World &world)
     return gas.empty() || gas == "n2" || gas == "o2";
 }
 
+// Whether the upper air is cool enough for cloud, 0..1.
+double sky_clouds(const World &world)
+{
+    return 1 - smooth01((mean_surface_k(physical(world, "star.insolation"), 0) - SKY_CLEARS_K) / SKY_CLEARS_SPAN);
+}
+
+// A bar of steam is enough for a thick deck of cloud (Chaverot et al. 2023).
+double steam_cloud_tau(const World &world)
+{
+    return is_giant(world) ? 0 : 6 * smooth01(vapour_share(world) * physical(world, "composition.atmosphere_bar")) * sky_clouds(world);
+}
+
 double deck_top_k(const World &world) { return DECK_TOP_K * std::pow(physical(world, "star.insolation"), 0.25); }
 }   // namespace
 
@@ -385,8 +397,7 @@ double deck_weight(const World &world)
     // The air's own veil: a hydrogen envelope's deck is the giant's, not this.
     const Visibility v = surface_visibility(world);
     return smooth01((DECK_FROM_VISIBLE - std::exp(-2 * v.tau)) / DECK_SPAN) *
-           (1 - smooth01((v.haze_share - DECK_HAZE_FROM) / DECK_HAZE_SPAN)) * (1 - v.envelope) *
-           (1 - smooth01((mean_surface_k(physical(world, "star.insolation"), 0) - SKY_CLEARS_K) / SKY_CLEARS_SPAN));
+           (1 - smooth01((v.haze_share - DECK_HAZE_FROM) / DECK_HAZE_SPAN)) * (1 - v.envelope) * sky_clouds(world);
 }
 
 std::string derive_giant_family(const World &world)
@@ -487,6 +498,16 @@ std::map<std::string, double> derive_giant_knobs(const World &world)
     if (deck > 0) {   // a thin deck is nearly a plain veil, so it fades in
         k["band_contrast"] = 0.7 * deck;
         k["detail"] = 0.6 * deck;
+        // Steam soaks up the light at noon, and its cloud gathers in the dark: by
+        // day a locked world's sky is clear (Turbet et al. 2021).
+        if (const double vapour = smooth01((vapour_share(world) - 0.3) / 0.4); vapour > 0) {
+            if (spin(world).locked)
+                k["day_night"] = deck * vapour;
+            // Nor does sunlight make a haze of it, and its belts open onto clear gas.
+            k["haze"] += (std::max(0.08, 0.9 * (1 - deck)) - k["haze"]) * vapour;
+            k["band_contrast"] += (deck - k["band_contrast"]) * vapour;
+            k["detail"] += (0.85 * deck - k["detail"]) * vapour;
+        }
         k["haze"] = std::max(k["haze"], 0.9 * (1 - deck));
     } else if (world.numbers.count("body.radius_km") && envelope_share(world) > 0) {
         giant_weather(world, g / JUPITER_G * r * r, emitted, k);
@@ -583,7 +604,7 @@ Visibility surface_visibility(const World &world)
 {
     Visibility v;
     double bar = number(world, "composition.atmosphere_bar", 0), haze = number(world, "composition.haze", 0);
-    v.tau = clear_tau(world) + bar * haze;
+    v.tau = clear_tau(world) + bar * haze + steam_cloud_tau(world);
     v.envelope = envelope_share(world);
     v.visible = std::exp(-2 * v.tau) * (1 - v.envelope);
     v.haze_share = v.tau > 0 ? bar * haze / v.tau : 0;

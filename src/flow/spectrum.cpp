@@ -92,6 +92,20 @@ Layer two_stream(double tau, double w)
 
 double add(Layer top, double below) { return top.r + top.t * top.t * below / (1.0 - top.r * below); }
 
+// Steam's absorption, optical depth a centimetre of water (thin limit of Bird
+// and Riordan 1986, SPECTRL2: 0.2385 a). Their bands at 593, 697 and 723 nm;
+// too weak for Earth's sky to need them, but not for bars of steam, those at
+// 443 to 570 and 650 nm and the wings between are ours, rounded.
+double steam_per_cm(double lam)
+{
+    const double bands[][3] = {{443, 7, 1.5e-4}, {505, 6, 4e-4}, {545, 6, 3e-4}, {570, 6, 7e-4}, {593, 7, 0.075},
+                               {650, 8, 0.012}, {697, 8, 0.016}, {723, 8, 2.5}};
+    double a = 3e-5 * std::exp((lam - 450) / 60);
+    for (const auto &b : bands)
+        a += b[2] * std::exp(-0.5 * std::pow((lam - b[0]) / b[1], 2));
+    return 0.2385 * a;
+}
+
 // The plane albedo at wavelength i of the grid.
 double reflect(const SpectrumWorld &w, const Family &f, int i, double deck, double stain_add, double haze_mul)
 {
@@ -173,6 +187,9 @@ double reflect(const SpectrumWorld &w, const Family &f, int i, double deck, doub
         double t_cia = w.air.hydrogen * SPEC_CIA * (p1 * p1 - p0 * p0) / g * (165.0 / w.t1bar) * cia(lam);
         tr = 1.2e-31 * w.air.rayleigh * (w.air.molar_mass / 2.3) * col * std::pow(550.0 / lam, 4);
         tm = SPEC_CH4[i] * x * col / (LOSCHMIDT * 1e3) + t_cia;
+        // Over a cloud there is hardly any steam left: it is what the cloud is made of.
+        if (f.t_cond <= 0)
+            tm += w.air.vapour * (p1 - p0) * 1e5 / g / 10 * steam_per_cm(lam);   // 10 kg/m^2 is 1 cm
     };
     double tr1, tm1, tr2, tm2;
     gas(0.0, ph, tr1, tm1);
@@ -267,8 +284,10 @@ SpectrumColours spectrum_colours(const SpectrumWorld &w, const std::string &fami
             a[k] += (b[k] - a[k]) * share;
         return a;
     };
-    if (family == "water")
-        out.belt = over(out.belt, colour(w, *find("clear"), 1.0, 0.0, 1.0), 0.4 * w.air.hydrogen);
+    if (family == "water") {
+        out.clear = colour(w, *find("clear"), 1.0, 0.0, 1.0);
+        out.belt = over(out.belt, out.clear, std::max(0.4 * w.air.hydrogen, 0.7 * w.air.vapour));
+    }
     if (family == "clear") {
         const double up = std::clamp((w.t1bar - 450) / 150, 0.0, 1.0), down = std::clamp((1000 - w.t1bar) / 150, 0.0, 1.0);
         out.zone = over(out.zone, {0.85, 0.83, 0.78}, 0.4 * std::min(up, down) * w.air.hydrogen);

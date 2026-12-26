@@ -53,6 +53,7 @@ layout(std140, set = 2, binding = 1) uniform Advect {
   float uCloudDiffuse; // 1/time: upper-cloud opacity blends towards the local (coarse mip) one
   float uDayNight;     // a locked giant's day against its night, 0..1
   float uHotX, uHotZ;  // towards its hottest longitude
+  vec4 uDayColour, uNightColour;   // steam's clear gas and its cloud; uDayColour.w: how far they stand in for a hot giant's
 };
 
 const vec3 kLum = vec3(0.3, 0.55, 0.15);
@@ -234,8 +235,11 @@ void main() {
       // again, pale and high, in the cold: in hours, where the wind takes days, so
       // no seam shows where streams from the two sides meet.
       warm = uDayNight * smoothstep(-0.5, 0.6, p.x * uHotX + p.z * uHotZ + 0.12 * anomaly);
-      target = mix(target, vec3(0.62, 0.60, 0.57), 0.6 * (uDayNight - warm)) * (1.0 - 0.5 * warm);
-      relax = max(relax, 1.0 - exp(-uDt * 1.4 * col.a));
+      vec3 giant = mix(target, vec3(0.62, 0.60, 0.57), 0.6 * (uDayNight - warm)) * (1.0 - 0.5 * warm);
+      // Steam's day side is clear but where the air rises most.
+      vec3 steam = mix(mix(target, uNightColour.rgb, 0.6 * (uDayNight - warm)), uDayColour.rgb, warm * clamp(0.9 - 0.25 * anomaly, 0.0, 1.0));
+      target = mix(giant, steam, uDayColour.w);
+      relax = max(relax, 1.0 - exp(-uDt * mix(1.4, 5.0, uDayColour.w) * col.a));   // water boils off and rains out sooner yet
     }
     col.rgb = mix(col.rgb, target, kev);
     col.rgb = mix(col.rgb, target, max(relax, segregated * col.a));
@@ -278,7 +282,7 @@ void main() {
     if (uDayNight > 0.0) {
       // A storm's cloud boils away over the hot side like any other.
       float hot = uDayNight * smoothstep(-0.5, 0.6, p.x * uHotX + p.z * uHotZ);
-      ink = mix(ink, vec4(bandColour(lat) * (1.0 - 0.5 * hot), 1.0), hot);
+      ink = mix(ink, vec4(mix(bandColour(lat) * (1.0 - 0.5 * hot), uDayColour.rgb, uDayColour.w), 1.0), hot);
     }
     col = mix(col, ink, k2);
     height = mix(height, V.c.w, k2);

@@ -66,6 +66,9 @@ struct SimParams {
     float jetPeakMs = 150.0f;     // real speed of the fastest model jet
     float dayNight = 0.0f;        // a locked giant's day against its night, 0..1
     float hotEastDeg = 0.0f;      // how far east of noon (+X) it is hottest
+    // Under steam, what day and night look like: clear gas and cloud. w: how far
+    // they stand in for a hot giant's dark day and pale night.
+    float dayColour[4] = {0, 0, 0, 0}, nightColour[4] = {0, 0, 0, 0};
     bool solver = false;          // barotropic solver instead of meanders, turbulence and eddies
     SolverParams solverParams;
 };
@@ -99,6 +102,7 @@ struct AdvectUniforms {
     int32_t decks;
     float cloud_gain, deck_depth, cloud_thick, cloud_diffuse;
     float day_night, hot_x, hot_z;
+    float day_colour[4], night_colour[4];
 };
 
 class Sim {

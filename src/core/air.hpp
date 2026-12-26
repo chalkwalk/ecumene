@@ -61,6 +61,12 @@ double eddy_size(const World &world);
 World settled(const World &world);
 // The share of the air that is steam from the world's own seas.
 double steam_share(const World &world);
+// The share of its air that is water vapour, whether its seas' or its own ("h2o").
+double vapour_share(const World &world);
+// How much sunlight (Earth's = 1) its seas stand before they run away to steam:
+// 1.3 for a sea world, 1.8 for a nearly dry one (Kodama et al. 2018), and more for
+// slow spinners, whose noon clouds shade them (Yang et al. 2014).
+double runaway_insolation(const World &world);
 
 // Methane seas (composition.methane). Liquid only between its freezing (90.7 K)
 // and boiling, under at least its triple point's pressure. Everything weather

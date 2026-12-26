@@ -24,6 +24,7 @@ struct SpectrumAir {
     double rayleigh = 1;    // scattered by a kilogram, over hydrogen's
     double methane = 0;     // mole fraction, besides the envelope's
     double organic = 1;     // how far sunlight can make its brown hazes and stains there: none in oxidising air
+    double vapour = 0;      // the share that is steam: where its cloud opens, deep gas that swallows red light
 };
 
 struct SpectrumWorld {
@@ -38,6 +39,7 @@ struct SpectrumWorld {
 // back the measured disc (geometric albedo 2/3 of it).
 struct SpectrumColours {
     std::array<double, 3> zone{}, belt{}, pole{}, storm{};
+    std::array<double, 3> clear{};   // the water family's: its gas with no cloud in it
 };
 
 // Whether a cloud family has a physical model: all eight families

@@ -48,7 +48,7 @@ const std::vector<Preset> &presets()
         {"veiled.acid", "A furnace under white acid cloud, like Venus.",
          "[body]\nradius_km = 6050\ndensity = 5.24\nrotation_hours = 2800\ntidally_locked = false\n[star]\ninsolation = 1.9\n"
          "[composition]\natmosphere = \"co2\"\natmosphere_bar = 92\n"},
-        {"veiled.steam", "Seas boiled into a deep, bright steam atmosphere.",
+        {"veiled.steam", "Seas boiled into a deep steam sky, white cloud with blue gaps.",
          "[body]\nradius_km = 6400\ndensity = 5.5\ntidally_locked = false\n[star]\ninsolation = 2.6\n"
          "[composition]\natmosphere_bar = 1\nwater = 2.7\n"},
         {"veiled.subneptune", "A rocky core under a deep hydrogen sky, between Earth and Neptune.",

@@ -65,6 +65,11 @@ int main()
         std::printf("%-8s disc %.3f %.3f %.3f  under methane %.3f %.3f %.3f\n", "steam", s[0], s[1], s[2], m[0], m[1], m[2]);
         check(std::abs(s[0] / s[1] - 1) < 0.06 && std::abs(s[2] / s[1] - 1) < 0.06, "steam's cloud white");
         check(m[0] < 0.9 * m[1], "cloud under methane blue-green");
+        steam.haze = 0.08, steam.air.vapour = 1;   // steam_gaps_are_blue, under cloud that stays white
+        const auto v = spectrum_colours(steam, "water");
+        std::printf("%-8s clear %.3f %.3f %.3f\n", "steam", v.clear[0], v.clear[1], v.clear[2]);
+        check(v.clear[2] > 1.5 * v.clear[1] && v.clear[1] > 2 * v.clear[0], "clear steam blue");
+        check(v.zone[0] > 0.9 * v.zone[2] && v.belt[2] > 1.2 * v.belt[0], "steam's cloud white, its gaps blue");
     }
     auto vd = spectrum_disc_rgb(venus, "sulfuric");
     std::printf("%-8s disc %.3f %.3f %.3f  p_V %.3f\n", "venus", vd[0], vd[1], vd[2], lum(vd));

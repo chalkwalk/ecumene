@@ -14,6 +14,7 @@
 #include "core/star.hpp"
 #include "core/glow.hpp"
 #include "flow/giant.hpp"
+#include "flow/spectrum.hpp"
 #include "flow/look.hpp"
 #include "flow/sim.hpp"
 #include "rock/rocky.hpp"
@@ -188,7 +189,7 @@ BakedWorld bake_giant(Device &device, const World &world, int size, const BakeOp
 }
 
 // A deck of uniform haze over the whole world.
-BakedWorld plain_veil(int size, double haze_share, const double *clear)
+BakedWorld plain_veil(int size, double haze_share, const double *clear, double gas_albedo = VEIL_ALBEDO_GAS)
 {
     BakedWorld v;
     v.size = size;
@@ -197,7 +198,7 @@ BakedWorld plain_veil(int size, double haze_share, const double *clear)
     for (int k = 0; k < 3; k++)
         c[k] = clear[k] + (VEIL_HAZE[k] - clear[k]) * haze_share;
     lum = 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2];
-    const double albedo = VEIL_ALBEDO_GAS + (VEIL_ALBEDO_HAZE - VEIL_ALBEDO_GAS) * haze_share;
+    const double albedo = gas_albedo + (VEIL_ALBEDO_HAZE - gas_albedo) * haze_share;
     v.albedo.resize(n * 4);
     v.normal.resize(n * 4);
     v.orm.resize(n * 4);
@@ -437,6 +438,7 @@ flow::GiantDescription giant_description(const World &world, bool derive)
         d.air.molar_mass = e * h2.molar_mass + (1 - e) * air_molar_mass(world);
         d.air.rayleigh = e + (1 - e) * own / h2.rayleigh;
         d.air.methane = gas.name == std::string("ch4") ? (1 - e) * (1 - steam) : 0;
+        d.air.vapour = (1 - e) * vapour_share(world);
         d.air.organic = e + (1 - e) * (1 - steam) * (1 - gas.oxidises / 2.0);
     }
     return d;
@@ -484,17 +486,30 @@ BakedWorld bake_world(Device &device, const World &given, int size, const BakeOp
         if (env > 0)
             std::fprintf(stderr, "%s: hydrogen envelope %.2f\n", world.name.c_str(), env);
         if (visible < VEIL_SKIPPED_ABOVE) {
-            const double *veil = steam_share(world) > 0.5 ? gas_of("h2o").veil : gas_of(world).veil;
+            // The sky with no cloud in it: the gas's own colour, and deep steam's from its spectrum.
+            std::array<double, 3> veil;
+            double veil_albedo = VEIL_ALBEDO_GAS;
+            std::copy(gas_of(world).veil, gas_of(world).veil + 3, veil.begin());
+            if (const double vapour = vapour_share(world); vapour > 0) {
+                flow::SpectrumWorld sky{mean_surface_k(physical(world, "star.insolation"), 0), surface_gravity(world),
+                                        physical(world, "body.radius_km"), 0, {0, 18, 1, 0, 0, 1}};
+                sky.air.rayleigh = gas_of("h2o").rayleigh / gas_of("h2").rayleigh;
+                const auto clear = flow::spectrum_colours(sky, "water").clear;
+                for (std::size_t c = 0; c < 3; c++)
+                    veil[c] += (clear[c] - veil[c]) * vapour;
+                const double lum = 0.2126 * clear[0] + 0.7152 * clear[1] + 0.0722 * clear[2];
+                veil_albedo += (lum - veil_albedo) * vapour;
+            }
             bool flow = (is_giant(world) || env > 0 || deck_weight(world) > 0) && visible < DECK_SKIPPED_ABOVE;
             BakedWorld deck = flow ? bake_giant(device, world, size, options)
-                                   : plain_veil(size, vis.haze_share, veil);
+                                   : plain_veil(size, vis.haze_share, veil.data(), veil_albedo);
             // Under a thin envelope what is seen over the ground is mostly
             // the air's own veil, as with none: the deck comes in by its share.
             const double by_deck = env > 0 && !is_giant(world)
                                        ? std::max(env / (1 - visible), smooth01(deck_weight(world) / 0.1))
                                        : 1.0;
             if (flow && by_deck < 1)
-                compose(deck, plain_veil(size, vis.haze_share, veil), by_deck);
+                compose(deck, plain_veil(size, vis.haze_share, veil.data(), veil_albedo), by_deck);
             if (env < 1)
                 redden_glow(out, tau, vis.haze_share, visible / (1 - env));
             if (options.bake_down) {

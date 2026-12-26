@@ -260,6 +260,8 @@ struct Palette {
     // How much the haze key brightens the map's mean (new_planet.py: 0.4); the
     // spectrum model's mean already has its haze, and is not capped at 0.72.
     double haze_bright = 0.4, bond_cap = 0.72;
+    RGB clear = {0, 0, 0};   // native water: its gas without cloud
+    double clear_bright = 0; // the same, as an albedo
 };
 
 RGB rgb(const char *hex);
@@ -295,6 +297,8 @@ Palette physical_palette(const Family &f, const SpectrumWorld &w)
     SpectrumColours c = spectrum_colours(w, f.name);
     p.zone = encode_srgb(c.zone), p.belt = encode_srgb(c.belt);
     p.pole = encode_srgb(c.pole), p.storm = encode_srgb(c.storm);
+    p.clear = encode_srgb(c.clear);
+    p.clear_bright = 0.2126 * c.clear[0] + 0.7152 * c.clear[1] + 0.0722 * c.clear[2];
     p.haze = {1, 1, 1};   // the model has the haze in it
     // the map's mean: the disc's mix of zones and belts, as a plane albedo
     std::array<double, 3> disc = spectrum_disc_rgb(w, f.name);
@@ -862,7 +866,9 @@ GiantOptions Derivation::run()
         // The hottest place lies east of noon, less so the faster the gas cools
         // (the hotter it is); degrees, ours.
         const double cools = std::clamp((d("temperature") - 700) / 1300, 0.0, 1.0);
-        conf.push_back({"day-night", fmt("%.3f", d("day_night")) + ":" + fmt("%.1f", 40 - 28 * cools)});
+        conf.push_back({"day-night", fmt("%.3f", d("day_night")) + ":" + fmt("%.1f", (40 - 28 * cools) * (1 - 0.6 * air_.vapour))});   // thick steam takes its light high up, and cools fast
+        if (!compat_ && air_.vapour > 0 && fam->name == std::string("water"))
+            conf.push_back({"day-colours", hex(fam->clear) + ":" + hex(fam->zone) + ":" + fmt("%.3f", air_.vapour)});
     }
     if (d("storm_life") > 0)
         conf.push_back({"storm-life", s("storm_life")});
@@ -897,6 +903,8 @@ GiantOptions Derivation::run()
     // new_planet.py's NAME.lab
     out.look.bond = compat_ ? std::min(0.72, fam->bond * (1 + 0.4 * haze))
                             : std::min(fam->bond_cap, fam->bond * (1 + fam->haze_bright * haze));
+    if (!compat_ && air_.vapour > 0 && fam->name == std::string("water"))   // steam's day side is half the world, less its evening
+        out.look.bond += 0.4 * d("day_night") * air_.vapour * (fam->clear_bright - out.look.bond);
     out.look.veiled = fam->veiled;
     out.look.y_wave = d("y_wave");
     out.look.cirrus = d("cirrus") > 0.02 ? 4 - 2 * d("cirrus") : 0.0;
@@ -1032,6 +1040,10 @@ void apply_options(const std::string &options, SimParams &p)
             auto v = tuples(next(), 2);
             p.dayNight = p.solverParams.dayNight = v[0][0];
             p.hotEastDeg = v[0][1];
+        } else if (a == "--day-colours") {
+            const std::string s = next();
+            parse_hex(s.substr(0, 6), p.dayColour), parse_hex(s.substr(7, 6), p.nightColour);
+            p.dayColour[3] = p.nightColour[3] = std::stof(s.substr(14));
         } else if (a == "--veil") {
             auto v = tuples(next(), 2);
             p.veil = v[0][0];

@@ -221,6 +221,7 @@ void Sim::step(int substeps)
     u.day_night = p.dayNight;
     u.hot_x = std::cos(p.hotEastDeg * kPi / 180);
     u.hot_z = -std::sin(p.hotEastDeg * kPi / 180);   // east of +X is -Z
+    std::copy(p.dayColour, p.dayColour + 4, u.day_colour), std::copy(p.nightColour, p.nightColour + 4, u.night_colour);
     u.cloud_diffuse = p.cloudDiffuseTime > 0 ? 1 / p.cloudDiffuseTime : 0.0f;
 
     Bindings b;

@@ -222,6 +222,23 @@ void gases()
     const World hot = settled(air("n2", 1, 4, 6371, 9.81, 3)), twice = settled(hot);
     CHECK(steam_share(hot) > 0.9 && hot.numbers.at("composition.water") < 0.3 && twice.numbers == hot.numbers);
     CHECK(mean_surface_k(hot) > 1000 && derive_giant_family(hot) == "water" && deck_weight(hot) > 0.9);
+    // seas_run_away: past about 1.3 Suns a spinning sea world's go up as steam, all of them; a slow or nearly dry world keeps its longer
+    auto sea = [&](double s, double hours, double km) {
+        World w = air("n2", 1, s, 6371, 9.81, km);
+        w.numbers["body.rotation_hours"] = hours;
+        return settled(w);
+    };
+    CHECK(steam_share(sea(1.2, 24, 3)) == 0 && steam_share(sea(1.5, 24, 3)) > 0.95 && steam_share(sea(1.5, 2000, 3)) == 0);
+    CHECK(steam_share(sea(1.6, 24, 0.05)) == 0 && steam_share(sea(2.1, 24, 0.05)) > 0.5);
+    for (double s = 1; s < 4; s *= 1.02) {   // no sea under a furnace
+        const World w = sea(s, 24, 3);
+        CHECK(w.numbers.at("composition.water") == 0 || mean_surface_k(w) < 420);
+    }
+    // steam_clouds_by_night: a locked world's day side clears; one that turns has no lasting day side
+    World still = air("n2", 1, 3, 6371, 9.81, 3);
+    CHECK(derive_giant_knobs(settled(still)).count("day_night") == 0);
+    still.flags["body.tidally_locked"] = true;
+    CHECK(derive_giant_knobs(settled(still)).at("day_night") > 0.9);
     // greenhouse_has_a_ceiling: hot steam's ground melts, and stops there
     CHECK(mean_surface_k(settled(air("co2", 1.7, 300, 14078, 37.9, 2.1))) < 2000 && mean_surface_k(air("h2o", 900, 10)) > 1500);
     CHECK(settled(air("n2", 1, 1, 6371, 9.81, 3)).numbers.count("air.steam_bar") == 0);

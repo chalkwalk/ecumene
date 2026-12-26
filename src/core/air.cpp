@@ -143,6 +143,21 @@ double steam_share(const World &w)
     return bar > 0 ? number(w, STEAM, 0) / bar : 0;
 }
 
+double vapour_share(const World &w)
+{
+    const double steam = steam_share(w);
+    return steam + (1 - steam) * (gas_of(w).name == std::string("h2o"));
+}
+
+double runaway_insolation(const World &w)
+{
+    const double sea = smooth01(number(w, "composition.water", 0) / 1.0);   // a kilometre covers most of a world
+    const double days = std::abs(spin(w).rotation_h) / 24;
+    // From a few days' spin to two months' (the paper's slow worlds turn in 60 to 128 days); 1.6 rounded, ours.
+    const double slow = smooth01(std::log(std::max(days, 0.01) / 3) / std::log(20.0));
+    return (1.8 - 0.5 * sea) * (1 + 0.6 * slow);
+}
+
 double clear_tau(const World &w)
 {
     const double bar = physical(w, "composition.atmosphere_bar"), steam = number(w, STEAM, 0);
@@ -230,10 +245,15 @@ World settled(const World &given)
     if (w.numbers.count(STEAM) || water <= 0 || !w.numbers.count("body.radius_km") || is_giant(w))
         return w;
     // The same span over which the climate layer fades (climate_weight).
-    const double up = smooth01((mean_surface_k(w) + brine_shift_k(w) - 340) / 40);
+    const double lit = physical(w, "star.insolation") / runaway_insolation(w);
+    double up = std::max(smooth01((mean_surface_k(w) + brine_shift_k(w) - 340) / 40), smooth01((lit - 1) / 0.1));
     if (up <= 0)
         return w;
-    const double steam = std::min(up * water * 10 * surface_gravity(w), 1000.0);   // 1 km of water at 9.81 m/s^2 weighs 98 bar
+    auto weighs = [&] { return std::min(up * water * 10 * surface_gravity(w), 1000.0); };   // 1 km of water at 9.81 m/s^2 weighs 98 bar
+    // What has gone up warms what has not: no sea lasts under that (a runaway).
+    if (mean_surface_k(physical(w, "star.insolation"), physical(w, "composition.atmosphere_bar"), gas_of(w), surface_gravity(w), weighs()) > 420)
+        up = 1;
+    const double steam = weighs();
     w.numbers["composition.water"] = water * (1 - up);
     w.numbers["composition.atmosphere_bar"] = physical(w, "composition.atmosphere_bar") + steam;
     w.numbers[STEAM] = steam;

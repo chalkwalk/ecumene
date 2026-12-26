@@ -66,6 +66,23 @@ and summaries, not in full, except where a figure is given.
   dry planets. *Astrobiology* 11(5), 443-460. A land planet freezes over at 77 % of the
   Sun's light, a sea planet at 90 %: less water for cloud, snow and ice. Read as a summary:
   the sea share the snow and cloud fade below (climate.cpp) is ours.
+- Kodama, T. et al. (2018). Dependence of the onset of the runaway greenhouse effect on the
+  latitudinal surface water distribution of Earth-like planets (arXiv:1801.07202). Seas run
+  away at about 1.3 Suns on a sea world, 1.8 on the driest. Read as a summary: what water
+  counts as which (`runaway_insolation`, air.cpp) is ours.
+- Yang, J. et al. (2014). Strong dependence of the inner edge of the habitable zone on
+  planetary rotation rate (arXiv:1404.4992). Slow spinners are shaded by their noon clouds.
+  Read as a summary: the factor, 1.6 at two months a turn, is ours.
+- Turbet, M. et al. (2021). Day-night cloud asymmetry prevents early oceans on Venus but not
+  on Earth. *Nature* 598, 276-280 (arXiv:2110.08801). Under steam, cloud gathers on the
+  night side and the day side clears. Read as a summary.
+- Chaverot, G. et al. (2023). First exploration of the runaway greenhouse transition with a
+  GCM (arXiv:2309.05449). A bar of steam already carries a thick deck of cloud, mostly by
+  night. Read as a summary: the cloud's depth in derive.cpp is ours.
+- Bird, R. E. and Riordan, C. (1986), SPECTRL2, its table read in pvlib's source
+  (`pvlib/spectrum/spectrl2.py`). Water vapour's absorption at 593, 690 to 710 and 718 to
+  740 nm (`steam_per_cm`, spectrum.cpp). It has none between, being made for Earth's sky: the
+  weak bands and wings there are our rounded guesses, and they set how blue deep steam is.
 - Boukrouche, R., Lichtenberg, T. and Pierrehumbert, R. (2021). Beyond runaway: initiation
   of the post-runaway greenhouse state on rocky exoplanets. *ApJ* 919, 130
   (arXiv:2107.14150). Hot ground under steam radiates through the air's windows; past
