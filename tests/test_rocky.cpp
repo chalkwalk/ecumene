@@ -119,6 +119,15 @@ void life_tests(Device &device, const std::string &worlds)
     std::fprintf(stderr, "life: plants' share of ice-free land, Earth %.3f, cold %.3f\n", open_plants(earth), open_plants(cold));
     CHECK(sc.climate_mean_k < 275 && open_plants(cold) > 0.3);
     CHECK(plant_luminance(cold) < plant_luminance(earth));
+    // bedded_rock: sea beds and half the mountain belts lie in beds; most other rock doesn't.
+    double rock = 0, bedded = 0;
+    for (std::size_t t = 0; t < earth.detail.size() / 4; t++) {
+        const double share = earth.detail2[t * 4 + 3];
+        CHECK(share >= 0 && share <= 1);
+        rock += earth.detail[t * 4], bedded += earth.detail[t * 4] * share;
+    }
+    std::fprintf(stderr, "life: %.2f of Earth's bare rock lies in beds\n", bedded / rock);
+    CHECK(bedded > 0.15 * rock && bedded < 0.65 * rock);
     // life_hot
     CHECK(sh.climate_mean_k > 315 && sh.plant_share > 0.05);
     CHECK(plant_luminance(hot) > plant_luminance(earth));

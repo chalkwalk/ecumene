@@ -516,6 +516,9 @@ the base layout saying which material is where. A game samples the tiles at a
 multiple of the base coordinates, blends them by the mask, and fades them with
 distance. The blend is a few lines in any engine, given in `docs/conventions.md`.
 
+Rock has two tiles, broken rock and bedded rock, mixed where the world's history
+laid sediment down or folded it into mountains.
+
 ## 9. The viewer
 
 Every review is a render in the viewer (`PRINCIPLES §1`), so the viewer is

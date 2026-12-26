@@ -38,6 +38,7 @@ int main()
         CHECK(unit_err < 0.01);
         CHECK(seam < 3 * inner + 0.01);
     }
+    CHECK(a.normal[7] != a.normal[0] && a.albedo[7] != a.albedo[0]);   // bedded rock isn't broken rock
     // Wind works the soil where there is air: the Martian tile differs from the Moon's.
     DetailTiles c = make_detail_tiles(mars, 2.67, n);
     CHECK(c.normal[1] != a.normal[1]);

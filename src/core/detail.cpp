@@ -2,6 +2,8 @@
 // height field made by the process that shapes that material across orbital to
 // horizon scales, and an albedo/roughness modulation that goes with it:
 // - rock: ridged self-affine relief with warped strata/fractures, darker in hollows;
+// - strata: beds of harder and softer rock, cut into terraces that follow the
+//   ground's contours, each bed its own shade, gullies across them;
 // - soil: airless crater field at saturation equilibrium (N(>D) ~ 0.3 D^-2), or
 //   under air, domain-warped desert dune ergs, deflation flats and wadi grain;
 // - ice: airless warped tectonic fractures (cryo-shells), or under air,
@@ -25,7 +27,7 @@
 
 namespace ecumene {
 
-const char *const DETAIL_NAMES[DETAIL_TILES] = {"rock", "soil", "ice", "grass", "forest", "water", "cloud"};
+const char *const DETAIL_NAMES[DETAIL_TILES] = {"rock", "soil", "ice", "grass", "forest", "water", "cloud", "strata"};
 
 namespace {
 
@@ -296,6 +298,44 @@ DetailTiles make_detail_tiles(const World &world, double base_texel_km, int size
         finish_albedo(m, n, t.albedo[0]);
     }
 
+    // Strata (7): flat-lying beds the weather has cut down through. A bed shows
+    // where the worn surface passes its height, so its outcrop follows the
+    // contours; hard beds stand as steps, soft ones slope back, and gullies cross them.
+    {
+        constexpr int BEDS = 16;   // across the tile's relief
+        struct Bed {
+            double hard, tone, warm;
+        };
+        Rng rng(seed + 81);
+        std::array<Bed, 64> beds;
+        for (Bed &b : beds)
+            b = {rng.uniform(), rng.uniform(-1, 1), rng.uniform(-1, 1)};
+        Field h(n);
+        std::vector<double> m(px * 4);
+        for (int j = 0; j < n; j++)
+            for (int i = 0; i < n; i++) {
+                double x, y;
+                xy(i, j, x, y);
+                const double wx = x + 0.04 * fbm(seed + 82, 3, 4, 0.5, x, y), wy = y + 0.04 * fbm(seed + 83, 3, 4, 0.5, x, y);
+                const double ux = wx - std::floor(wx), uy = wy - std::floor(wy);
+                const double gully = std::exp(-std::pow(fbm(seed + 84, 6, 5, 0.55, ux, uy) / 0.10, 2));
+                const double ground = 0.5 + 0.45 * fbm(seed + 85, 3, 6, 0.47, ux, uy) - 0.05 * gully;
+                const double at = std::clamp(ground, 0.0, 1.0) * BEDS + 8, k = std::floor(at), up = at - k;
+                const Bed &b = beds[std::size_t(k)], &over = beds[std::size_t(k) + 1];
+                // A hard bed: a flat bench, then a cliff at its top; a soft one nearly an even slope.
+                const double cliff = smooth01((up - 0.65) / 0.35);
+                h.at(i, j) = (k + up * (1 - 0.8 * b.hard) + 0.8 * b.hard * cliff) / BEDS + 0.006 * fbm(seed + 86, 16, 5, 0.6, x, y);
+                const double edge = smooth01((up - 0.90) / 0.10);   // over into the next bed within a texel or two
+                const double shade = b.tone + edge * (over.tone - b.tone), warm = b.warm + edge * (over.warm - b.warm);
+                const double tone = std::max(1.0 + 0.30 * shade - 0.20 * b.hard * cliff * (1 - edge) + 0.16 * fbm(seed + 87, 8, 6, 0.6, x, y) - 0.12 * gully, 0.1);
+                const std::size_t q = (std::size_t(j) * std::size_t(n) + std::size_t(i)) * 4;
+                m[q] = tone * (1 + 0.07 * warm), m[q + 1] = tone, m[q + 2] = tone * (1 - 0.07 * warm);
+                m[q + 3] = 1.0 + 0.06 * shade;
+            }
+        finish(h, 0.45, t.normal[7]);
+        finish_albedo(m, n, t.albedo[7]);
+    }
+
     // Soil / desert / regolith (1).
     {
         Field h(n);
@@ -556,11 +596,11 @@ DetailTiles make_detail_tiles(const World &world, double base_texel_km, int size
 }
 
 void write_detail_tiles(const DetailTiles &tiles, const std::string &prefix, const std::string &sep,
-                        std::vector<std::string> &files)
+                        std::vector<std::string> &files, int count)
 {
     const std::size_t px = std::size_t(tiles.size) * std::size_t(tiles.size);
     auto byte = [](double v) { return uint8_t(std::lround(std::clamp(v, 0.0, 1.0) * 255.0)); };
-    for (int m = 0; m < DETAIL_TILES; m++) {
+    for (int m = 0; m < count; m++) {
         const std::string stem = prefix + "detail" + sep + DETAIL_NAMES[m] + sep;
         std::vector<uint8_t> a(px * 4), nrm(px * 3);
         for (std::size_t t = 0; t < px * 4; t++)

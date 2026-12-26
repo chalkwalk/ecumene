@@ -88,12 +88,12 @@ and for engines that want it; the cube faces are the primary output.
 | `air_*` | as the surface's maps | as the surface's maps | Optional, a rocky world under air (a veil, or a giant's deck over a sub-Neptune): the air as its own layer, `NAME_air_albedo_FACE` and so on (albedo, normal, orm, and height, clouds, emission where it has them). `_world.json`'s `air` entry gives its `cover`, 1 - the surface's visibility: seen = surface x (1 - cover) + air x cover, the surface's clouds thinned by 1 - cover. `--bake-down` composes it into the surface maps instead and writes no `air_*` |
 
 | `detail_mask` | 8-bit linear RGBA | linear RGBA | Rocky worlds: how much of each texel each detail tile continues, R rock, G soil (regolith, desert sand), B ice and snow, A grass (steppe, savanna, tundra) |
-| `detail_mask2` | 8-bit linear RGB | linear RGB | Rocky worlds: continuation of `detail_mask`, R forest, G open water, B clearcoat (smooth bare ice, liquid water, lava glass; snowy ice stays 0). The six material channels sum to 1 everywhere except open lava |
+| `detail_mask2` | 8-bit linear RGBA | linear RGBA | Rocky worlds: continuation of `detail_mask`, R forest, G open water, B clearcoat (smooth bare ice, liquid water, lava glass; snowy ice stays 0), A how much of `detail_mask`'s rock lies in beds (sediment, and about half of a mountain belt: the `strata` tile; the rest, broken lava and crystalline rock, the `rock` tile). A shader that ignores A draws all rock as `rock`. The six material channels sum to 1 everywhere except open lava |
 | `state` | 8-bit sRGB RGB | sRGB RGB | Optional, only with `--state`, a rocky world whose history ran; for review, not for renderers: RGB the rock's kind (basement 0.55 0.45 0.45, highland 0.85 0.85 0.8, basalt 0.2 0.2 0.25, arc 0.8 0.35 0.15, metamorphic 0.55 0.3 0.6, sedimentary 0.85 0.7 0.4, ice 0.7 0.85 1), times 0.6 + 0.4 exp(-age / 1 Gyr) |
 
 **Detail tiles** carry a world below its base map's texel, for close range
-(`DESIGN.md §8`). Each surface material (`rock`, `soil`, `ice`, `grass`, `forest`, `water`)
-and the `cloud` layer has a tileable `1024 x 1024` tile: `albedo` RGBA, the base colour times `2 x rgb` (0.5 changes
+(`DESIGN.md §8`). Each surface material (`rock`, `soil`, `ice`, `grass`, `forest`, `water`),
+`strata` (bedded rock) and the `cloud` layer has a tileable `1024 x 1024` tile: `albedo` RGBA, the base colour times `2 x rgb` (0.5 changes
 nothing; each tile's mean is 0.5), A the roughness likewise (the cloud tile's RGB is a
 density, mean 0.5); `normal` RGB as `n * 0.5 + 0.5`, in the tile's own frame. The tile is
 laid over each cube face in layers of 2, 3, 4, 6, 9, 13, 19, 28, 41, 60, 88, 129, 190, 279
@@ -109,14 +109,19 @@ the base map holds there. The blend:
                         the finest stays 1 once magnified
     for each layer:     a = g[i] / max(sum g, 1)
                         P = p * reps[i] / 2, turned by 1.1 + 2.399 i radians and shifted in each plane
-                        t = sum over materials 0..5 of mask[m] * triplanar(tile[m], P), plus (1 - sum mask) * 0.5
+                        t = sum over materials 0..5 of mask[m] * triplanar(tile[m], P), plus (1 - sum mask) * 0.5,
+                            with mask[rock] times (1 - mask2.a) where strata is used
+                        s = g[i]^4 / max(sum g^4, 1)       (strata's own, sharper crossfade: beds averaged
+                                                            over several turned layers stop being beds)
+                        t += mask[rock] * mask2.a * mix(0.5, triplanar(strata, P), s / a), its slopes by s / a too
                         albedo *= mix(1, 2 * t.rgb, a); roughness *= mix(1, 2 * t.a, a)
                         normal bends by a * the tiles' slopes, laid along the ground
     clouds:             cover -= a * 1.4 * (0.5 - density) * (1 - 0.75 cover), tops bent likewise
 
 Triplanar: the x plane reads (P.y, P.z), y reads (P.x, P.z), z reads (P.x, P.y), weighted by
 |normal|^8. SNIS's `--snis` export writes `detail` premultiplied (RGB rock, soil and ice as
-shares of A = rock + soil + ice + grass) and `detail2` unpremultiplied RGB (R forest, G water).
+shares of A = rock + soil + ice + grass) and `detail2` unpremultiplied RGB (R forest, G water,
+B clearcoat); it has no strata yet.
 
 **Normals** are in a tangent space tied to the globe, not to faces, so they are
 the same in every layout: X east, Y north, Z up (out of the surface). This is the

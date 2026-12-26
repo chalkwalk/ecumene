@@ -20,7 +20,7 @@ layout(std430, set = 0, binding = 3) readonly buffer More { vec4 more[]; };     
 layout(std430, set = 0, binding = 4) readonly buffer Flood { vec4 flood[]; };      // x: moisture, y: rivers, z: nitrogen sheet, w: its troughs
 layout(std430, set = 0, binding = 5) readonly buffer Climate { vec4 climate[]; };  // x: K warmer, y: rain's factor, z: monsoon rain (rock_moisture.comp)
 layout(std430, set = 0, binding = 6) readonly buffer ClimateTable { vec4 ctable[]; };
-layout(std430, set = 0, binding = 7) readonly buffer Lakes { vec4 lake[]; };      // z: how fresh the lava there is, 1 new to 0 weathered or none, w: packed bytes, that flow's own tone, how basaltic the bedrock is, how sedimentary, 0x3f where those are known (0x3e: no history); x: a crater lake's surface, km (-1e30: none); y: an old sea's depth where its salt shows, km
+layout(std430, set = 0, binding = 7) readonly buffer Lakes { vec4 lake[]; };      // z: how fresh the lava there is, 1 new to 0 weathered or none, w: packed bytes, that flow's own tone, how basaltic the bedrock is, how sedimentary, 0x30 where those are known (0x20: no history) plus how far it is a folded belt, 0 to 15; x: a crater lake's surface, km (-1e30: none); y: an old sea's depth where its salt shows, km
 #include "climate_table.glsl"
 layout(set = 1, binding = 0, rgba32f) uniform writeonly image2D uAlbedo;
 layout(set = 1, binding = 1, rgba32f) uniform writeonly image2D uNormal;
@@ -175,7 +175,13 @@ float lava_tone(uint i) { return unpackUnorm4x8(floatBitsToUint(lake[i].w)).x; }
 vec3 bedrock(uint i)
 {
     uint bits = floatBitsToUint(lake[i].w);
-    return vec3(unpackUnorm4x8(bits).yz, (bits >> 24) == 0x3fu ? 1.0 : 0.0);
+    return vec3(unpackUnorm4x8(bits).yz, (bits >> 28) == 3u ? 1.0 : 0.0);
+}
+// How far it is a mountain belt, raised where plates met: 0..1, of 16 steps.
+float folded_belt(uint i)
+{
+    uint bits = floatBitsToUint(lake[i].w);
+    return (bits >> 28) == 3u ? float((bits >> 24) & 15u) / 15.0 : 0.0;
 }
 
 vec3 climate_colour(vec3 d, uint i, float grain, float steep)
@@ -726,7 +732,7 @@ void main()
 
     // The detail tiles' masks: how much of the texel each tile continues.
     // Mask 1: rock, soil (desert/regolith), ice/snow, grass (steppe/savanna/tundra).
-    // Mask 2: forest, water, clearcoat. Open melt takes none (the masks sum to less than 1 there).
+    // Mask 2: forest, water, clearcoat, strata (a share of the rock). Open melt takes none (the masks sum to less than 1 there).
     float crust = uHeatOn * melt(d, i);
     float ice = clamp(max(g_ice * (1.0 - uClimate), uClimate * g_snow), 0.0, 1.0);
     float rocky_patch = (1.0 - uClimate) * (1.0 - marks[i].x) * (1.0 - 0.6 * uDust) * smooth01((reg - 0.35) / 0.35);
@@ -750,5 +756,13 @@ void main()
                                    0.22 * sea_ice_w), 0.65 * marks[i].w * uSulfur), 0.85 * g_open * uHeatOn),
                        0.0, 1.0);
     imageStore(uDetail, t.xy, mask1);
-    imageStore(uDetail2, t.xy, vec4(forest_w, water_w, coat, 0.0));
+    // Of what is rock, how much was laid down in beds: the history's own,
+    // its edges frayed; and about half of a mountain belt, whose folded sea
+    // beds and crystalline core the history keeps as one rock. None in ice, and
+    // none where no history ran.
+    vec3 bed = bedrock(i);
+    float fray = fbm(d + vec3(5.3), 24.0, 4, 0.55);
+    float strata = max(bed.z * smooth01((bed.y - 0.5 + 0.35 * fray) / 0.3 + 0.5), folded_belt(i) * smooth01(fray / 0.3 + 0.5)) *
+                   (1.0 - smooth01(uIce / 0.5));
+    imageStore(uDetail2, t.xy, vec4(forest_w, water_w, coat, strata));
 }

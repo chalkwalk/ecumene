@@ -354,7 +354,7 @@ std::vector<std::string> write_snis(const World &given, const BakedWorld &b, con
     {
         const DetailTiles tiles = make_detail_tiles(world, radius * 1.5707963267948966 / size, 1024,
                                                    cloud_tops ? DetailSurface::CloudTops : DetailSurface::Ground);
-        write_detail_tiles(tiles, stem + "-", "-", files);
+        write_detail_tiles(tiles, stem + "-", "-", files, DETAIL_MATERIALS + 1);   // the lab reads no strata yet
         t << "detail_km " << tiles.tile_km
           << "\ndetail_mask premultiplied: rgb rock soil ice, grass a-r-g-b; detail2 rgb: forest water clearcoat\n";
     }

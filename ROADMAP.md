@@ -23,7 +23,9 @@ Next:
       and are torn apart within about one turn (`stormEddies`, `shaders/advect.comp`).
       Round `2026-12-25-storm-insides`: new 7 of 7 (its questions did say to expect streaks).
 - [x] Ammonia-water worlds.
-- [ ] Detail tiles by rock kind.
+- [x] Detail tiles by rock kind: a `strata` tile for bedded rock beside `rock`, mixed by
+      `detail_mask2`'s alpha.
+- [ ] SNIS's lab reads no strata: its export and shader want it (another session works there).
 
 ---
 
@@ -54,7 +56,7 @@ looking different (`out/review-2026-12-24/REVIEW.md`). In its order, on branch `
       stay quiet worlds, with gaps in their belts and thin salt cloud. Judge giants at --size 256
       or more: small bakes are grainy.
 - [x] Surface colour from the rock state: crust iron, rust, space weathering on airless ground; limestone and
-      dark rock under air where the history laid them. Open: detail tiles by rock kind.
+      dark rock under air where the history laid them, and in the detail tiles.
 - [x] Methane seas, rain, rivers, frost and brown fallout (`composition.methane`)
 - [x] Nearly dry worlds no longer freeze over: snow and cloud need a sea to come from
 - [x] Caps of the air's own frost (N2, CO2, SO2); drawn airs settle to what can stay up
@@ -211,8 +213,8 @@ looking different (`out/review-2026-12-24/REVIEW.md`). In its order, on branch `
 
 ### Detail tiles
 
-- [ ] Tiles per material, continuing the surface models below the base texel
-- [ ] The mask and the blend, documented in `docs/conventions.md`
+- [x] Tiles per material, continuing the surface models below the base texel
+- [x] The mask and the blend, documented in `docs/conventions.md`
 - [ ] The viewer blends them, and the close-up on review sheets uses them
 
 ### Wet worlds

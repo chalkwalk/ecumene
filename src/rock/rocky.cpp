@@ -1880,18 +1880,20 @@ BakedWorld bake_rocky(Device &device, const RockyDescription &desc, int size, Ro
         // The bare rock's kind, where the history ran: how dark and basaltic, how
         // much laid down in water, softened over a texel or two. Packed beside
         // the lava's tone (a compute stage reads 8 buffers at most); the top
-        // byte says whether it is there and keeps the bits an ordinary number.
-        std::vector<float> dark(texels, 0.0f), laid_down(texels, 0.0f);
+        // byte says whether it is there, holds how far it is a folded belt in its
+        // low half, and keeps the bits an ordinary number.
+        std::vector<float> dark(texels, 0.0f), laid_down(texels, 0.0f), folded(texels, 0.0f);   // folded: a mountain belt's
         const bool kinds = ground.rock.size() == texels;
         if (kinds) {
             for (std::size_t t = 0; t < texels; t++) {
                 const Rock r = Rock(ground.rock[t]);
                 dark[t] = r == Rock::Basalt ? 1.0f : r == Rock::Arc ? 0.6f : 0.0f;
                 laid_down[t] = r == Rock::Sedimentary ? 1.0f : 0.0f;
+                folded[t] = r == Rock::Metamorphic ? 1.0f : 0.0f;
             }
             const Grid kg = make_grid(n, R);
             for (int pass = 0; pass < 2; pass++)
-                for (std::vector<float> *v : {&dark, &laid_down}) {
+                for (std::vector<float> *v : {&dark, &laid_down, &folded}) {
                     const std::vector<float> was = *v;
                     for (std::size_t t = 0; t < texels; t++) {
                         uint32_t nb[8];
@@ -1905,7 +1907,8 @@ BakedWorld bake_rocky(Device &device, const RockyDescription &desc, int size, Ro
         }
         for (std::size_t t = 0; t < texels; t++) {
             auto byte = [](float v) { return uint32_t(std::lround(std::clamp(v, 0.0f, 1.0f) * 255)); };
-            const uint32_t bits = byte(beds[t * 4 + 3]) | byte(dark[t]) << 8 | byte(laid_down[t]) << 16 | (kinds ? 0x3fu : 0x3eu) << 24;
+            const uint32_t bits = byte(beds[t * 4 + 3]) | byte(dark[t]) << 8 | byte(laid_down[t]) << 16 |
+                                  (kinds ? 0x30u | uint32_t(std::lround(std::clamp(folded[t], 0.0f, 1.0f) * 15)) : 0x20u) << 24;
             std::memcpy(&beds[t * 4 + 3], &bits, 4);
         }
         Buffer lake_buf(device, beds.size() * sizeof(float));

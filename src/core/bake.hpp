@@ -29,7 +29,7 @@ struct BakedWorld {
     std::vector<float> albedo, normal, height, orm;
     std::vector<float> clouds;      // optional: white high cloud, cover in alpha (empty: none)
     std::vector<float> detail;      // optional: detail tiles' mask 1: rock, soil, ice, grass (empty: none)
-    std::vector<float> detail2;     // optional: detail tiles' mask 2: forest, water (empty: none)
+    std::vector<float> detail2;     // optional: detail tiles' mask 2: forest, water, clearcoat, how much of the rock lies in beds (empty: none)
     std::vector<float> state;       // optional (BakeOptions::state): the rock's kind as a colour, darker the older (RGB
                                     // written; A, the regolith, kept in memory). Empty: not asked for, or no history
     std::vector<float> emission;    // optional: glow, linear RGB (A unused), in units of a white

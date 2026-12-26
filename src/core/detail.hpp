@@ -13,8 +13,9 @@
 namespace ecumene {
 
 constexpr int DETAIL_MATERIALS = 6;   // rock, soil, ice, grass, forest, water (weighted by detail_mask + detail_mask2)
-constexpr int DETAIL_TILES = 7;       // plus the cloud tile, for the cloud layer's edges and tops
-extern const char *const DETAIL_NAMES[DETAIL_TILES];   // rock, soil, ice, grass, forest, water, cloud
+constexpr int DETAIL_TILES = 8;       // plus the cloud tile, for the cloud layer's edges and tops, and strata:
+                                      // rock laid down in beds, detail_mask2's alpha of what detail_mask calls rock
+extern const char *const DETAIL_NAMES[DETAIL_TILES];   // rock, soil, ice, grass, forest, water, cloud, strata
 
 struct DetailTiles {
     int size = 0;          // texels a side; 0: none
@@ -46,6 +47,6 @@ DetailTiles make_detail_tiles(const World &world, double base_texel_km, int size
 // Writes PREFIX + "detail" SEP MATERIAL SEP {"albedo", "normal"} ".png" (albedo
 // RGBA, normal RGB as 0.5 + 0.5 n, both linear 8-bit), adding each to files.
 void write_detail_tiles(const DetailTiles &tiles, const std::string &prefix, const std::string &sep,
-                        std::vector<std::string> &files);
+                        std::vector<std::string> &files, int count = DETAIL_TILES);   // the first `count` of them
 
 }   // namespace ecumene
