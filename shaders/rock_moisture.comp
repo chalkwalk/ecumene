@@ -181,6 +181,30 @@ void main()
     float wind = smooth01(speed);   // calm where the cells meet: the ring alone
     float share = mix(around, 0.35 * around + 0.65 * fetch, wind);
     float moist = clamp(1.6 * share + 0.2, 0.0, 1.0) * mix(1.0, shadow, wind) * lift;
+    float a = abs(lat), H = uHadley, hemi = lat < 0.0 ? -1.0 : 1.0;
+    float ground = h_at(d) >= uSea ? 1.0 : 0.0;
+    float west_sea = sea_along(d, -east, 0.012, 9.0);
+    // Summer: round the western flank of the ocean's high the air comes off the
+    // warm sea on the equator's side, and before that from the east (Rodwell &
+    // Hoskins 2001): the wet summers of the eastern United States and of China,
+    // to leeward of a whole continent in the westerlies. Not where the sea lies
+    // to the west: that is the high's other flank, where the air sinks.
+    float summer = ground * (1.0 - uLocked) * smooth01((a - 0.6 * H) / 8.0) * smooth01((1.7 * H - a) / 12.0) * clamp(1.0 - 2.0 * west_sea, 0.0, 1.0);
+    if (summer > 0.0) {
+        vec3 q = d;
+        float wet = 0.0, weight_ = 0.0, wall = 0.0;
+        for (int k = 1; k <= 24; k++) {
+            vec3 e = normalize(cross(vec3(0.0, 1.0, 0.0), q));
+            float b = min(0.06 * float(k), 1.57);
+            q = normalize(q + 0.02 * (-hemi * cos(b) * cross(q, e) + sin(b) * e));
+            float wk = exp(-float(k) / 12.0);
+            wet += wk * sea_near(q, size);
+            weight_ += wk;
+            wall = max(wall, (h_between(q, size) - uSea) * exp(-float(k) / 25.0));
+        }
+        wet = clamp(1.6 * wet / weight_, 0.0, 1.0) * exp(-max(wall - here, 0.0));
+        moist += 0.75 * summer * wet * (1.0 - min(moist, 1.0));   // most of the year's rain is summer's: ours
+    }
     uint i = grid_index(t, size);
     flood[i].x = clamp(moist, 0.0, 1.0);
 
@@ -188,8 +212,7 @@ void main()
         climate[i] = vec4(0.0, 1.0, 0.0, 0.0);
         return;
     }
-    float a = abs(lat), H = uHadley, hemi = lat < 0.0 ? -1.0 : 1.0;
-    float west_sea = sea_along(d, -east, 0.012, 9.0), east_sea = sea_along(d, east, 0.012, 9.0);
+    float east_sea = sea_along(d, east, 0.012, 9.0);
     // The monsoon's inflow comes from the whole quarter toward the equator,
     // turning as it goes: one line of sight would rule a coast's shadow up its meridian.
     float equator_sea = 0.0;
@@ -197,7 +220,6 @@ void main()
         float b = radians(10.0 * float(k));
         equator_sea += sea_along(d, -hemi * cos(b) * north + sin(b) * east, 0.02, 12.0) / 9.0;
     }
-    float land = h_at(d) >= uSea ? 1.0 : 0.0;
     // The westerlies, from the Hadley cell's edge to near the pole.
     float westerly = smooth01((a - H) / 10.0) * smooth01((88.0 - a) / 10.0);
     float warm = 14.0 * (west_sea - around) * westerly - 5.0 * (1.0 - around) * westerly * smooth01((a - 1.5 * H) / 15.0);
@@ -206,10 +228,10 @@ void main()
     float cold = sub * west_sea * (1.0 - east_sea);
     float gulf = sub * east_sea * (1.0 - west_sea);
     warm += -4.0 * cold + 1.5 * gulf;
-    if (uGyre > 0.0 && land < 0.5)
+    if (uGyre > 0.0 && ground < 0.5)
         warm += gyre_k(d, north, a, H);
     float factor = (1.0 - 0.65 * cold) * (1.0 + 0.4 * gulf);
     // The monsoon: hot land, warm sea on its equator's side.
-    float monsoon = 0.55 * land * equator_sea * smooth01((a - 0.2 * H) / 6.0) * smooth01((1.2 * H - a) / 8.0);
+    float monsoon = 0.55 * ground * equator_sea * smooth01((a - 0.2 * H) / 6.0) * smooth01((1.2 * H - a) / 8.0);
     climate[i] = vec4(warm, factor, monsoon, cold);
 }

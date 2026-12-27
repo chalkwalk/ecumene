@@ -106,6 +106,28 @@ void monsoon(Device &device)
         }
     std::fprintf(stderr, "monsoon: moisture off its neighbours' mean by %.5f\n", bumps / count_);
     CHECK(bumps / count_ < 0.003);   // points counted wet or dry: 0.0037
+    // summer_wets_the_east: a continent in the westerlies, sea on its equator's side.
+    // Its east is wet inland, from the summer's flow round the ocean high's western
+    // flank (the eastern United States), its middle drier; alike in both hemispheres.
+    each_texel(n, [&](std::size_t t, const Vec3 &d, double) {
+        h[t] = std::abs(lon_deg(d)) < 50 && std::abs(lat_deg(d)) > 27 && std::abs(lat_deg(d)) < 75 ? 0.3f : -3.0f;
+    });
+    run(h);
+    const std::vector<float> e = flood.read<float>();
+    double east[2] = {}, middle[2] = {}, ne[2] = {}, nm[2] = {};
+    each_texel(n, [&](std::size_t t, const Vec3 &d, double) {
+        const double a = std::abs(lat_deg(d)), lon = lon_deg(d);
+        const int s = lat_deg(d) < 0;
+        if (std::abs(a - 38) < 2 && std::abs(lon - 38) < 3)
+            east[s] += e[t * 4], ne[s]++;
+        if (std::abs(a - 52) < 2 && std::abs(lon - 10) < 3)
+            middle[s] += e[t * 4], nm[s]++;
+    });
+    for (int s = 0; s < 2; s++)
+        east[s] /= ne[s], middle[s] /= nm[s];
+    std::fprintf(stderr, "moisture: a continent's east at 38 deg %.2f (south %.2f), its middle at 52 %.2f (%.2f)\n", east[0], east[1], middle[0], middle[1]);
+    CHECK(east[0] > 0.45 && east[0] > middle[0] + 0.2);   // 0.23 without the summer flow
+    CHECK(std::abs(east[0] - east[1]) < 0.03);
     // no_comb_past_islands: a strip of land narrower than the steps, in the
     // westerlies' sea. Its lee is warmed and cooled evenly, however the steps fall on it.
     each_texel(n, [&](std::size_t t, const Vec3 &d, double) {
