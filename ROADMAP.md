@@ -278,8 +278,15 @@ looking different (`out/review-2026-12-24/REVIEW.md`). In its order, on branch `
         Amazon, Congo and Borneo forests; bare desert finds 0.54 of the land under 250 mm
         (0.18 of the rest is bare). Ground over 2.5 km finds 0.35 of Earth's (chance 0.08),
         but it is twice as common as Earth's; heights over all land only r 0.19. Wrong:
-    - [ ] the wet middle latitudes' east sides are dry and bare (US east, SE China), and
-          Europe: the worst of it, and every world's, not Earth's alone
+    - [x] the wet middle latitudes' east sides were dry and bare, and Europe: summer's flow
+          round the ocean highs now wets the east (US east 474 to 831 mm, measured 1262),
+          and rain is set against evaporation at the place's own temperature (forest on
+          the Alps 0.30 to 0.69, Urals 0.01 to 0.54, Europe 0.13 to 0.27)
+    - [ ] SE China is still 0.35 bare; southern Brazil and Japan too dry (338 mm for 1830,
+          785 for 1837)
+    - [ ] the Gobi gets four times its rain and is part forest. Tried: inland air outside the
+          tropics recycling less rain. No cure: it dries Siberia as much (r 0.556 to 0.565,
+          the typical factor off 1.88 to 1.93)
     - [ ] no Rockies, Alps or Ethiopian highland: ranges of boundaries gone or
           moved since, and a plume under a plate, which plates don't have
     - [ ] too much high ground (Iran and Arabia, SE China, India)

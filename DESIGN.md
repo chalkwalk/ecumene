@@ -420,7 +420,8 @@ whole surface.
   (`rock_moisture.comp`) move the rain off its band's.
 - **Rain and biomes**: rain's belts from the circulation, its total limited by
   energy and by what the air holds (a cold world is dry, a hot one wet in the
-  tropics and dry beyond); wetness is rain against evaporation's demand.
+  tropics and dry beyond); wetness is rain against evaporation's demand at the place's own temperature, so cool
+  land needs less rain for its forest; summer brings the warm sea's air to continents' eastern sides.
   Where the model runs the rain's pattern is squared, its total kept, so dry air
   makes deserts; plants' cover is whole from ~650 mm a year.
   Rain and temperature set biomes; biomes set surface colour, with

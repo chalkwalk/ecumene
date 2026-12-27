@@ -1,6 +1,6 @@
 // The climate model's table (src/rock/climate.*, laid out in src/rock/rocky.cpp):
 // per band, CLIMATE_STEPS rows of the band's temperature through the year, then
-// (mean K, ice, rain, demand over Earth's), then (warmest K, coldest K, a lasting
+// (mean K, ice, rain, 0), then (warmest K, coldest K, a lasting
 // ice sheet 0/1, 0). After the bands, the same climate on a map: a cube of
 // 6 x CLIMATE_MAP_N squared, each (the year's mean K, the season's, the warmest,
 // a lasting ice sheet 0/1), at the sea's level; and a second such cube, (the part

@@ -219,9 +219,11 @@ vec3 climate_colour(vec3 d, uint i, float grain, float steep)
     // Coastal river deltas & fertile alluvial floodplains where warm rivers meet the sea.
     float delta = smooth01((0.35 - above_sea) / 0.30) * smooth01(river / 0.22) * smooth01((T - 270.0) / 8.0);
     float uneven = 1.0 + 0.4 * fbm(d, 4.0, 5, 0.55);
-    // Against the demand: a hotter world loses its rain faster (the model's
-    // evaporation, over Earth's at this latitude).
-    float demand = uModel > 0.5 ? max(model_row(lat, CLIMATE_STEPS).w, 0.05) : 1.0;
+    // Against the demand: what the air would evaporate at the place's own
+    // temperature (evaporative_demand in climate.cpp), over a warm savanna's
+    // (299 K), where the plants' limits below were measured. A cool land needs
+    // less rain for its forest than a hot one.
+    float demand = uModel > 0.5 ? max((1.0 + exp(-0.66)) / (1.0 + exp(-0.06 * (T - 288.0))), 0.05) : 1.0;
     float falls = rain * (0.5 + 0.5 * flood[i].x) * cl.y + monsoon;
     // Rain climbs steeply with the moisture in the air over a place, so what is
     // halfway dry gets far less than half (the square is ours): without it

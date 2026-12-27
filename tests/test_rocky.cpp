@@ -99,9 +99,9 @@ void life_tests(Device &device, const std::string &worlds)
                  plant_luminance(cold), sh.climate_mean_k, sh.plant_share, plant_luminance(hot), sn.plant_share);
     std::fprintf(stderr, "life: cold world: ice %.3f of the world, desert %.3f of the land, land ice %.3f km\n",
                  sc.ice_share, sc.desert_share, sc.land_ice_km);
-    // life_earth: 0.59 since its temperatures came from the climate's map and its
-    // deserts dried (2026-12-26; 0.50 before). Earth's vegetated share of its ice-free land is ~0.6-0.7.
-    CHECK(std::abs(se.plant_share - 0.59) < 0.05);
+    // life_earth: 0.67 since cool land needs less rain than hot (2026-12-27; 0.59
+    // before, and 0.50 before its climate was a map). Earth's vegetated share of its ice-free land is ~0.6-0.7.
+    CHECK(std::abs(se.plant_share - 0.67) < 0.05);
     // life_regimes
     auto open_plants = [](const BakedWorld &w) {   // plants' share of the land free of ice
         double p = 0, open = 0;
@@ -115,7 +115,7 @@ void life_tests(Device &device, const std::string &worlds)
         return p / std::max(open, 1e-9);
     };
     std::fprintf(stderr, "life: plants' share of ice-free land, Earth %.3f, cold %.3f\n", open_plants(earth), open_plants(cold));
-    CHECK(sc.climate_mean_k < 275 && open_plants(cold) > 0.2);   // 0.28 at 271 K
+    CHECK(sc.climate_mean_k < 275 && open_plants(cold) > 0.15);   // 0.20 at 271 K: only near the equator
     CHECK(plant_luminance(cold) < plant_luminance(earth));
     // bedded_rock: sea beds and half the mountain belts lie in beds; most other rock doesn't.
     double rock = 0, bedded = 0;

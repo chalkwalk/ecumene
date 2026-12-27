@@ -1710,15 +1710,11 @@ BakedWorld bake_rocky(Device &device, const RockyDescription &desc, int size, Ro
                 float *row = &table[std::size_t(b) * TABLE_ROWS * 4];
                 for (int s = 0; s < CLIMATE_STEPS; s++)
                     row[s * 4] = model.t_k[std::size_t(b) * CLIMATE_STEPS + std::size_t(s)];
-                // Evaporation's demand against Earth's at the same latitude
-                // (the old fixed curve), so Earth's own wetness is unchanged.
-                const double x = std::sin(band_lat_deg(b) * PI / 180);
-                const double earth_k = 288 + 40 * (1.0 / 3.0 - x * x);
                 float *mean = row + CLIMATE_STEPS * 4, *range = mean + 4;
                 mean[0] = model.t_mean[std::size_t(b)];
                 mean[1] = model.ice[std::size_t(b)];
                 mean[2] = model.rain[std::size_t(b)];
-                mean[3] = float(evaporative_demand(model.t_mean[std::size_t(b)]) / evaporative_demand(earth_k));
+                mean[3] = 0;
                 range[0] = model.t_warm[std::size_t(b)];
                 range[1] = model.t_cold[std::size_t(b)];
                 range[2] = model.snow_net[std::size_t(b)] > 0 ? 1.0f : 0.0f;
