@@ -120,6 +120,10 @@ and summaries, not in full, except where a figure is given.
   woody cover in African savannas, *Nature* 438, 846 (https://doi.org/10.1038/nature04070), its abstract:
   the most woody cover rises linearly with rain to ~650 mm a year. Used for all plants; the dry end
   (~100 mm) and the square on the rain's pattern are ours.
+- **Earth's plates, for a test** (`out/reference/pb2002/`, not kept in the repository): Bird, P. (2003), An
+  updated digital model of plate boundaries, *G-cubed* 4(3), 1027 (doi:10.1029/2001GC000252). Outlines as
+  converted by Hugo Ahlenius, Nordpil (https://github.com/fraxen/tectonicplates, ODC-BY 1.0); poles from
+  Bird's own `PB2002_poles.dat` (no licence stated there).
 - **Measured Earth, for tests** (`out/reference/`, not kept in the repository): NCEP Reanalysis 2 m air
   and sunlight at the top of the air, GPCP rain and OISST sea ice, months' means 1991-2020, from NOAA PSL
   (https://psl.noaa.gov, files under https://downloads.psl.noaa.gov/Datasets/). `tests/test_climate.cpp`

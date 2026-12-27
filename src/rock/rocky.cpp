@@ -924,6 +924,7 @@ BakedWorld bake_rocky(Device &device, const RockyDescription &desc, int size, Ro
         constexpr int HISTORY_N = 256;
         HistoryInput in;
         in.seed = desc.seed;
+        in.plates_given = desc.test_plates;
         in.radius_km = R;
         in.gravity = d("gravity");
         in.water_km = climate > 0 ? d("water_km") : 0;

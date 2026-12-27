@@ -415,6 +415,25 @@ Plates pair(const Grid &g, double rate, bool continental)
     return assign_plates(g, p, 0.0, 1);
 }
 
+// plates_given: plates handed over as a map of ids, not grown from centres, find
+// the same boundaries: the pairs, the closing speeds and the distances.
+void plates_given()
+{
+    const Grid g = make_grid(64, 6371);
+    const Plates grown = make_plates(g, 4127, 0.8);
+    const Plates given = plates_from(g, grown.plate, grown.id, grown.land, 4127);
+    CHECK(given.id == grown.id && given.pairs == grown.pairs && given.land == grown.land && given.volcanic == grown.volcanic);
+    double ab = 0, aa = 0, bb = 0, off = 0;
+    for (std::size_t t = 0; t < g.dir.size(); t++) {
+        const double a = grown.convergence_km_myr[t], b = given.convergence_km_myr[t];
+        ab += a * b, aa += a * a, bb += b * b;
+        off = std::max(off, std::abs(double(grown.to_boundary_km[t]) - given.to_boundary_km[t]));
+    }
+    std::fprintf(stderr, "plates given: closing speeds alike %.3f, distances off by %.1f km\n", ab / std::sqrt(aa * bb), off);
+    CHECK(ab / std::sqrt(aa * bb) > 0.95);
+    CHECK(off < 1);
+}
+
 // shelf_builds: a continent worn for 100 Myr beside a sea that deepens away
 // from it. What its rivers bring settles offshore, none of it vanishing, and
 // builds a shelf: a broad stretch at the waves' depth, longer than one texel.
@@ -2151,7 +2170,7 @@ int main(int argc, char **argv)
 {
     const std::vector<std::pair<const char *, void (*)()>> all = {
         {"routing", routing}, {"corners", corners}, {"off_axis", off_axis}, {"diagonals", diagonals},
-        {"stepping", stepping}, {"rivers_stop_at_the_sea", rivers_stop_at_the_sea}, {"shelf_builds", shelf_builds}, {"ice_ages_drown_valleys", ice_ages_drown_valleys}, {"plates", plates}, {"broad", broad}, {"continuous", continuous}, {"arcs", arcs},
+        {"stepping", stepping}, {"rivers_stop_at_the_sea", rivers_stop_at_the_sea}, {"plates_given", plates_given}, {"shelf_builds", shelf_builds}, {"ice_ages_drown_valleys", ice_ages_drown_valleys}, {"plates", plates}, {"broad", broad}, {"continuous", continuous}, {"arcs", arcs},
         {"lifted", lifted}, {"finite", finite}, {"barely_wet", barely_wet}, {"history", history},
         {"rock_layers", rock_layers}, {"rock_start", rock_start}, {"state_history", state_history},
         {"hardness", hardness}, {"boundary_normals", boundary_normals}, {"fbm_isotropy", fbm_isotropy},

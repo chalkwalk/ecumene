@@ -69,6 +69,8 @@ struct RockyDescription {
     std::vector<TestCarve> test_carves;
     // A test's own fractures, added to the history's (lid basements).
     std::vector<Fracture> test_fractures;
+    // A test's own plates (HistoryInput::plates_given).
+    std::function<std::pair<Plates, std::vector<Belt>>(const Grid &)> test_plates;
 };
 
 // What a bake did, for logs and tests.

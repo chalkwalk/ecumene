@@ -166,41 +166,19 @@ Vec3 field_normal(const Grid &g, uint32_t t, const std::function<double(uint32_t
     return fallback;
 }
 
-Plates assign_plates(const Grid &g, std::vector<Plate> plates, double warp_rad, uint32_t seed)
+// Boundaries, distances and convergence, from each texel's plate.
+// side(u, A, B): at texel u, how far it is over to plate B's side from A's.
+static void find_boundaries(const Grid &g, Plates &p, const std::function<double(uint32_t, uint16_t, uint16_t)> &side)
 {
     const std::size_t T = g.dir.size();
-    Plates p;
-    p.plate = std::move(plates);
-    p.id.assign(T, 0);
     p.to_boundary_km.assign(T, std::numeric_limits<float>::max());
     p.convergence_km_myr.assign(T, 0);
     p.boundary.assign(T, 0);
-    p.land.assign(T, 0);
     p.across.resize(T);
     for (uint32_t t = 0; t < T; t++)
         p.across[t] = t;
     if (p.plate.empty())
-        return p;
-
-    std::vector<float> wx, wy, wz;
-    if (warp_rad > 0) {
-        wx = warp_noise(g, seed * 3 + 0, 0.5);
-        wy = warp_noise(g, seed * 3 + 1, 0.5);
-        wz = warp_noise(g, seed * 3 + 2, 0.5);
-    }
-    std::vector<Vec3> warped(T);   // the directions the plates are chosen by
-    for (std::size_t t = 0; t < T; t++) {
-        Vec3 d = g.dir[t];
-        if (warp_rad > 0)
-            d = normalise({d.x + warp_rad * wx[t], d.y + warp_rad * wy[t], d.z + warp_rad * wz[t]});
-        warped[t] = d;
-        double best = -2;
-        for (std::size_t q = 0; q < p.plate.size(); q++) {
-            const double c = dot(d, p.plate[q].centre);
-            if (c > best)
-                best = c, p.id[t] = uint16_t(q);
-        }
-    }
+        return;
 
     // Boundary texels: those with a neighbour on another plate. Each takes the
     // closing speed across to that neighbour's plate (the first such, in
@@ -231,12 +209,12 @@ Plates assign_plates(const Grid &g, std::vector<Plate> plates, double warp_rad, 
             continue;
         const Plate &A = p.plate[p.id[t]], &B = p.plate[std::size_t(across)];
         // The normal is the gradient of the field that chose between the two
-        // plates, f(u) = dot(w(u), cB - cA) (negative on A's side). The
+        // plates, side(u, A, B) (rising towards B). The
         // neighbours across a staircase boundary would point along the grid, and
         // flip from texel to texel.
         {
-            const Vec3 c = {B.centre.x - A.centre.x, B.centre.y - A.centre.y, B.centre.z - A.centre.z};
-            n = field_normal(g, t, [&](uint32_t u) { return dot(warped[u], c); }, n);
+            const uint16_t ia = p.id[t], ib = uint16_t(across);
+            n = field_normal(g, t, [&](uint32_t u) { return side(u, ia, ib); }, n);
         }
         const double along = dot(n, a);
         n = normalise({n.x - along * a.x, n.y - along * a.y, n.z - along * a.z});
@@ -291,8 +269,79 @@ Plates assign_plates(const Grid &g, std::vector<Plate> plates, double warp_rad, 
     }
     for (std::size_t t = 0; t < T; t++)
         p.to_boundary_km[t] = std::isfinite(dist[t]) ? float(dist[t]) : std::numeric_limits<float>::max();
+}
+
+Plates assign_plates(const Grid &g, std::vector<Plate> plates, double warp_rad, uint32_t seed)
+{
+    const std::size_t T = g.dir.size();
+    Plates p;
+    p.plate = std::move(plates);
+    p.id.assign(T, 0);
+    p.land.assign(T, 0);
+    if (p.plate.empty()) {
+        find_boundaries(g, p, {});
+        return p;
+    }
+
+    std::vector<float> wx, wy, wz;
+    if (warp_rad > 0) {
+        wx = warp_noise(g, seed * 3 + 0, 0.5);
+        wy = warp_noise(g, seed * 3 + 1, 0.5);
+        wz = warp_noise(g, seed * 3 + 2, 0.5);
+    }
+    std::vector<Vec3> warped(T);   // the directions the plates are chosen by
+    for (std::size_t t = 0; t < T; t++) {
+        Vec3 d = g.dir[t];
+        if (warp_rad > 0)
+            d = normalise({d.x + warp_rad * wx[t], d.y + warp_rad * wy[t], d.z + warp_rad * wz[t]});
+        warped[t] = d;
+        double best = -2;
+        for (std::size_t q = 0; q < p.plate.size(); q++) {
+            const double c = dot(d, p.plate[q].centre);
+            if (c > best)
+                best = c, p.id[t] = uint16_t(q);
+        }
+    }
+    find_boundaries(g, p, [&](uint32_t u, uint16_t a, uint16_t b) {
+        const Vec3 &A = p.plate[a].centre, &B = p.plate[b].centre;
+        return dot(warped[u], {B.x - A.x, B.y - A.y, B.z - A.z});
+    });
     for (std::size_t t = 0; t < T; t++)
         p.land[t] = p.plate[p.id[t]].continental ? 1.0f : 0.0f;
+    return p;
+}
+
+// Volcanoes: the top quarter or so of a seeded noise with cells about 120 km across, rising over 30 points of it.
+static std::vector<float> volcanoes(const Grid &g, uint32_t seed)
+{
+    std::vector<float> v = value_fbm(g.dir, seed ^ 0x766F6C63u, g.radius_km / 120, 1);   // "volc"
+    std::vector<float> s = v;
+    const std::size_t qlo = s.size() * 7 / 10, qhi = s.size() * 97 / 100;
+    std::nth_element(s.begin(), s.begin() + qlo, s.end());
+    const double lo = s[qlo];
+    std::nth_element(s.begin(), s.begin() + qhi, s.end());
+    const double hi = std::max(double(s[qhi]), lo + 1e-6);
+    for (std::size_t t = 0; t < v.size(); t++)
+        v[t] = float(smooth01((v[t] - lo) / (hi - lo)));
+    return v;
+}
+
+Plates plates_from(const Grid &g, std::vector<Plate> plates, std::vector<uint16_t> id, std::vector<float> land, uint32_t seed)
+{
+    Plates p;
+    p.plate = std::move(plates);
+    p.id = std::move(id);
+    // No field chose these: the share of the texels around that are B's, less A's.
+    find_boundaries(g, p, [&](uint32_t u, uint16_t a, uint16_t b) {
+        uint32_t nb[8];
+        const int k = neighbours(g, u, nb);
+        double s = (p.id[u] == b) - (p.id[u] == a);
+        for (int q = 0; q < k; q++)
+            s += (p.id[nb[q]] == b) - (p.id[nb[q]] == a);
+        return s;
+    });
+    p.land = std::move(land);
+    p.volcanic = volcanoes(g, seed);
     return p;
 }
 
@@ -338,19 +387,7 @@ Plates make_plates(const Grid &g, uint32_t seed, double continents)
     constexpr double RAMP = 0.06;   // in the field's units: about 150 km of shelf on Earth
     for (std::size_t t = 0; t < field.size(); t++)
         p.land[t] = target > 0 ? float(smooth01((field[t] - threshold) / RAMP + 0.5)) : 0.0f;
-    // Volcanoes: the top quarter or so of a seeded noise with cells about 120 km across, rising over 30 points of it.
-    {
-        std::vector<float> v = value_fbm(g.dir, seed ^ 0x766F6C63u, g.radius_km / 120, 1);   // "volc"
-        std::vector<float> s = v;
-        const std::size_t qlo = s.size() * 7 / 10, qhi = s.size() * 97 / 100;
-        std::nth_element(s.begin(), s.begin() + qlo, s.end());
-        const double lo = s[qlo];
-        std::nth_element(s.begin(), s.begin() + qhi, s.end());
-        const double hi = std::max(double(s[qhi]), lo + 1e-6);
-        p.volcanic.resize(v.size());
-        for (std::size_t t = 0; t < v.size(); t++)
-            p.volcanic[t] = float(smooth01((v[t] - lo) / (hi - lo)));
-    }
+    p.volcanic = volcanoes(g, seed);
     (void)r;
     return p;
 }

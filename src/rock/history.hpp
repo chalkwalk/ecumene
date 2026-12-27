@@ -107,6 +107,9 @@ struct HistoryInput {
     // The climate's land ice, from the land's share of each band (climate.hpp): what it
     // locks up lowers the sea. Unset: no ice.
     std::function<LandIce(const std::vector<double> &land)> land_ice;
+    // Tests: the last 200 Myr's plates and their boundaries' windows (the history's
+    // clock), in place of the seed's.
+    std::function<std::pair<Plates, std::vector<Belt>>(const Grid &)> plates_given;
     int out_n = 256;
     int history_n = 256;
 };

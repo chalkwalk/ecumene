@@ -270,13 +270,19 @@ looking different (`out/review-2026-12-24/REVIEW.md`). In its order, on branch `
           the air's rule and not its own, and solving a band's heat and its spread in
           two steps hid part of it. Now 1.6 K off measured Earth over the year
           (6.1 before), January 1.6 (6.5), July 2.0 (5.6); land ice 0.10 km of water (Earth 0.066)
-  - [ ] a test Earth (asked for by the user, 2026-12-26): today's real plates,
-        their motions, rough dates for each boundary and the continents'
-        outlines go in, no heights; do the mountains, ridges, deserts, wet
-        coasts and forests come out where Earth has them? A test only, never a
-        thing to tune to (PRINCIPLES 6). Needs a plate dataset with a licence
-        that allows it; outlines from ETOPO. Plates here don't travel, so no
-        ancient geography
+  - [x] a test Earth (asked for by the user, 2026-12-26; `HistoryInput::plates_given`,
+        script in `out/real-earth-2026-12-26/`): today's real plates (Bird 2003), their
+        motions, rough dates for 35 boundaries and the continents' outlines went in, no
+        heights. One seed, at 128. A test only, never a thing to tune to (PRINCIPLES 6).
+        Right: Himalaya and Tibet (2.6 km, Earth 4.8), Andes (2.3, 2.3), the Sahara, the
+        Amazon, Congo and Borneo forests; bare desert finds 0.54 of the land under 250 mm
+        (0.18 of the rest is bare). Ground over 2.5 km finds 0.35 of Earth's (chance 0.08),
+        but it is twice as common as Earth's; heights over all land only r 0.19. Wrong:
+    - [ ] the wet middle latitudes' east sides are dry and bare (US east, SE China), and
+          Europe: the worst of it, and every world's, not Earth's alone
+    - [ ] no Rockies, Alps or Ethiopian highland: ranges of boundaries gone or
+          moved since, and a plume under a plate, which plates don't have
+    - [ ] too much high ground (Iran and Arabia, SE China, India)
   - [x] the surface, snow, ice sheets and the clouds' air read the map
   - [ ] rivers, lakes and tropical storms read it too
 - [x] Worlds with short years no longer come out too warm (13 K at 12 days):

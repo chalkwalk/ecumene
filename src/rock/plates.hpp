@@ -55,6 +55,11 @@ std::vector<float> warp_noise(const Grid &g, uint32_t seed, double scale_rad);
 // Texels to the nearest (warped) plate centre; boundaries, distances, convergence.
 Plates assign_plates(const Grid &g, std::vector<Plate> plates, double warp_rad, uint32_t seed);
 
+// Plates given as a map: each texel's plate and its continental crust (0 to 1),
+// for plates that no set of centres makes (tests: Earth's own). Their `centre`
+// and `continental` are not read.
+Plates plates_from(const Grid &g, std::vector<Plate> plates, std::vector<uint16_t> id, std::vector<float> land, uint32_t seed);
+
 // 8 to 14 seeded plates carrying continental crust: a fractal field of its
 // own, a share 0.42 s(continents / 0.8) of the sphere, whose coasts cross
 // plates as Earth's do. At continents 0 there are no plates.

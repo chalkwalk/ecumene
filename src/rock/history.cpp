@@ -543,8 +543,15 @@ History run_history(const HistoryInput &in)
     const int n = in.history_n;
     const Grid g = make_grid(n, in.radius_km);
     const std::size_t T = g.dir.size();
-    const Plates plates = make_plates(g, in.seed, in.continents);
-    const std::vector<Belt> windows = belts(plates, in.seed, SPAN_MYR);
+    std::pair<Plates, std::vector<Belt>> own;
+    if (in.plates_given)
+        own = in.plates_given(g);
+    else {
+        own.first = make_plates(g, in.seed, in.continents);
+        own.second = belts(own.first, in.seed, SPAN_MYR);
+    }
+    const Plates &plates = own.first;
+    const std::vector<Belt> &windows = own.second;
     const double active = smooth01(in.continents / 0.8);   // belts fade with the continents, as the crust does
     const double highest = std::clamp(HIGHEST_EARTH_KM * 9.81 / std::max(in.gravity, 0.1), 5.0, 30.0);
 
