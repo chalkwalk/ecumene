@@ -389,6 +389,80 @@ std::vector<std::array<Edge, 4>> cell_edges(int n, std::size_t &corners)
     return out;
 }
 
+// A flow that turns with the ground: drag lap(psi) + beta dpsi/dx = twist, psi
+// held at nothing where `still`. `spin` is twice the rotation, `twist` summed
+// over each cell. Planetary waves carry psi west, so it piles up there.
+void turning_flow(const std::vector<std::array<Edge, 4>> &edges, double spin, double drag, const std::vector<double> &twist,
+                  const std::vector<bool> &still, std::vector<double> &psi)
+{
+    const std::size_t cells = edges.size();
+    std::vector<double> held(cells, 0.0);
+    std::vector<std::array<double, 4>> pull(cells);
+    for (std::size_t t = 0; t < cells; t++)
+        for (std::size_t k = 0; k < 4; k++) {
+            const Edge &e = edges[t][k];
+            const double west = spin * (std::sin(e.lat_b) - std::sin(e.lat_a));   // the way in, for a wave going west
+            pull[t][k] = drag * e.conduct + std::max(west, 0.0);
+            held[t] += drag * e.conduct + std::max(-west, 0.0);
+        }
+    for (int it = 0; it < 3000; it++) {
+        double worst = 0, most = 1e-9;
+        for (std::size_t t = 0; t < cells; t++) {
+            if (still[t])
+                continue;
+            double v = -twist[t];
+            for (std::size_t k = 0; k < 4; k++)
+                v += pull[t][k] * psi[edges[t][k].to];
+            v /= held[t];
+            worst = std::max(worst, std::abs(v - psi[t])), most = std::max(most, std::abs(v));
+            psi[t] = v;
+        }
+        if (worst < 1e-4 * most)
+            break;
+    }
+}
+
+// The seas' currents, m^3/s out of each cell across its edges. The winds' twist
+// drives them, the turning ground piles them against the western shores, drag
+// on the bottom holds them (Stommel 1948): r lap(psi) + beta dpsi/dx =
+// curl(stress) / rho, with psi nothing at a coast, so none crosses one and none
+// piles up. `wind` is the eastward wind near the ground, m/s, by latitude in degrees.
+template <class Wind>
+std::vector<std::array<double, 4>> sea_currents(const std::vector<std::array<Edge, 4>> &edges, std::size_t corners,
+                                                const std::vector<double> &area, const std::vector<double> &lat,
+                                                const std::vector<double> &land, double rotation_h, double bar, double radius_km, Wind wind)
+{
+    constexpr double BOTTOM = 3e-6;              // the drag, a second (Stommel's was 1e-6 to 1e-5)
+    constexpr double AIR_BAR = 1.2, GRIP = 1.3e-3, WATER = 1025;   // kg/m^3 a bar; the sea's drag coefficient (Large and Pond 1981)
+    const std::size_t cells = edges.size();
+    const double R = radius_km * 1000, spin = 4 * PI / (std::max(std::abs(rotation_h), 1.0) * 3600);
+    // Gusts and storms drag too: the wind's own speed is taken beside 6 m/s of them.
+    auto stress = [&](double la) { const double u = wind(la * 180 / PI); return AIR_BAR * bar * GRIP * std::hypot(u, 6.0) * u; };
+    std::vector<double> psi(cells, 0.0), twist(cells);
+    std::vector<bool> still(cells);
+    for (std::size_t t = 0; t < cells; t++) {
+        const double h = 0.02, c = std::max(std::cos(lat[t]), 0.05);
+        twist[t] = -(stress(lat[t] + h) * std::cos(lat[t] + h) - stress(lat[t] - h) * std::cos(lat[t] - h)) / (2 * h * R * c) / WATER * area[t] * R * R;
+        still[t] = land[t] > 0.5;
+    }
+    turning_flow(edges, spin, BOTTOM, twist, still, psi);
+    std::vector<double> corner(corners, 0.0), met(corners, 0.0);
+    std::vector<bool> coast(corners, false);
+    for (std::size_t t = 0; t < cells; t++)
+        for (const Edge &e : edges[t]) {
+            corner[e.a] += psi[t], met[e.a] += 1;
+            if (land[t] > 0.5)
+                coast[e.a] = true;
+        }
+    for (std::size_t c = 0; c < corners; c++)
+        corner[c] = coast[c] ? 0 : corner[c] / met[c];
+    std::vector<std::array<double, 4>> out(cells);
+    for (std::size_t t = 0; t < cells; t++)
+        for (std::size_t k = 0; k < 4; k++)
+            out[t][k] = corner[edges[t][k].a] - corner[edges[t][k].b];   // north of high psi's east side
+    return out;
+}
+
 }   // namespace
 
 ClimateMap run_climate_map(const ClimateInput &in, const ClimateBands &bands, const std::vector<float> &land, int n,
@@ -465,6 +539,17 @@ ClimateMap run_climate_map(const ClimateInput &in, const ClimateBands &bands, co
                 }
             }
     const double snowy = smooth01(sea / SNOWY_SEA);
+    // The currents' heat. Half their water turns over below the surface's warmth.
+    constexpr double SURFACE = 0.5, SEA_HEAT = 4.1e6;   // J m^-3 K^-1
+    const auto currents = sea_currents(edges, corners, area, lat, l, in.rotation_h, bar, radius_km,
+                                       [&](double la) { return NEAR_GROUND * steering_wind(la, in.hadley_deg, contrast); });
+    std::vector<std::array<double, 4>> drift(cells);   // W m^-2 K^-1 from each neighbour
+    std::vector<double> sum_drift(cells, 0.0), had(cells);
+    for (t = 0; t < cells; t++)
+        for (std::size_t k = 0; k < 4; k++) {
+            drift[t][k] = SURFACE * SEA_HEAT * std::max(-currents[t][k], 0.0) / (area[t] * radius_km * radius_km * 1e6);
+            sum_drift[t] += drift[t][k];
+        }
 
     ClimateMap out;
     out.n = n;
@@ -482,9 +567,9 @@ ClimateMap run_climate_map(const ClimateInput &in, const ClimateBands &bands, co
                 const double alpha = surf + CLOUD_ALBEDO * cloud[t] * (1 - surf);
                 const double q = sun[t * S + std::size_t(s)] * (1 - alpha) - A;
                 // The ground's step, implicit, in terms of the air's: tg = (r + trade ta) / den.
-                const double den = cap[t] / dt + B_OLR + trade, r = cap[t] / dt * tg[t] + q;
-                ground[t] = r / den, free_[t] = trade / den;
-                rhs[t] = air_c / dt * ta[t] + trade * ground[t];
+                const double den = cap[t] / dt + B_OLR + trade + sum_drift[t], r = cap[t] / dt * tg[t] + q;
+                had[t] = r / den, free_[t] = trade / den;
+                rhs[t] = air_c / dt * ta[t];
             }
             // The air's: successive over-relaxation.
             for (int it = 0; it < 200; it++) {
@@ -494,7 +579,10 @@ ClimateMap run_climate_map(const ClimateInput &in, const ClimateBands &bands, co
                     for (const Edge &e : edges[t])
                         at_corner[e.a] += ta[t] / round[e.a];
                 for (t = 0; t < cells; t++) {
-                    double v = rhs[t];
+                    ground[t] = had[t];
+                    for (std::size_t k = 0; k < 4 && sum_drift[t] > 0; k++)
+                        ground[t] += drift[t][k] * free_[t] / std::max(trade, 1e-9) * tg[edges[t][k].to];
+                    double v = rhs[t] + trade * ground[t];
                     for (std::size_t k = 0; k < 4; k++) {
                         const Edge &e = edges[t][k];
                         v += in_from[t][k] * ta[e.to] - D * e.skew * (at_corner[e.b] - at_corner[e.a]) / area[t];
@@ -502,6 +590,7 @@ ClimateMap run_climate_map(const ClimateInput &in, const ClimateBands &bands, co
                     v /= air_c / dt + trade * (1 - free_[t]) + sum_in[t];
                     const double change = 1.4 * (v - ta[t]);
                     ta[t] += change;
+                    tg[t] = ground[t] + free_[t] * ta[t];
                     worst = std::max(worst, std::abs(change));
                 }
                 if (worst < 2e-3)
@@ -538,6 +627,7 @@ RainMap run_rain_map(const ClimateInput &in, const ClimateBands &bands, const Cl
     constexpr double SEA_MM_DAY = 3.5;       // evaporation from the open sea at 288 K (Earth's mean ~3.3)
     constexpr double LAND_MM_DAY = 3.5;      // what wet ground and plants could give at 288 K, over the year
     constexpr double CAUGHT = 0.5;           // of what a range lifts and chills, how much falls there (Smith and Barstad 2004)
+    constexpr double WEATHER = 0.15;         // how a column's fullness varies from day to day
     constexpr double SCALE_KM = 2.2;         // vapour thins by e in this height
     constexpr double MIX_M2_S = 2e6, STORM_M2_S = 2e6;   // eddies' mixing of vapour, and how much more the storm tracks'
     constexpr double PRESSURE = 20;          // m2/s2 a K: what a warm column 2.5 km deep takes off the pressure under it, over the density, half made good by the air above (after Lindzen and Nigam 1987)
@@ -570,11 +660,14 @@ RainMap run_rain_map(const ClimateInput &in, const ClimateBands &bands, const Cl
     const double spin = 4 * PI / (std::max(std::abs(in.rotation_h), 1.0) * 3600);
     auto coriolis = [&](double lat_deg) { return spin * std::sin(lat_deg * PI / 180); };
 
+    std::vector<double> twist(cells);
+    std::vector<std::vector<double>> turned(RAIN_SEASONS, std::vector<double>(cells, 0.0));   // kept: the next pass starts from it
+    const std::vector<bool> still(cells, false);
     RainMap out;
     out.n = n;
     out.rain.assign(cells, 0.0f), out.seasons.assign(cells * RAIN_SEASONS, 0.0f);
     std::vector<double> w(cells, 20.0), fall(cells), lift(cells), away(cells), damp(cells), off(cells), broad(cells);
-    std::vector<std::array<double, 4>> from(cells);
+    std::vector<std::array<double, 4>> from(cells), rises(cells), left(cells);
     // Land gives back what the year's rain leaves in its soil, when it is warm
     // enough to (Budyko 1974's curve of rain against demand). So the year is
     // run through until the ground's share and the rain agree.
@@ -615,12 +708,21 @@ RainMap run_rain_map(const ClimateInput &in, const ClimateBands &bands, const Cl
                     }
                     broad[t] += 1.6 * (v / d - broad[t]);
                 }
+            // Air drawn in toward warmth turns with the ground, and planetary
+            // waves take that turning west: poleward winds under rising air,
+            // equatorward ones under sinking (Gill 1980; Rodwell and Hoskins 2001).
+            for (t = 0; t < cells; t++) {
+                twist[t] = 0;
+                for (const Edge &e : edges[t]) {
+                    const double f = coriolis(0.5 * (e.lat_a + e.lat_b) * 180 / PI);
+                    twist[t] += f * PRESSURE * DRAG / (DRAG * DRAG + f * f) * (broad[e.to] - broad[t]) * e.conduct;
+                }
+            }
+            turning_flow(edges, spin, DRAG, twist, still, turned[std::size_t(q)]);
             std::fill(round_it.begin(), round_it.end(), 0.0);
             for (t = 0; t < cells; t++)
-                for (const Edge &e : edges[t]) {
-                    const double f = coriolis(e.lat_a * 180 / PI);
-                    round_it[e.a] += PRESSURE * f / (DRAG * DRAG + f * f) * broad[t] / met[e.a];
-                }
+                for (const Edge &e : edges[t])
+                    round_it[e.a] += turned[std::size_t(q)][t] / met[e.a];
             // The rain belt follows the sun, a third of its way and some six weeks late.
             const double sun = std::asin(std::sin(in.obliquity_deg * PI / 180) * std::sin(2 * PI * ((q + 0.5) / RAIN_SEASONS - 0.12))) * 180 / PI;
             const double shift = std::clamp(0.35 * sun, -0.6 * H, 0.6 * H);
@@ -650,7 +752,7 @@ RainMap run_rain_map(const ClimateInput &in, const ClimateBands &bands, const Cl
                     away[t] += (std::max(u, 0.0) + mix) / (R * area[t]) * DAY * over / std::exp(-height_km[t] / SCALE_KM);
                     // Wind climbing into the cell drops what the lift chills out of it.
                     const double climb = std::max(double(height_km[t]) - height_km[e.to], 0.0);
-                    lift[t] += CAUGHT * std::max(-u, 0.0) / (R * area[t]) * DAY * (1 - std::exp(-climb / SCALE_KM));
+                    rises[t][k] = std::max(-u, 0.0) / (R * area[t]) * DAY * over / std::exp(-height_km[e.to] / SCALE_KM), left[t][k] = std::exp(-climb / SCALE_KM);
                 }
                 // Rising air: the belts', and where the wind gathers; sinking where it spreads.
                 const double gathered = gather / (R * area[t]) * DAY;   // a day
@@ -675,13 +777,26 @@ RainMap run_rain_map(const ClimateInput &in, const ClimateBands &bands, const Cl
                 const double share = pass == 0 ? 0.6 : std::sqrt(dry * std::tanh(1 / std::max(dry, 1e-3)) * (1 - std::exp(-dry)));
                 gives[t] = land[t] * (pass == 0 ? share * could : share * year[t] * could / std::max(thirst[t], 1e-3));
             }
+            // Air climbing into a cell loses what it can no longer hold, had it
+            // been as full as its neighbour's is, give or take a day's weather.
+            auto wrung = [&](std::size_t c) {
+                double s = 0;
+                for (std::size_t k = 0; k < 4; k++)
+                    if (left[c][k] < 0.999) {
+                        const std::size_t o = edges[c][k].to;
+                        const double full = std::min(w[o] / damp[o], 1.0);
+                        auto over_full = [&](double hold) { return WEATHER * std::log1p(std::exp((full - hold) / WEATHER)); };
+                        s += CAUGHT * rises[c][k] * damp[o] * (over_full(left[c][k]) - over_full(1.0));
+                    }
+                return s;
+            };
             // Steady vapour: in from the neighbours and the ground, out by wind and rain.
             for (int it = 0; it < 500; it++) {
                 double worst = 0;
                 for (t = 0; t < cells; t++) {
                     const double evap = (1 - land[t]) * SEA_MM_DAY * evaporative_demand(tk[t]) * (1 - smooth01((271 - tk[t]) / 8)) / 0.3;   // times how far from full the air is
                     double slope, in_ = evap + gives[t] * std::clamp((1 - w[t] / damp[t]) / 0.3, 0.0, 1.0);
-                    const double drop = falls(t, w[t], slope);
+                    const double drop = falls(t, w[t], slope) + wrung(t);
                     for (std::size_t k = 0; k < 4; k++)
                         in_ += from[t][k] * w[edges[t][k].to];
                     const double v = std::clamp((in_ - drop + slope * w[t]) / (away[t] + evap / damp[t] + slope), 0.0, 1.2 * damp[t]);
@@ -693,7 +808,7 @@ RainMap run_rain_map(const ClimateInput &in, const ClimateBands &bands, const Cl
             }
             for (t = 0; t < cells; t++) {
                 double slope;
-                const double r = falls(t, w[t], slope);
+                const double r = falls(t, w[t], slope) + wrung(t);
                 out.seasons[t * RAIN_SEASONS + std::size_t(q)] = float(r);
                 out.rain[t] += float(r / RAIN_SEASONS);
             }

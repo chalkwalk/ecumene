@@ -243,9 +243,14 @@ looking different (`out/review-2026-12-24/REVIEW.md`). In its order, on branch `
       `docs/superpowers/specs/2026-12-26-climate-map-design.md`):
   - [x] heat (`run_climate_map`), tested on its own, not yet used by any world
   - [ ] rain (`run_rain_map`), tested on its own; on Earth's real coasts and
-        heights it finds the deserts and rain forests (r 0.4 against known
-        places), but subtropical west coasts are too wet and east coasts too dry
-    - [ ] the gyres' warm and cold currents in the heat, and the highs over the cold ones
+        heights it finds the deserts and rain forests (r 0.48 against 44 known
+        places), but subtropical west coasts are too wet and east coasts too
+        dry: summer brings no moist southerlies to east coasts. Tried and no
+        cure: planetary waves in the air (kept), rain's own heat drawing air
+        in (0.34, it feeds whichever pattern is there already; dropped). To
+        be measured first: does this beat what the worlds use today?
+    - [x] the gyres' warm and cold currents in the heat (Stommel 1948, driven by the winds)
+    - [ ] the highs over the cold ones
     - [ ] the latitudes' heat: with Earth's real land the equator is 6 K too hot
           and 63 N 10 K too cold; D = 0.45 fits best but melts the caps, so the ice needs looking at with it
   - [ ] a test Earth (asked for by the user, 2026-12-26): today's real plates,

@@ -113,3 +113,5 @@ and summaries, not in full, except where a figure is given.
 - **Rain against the column's humidity**: Bretherton, Peters and Back 2004, J. Climate 17,
   P = exp[11.4 (r - 0.522)] mm/day over the tropical oceans
   (https://www.aos.wisc.edu/~lback/wvpprecip.pdf); used by `run_rain_map`.
+- **Currents and the air's planetary waves** (`sea_currents`, `turning_flow`, src/rock/climate.cpp):
+  Stommel 1948's wind-driven gyre; Gill 1980's damped response to heating. From memory, not re-read.

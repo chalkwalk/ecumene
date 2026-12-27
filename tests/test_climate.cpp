@@ -346,6 +346,9 @@ void map_tests()
     CHECK(at(m, m.t_cold, 55, -52) > at(m, m.t_cold, 55, 52) + 5);         // west_coasts_mild
     CHECK(at(m, m.t_warm, 55, 15) > at(m, m.t_warm, 55, -90) + 5);         // summers inland
     CHECK_NEAR(m.global_mean_k, b.global_mean_k, 3);
+    // currents: the sea off the east coast, whose gyre runs poleward, is warmer than off the west.
+    std::fprintf(stderr, "sea at 33 N: off the east coast %.1f, off the west %.1f K\n", at(m, m.t_mean, 33, 60), at(m, m.t_mean, 33, -60));
+    CHECK(at(m, m.t_mean, 33, 60) > at(m, m.t_mean, 33, -60) + 1);
     // all_sea: nothing along a latitude, and the bands' own temperatures.
     ClimateBands sb;
     const ClimateMap sea = on_map(earth(), [](double, double) { return false; }, &sb);
