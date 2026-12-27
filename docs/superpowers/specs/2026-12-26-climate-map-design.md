@@ -4,6 +4,10 @@
 may move to it later") this is. Scope chosen by the user, 2026-12-26: heat and
 rain both on a map, rather than rain alone or neither.*
 
+*Changed the same day, once measured on real Earth: today's rain rules did better
+than the map's (goals 2 and 4), so by the user's choice they stay, and only the heat
+map (goals 1 and 3) is read by worlds. `run_rain_map` is parked.*
+
 ## Intent
 
 Temperature is worked out by latitude only. What differs along a latitude is

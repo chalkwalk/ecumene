@@ -6,6 +6,7 @@
 #include <map>
 
 #include "core/cube.hpp"
+#include "core/derive.hpp"
 #include "rock/weather.hpp"
 
 namespace ecumene::rock {
@@ -15,15 +16,20 @@ namespace {
 constexpr double PI = 3.14159265358979323846;
 constexpr double SOLAR = 1361;            // W m^-2 at Earth
 constexpr double B_OLR = 2.1;             // W m^-2 K^-1 (North, Cahalan and Coakley 1981)
-constexpr double D_EARTH = 0.35;          // W m^-2 K^-1, meridional diffusion (ibid., D/B ~0.2-0.3)
-constexpr double C_LAND = 0.5e7;          // J m^-2 K^-1
-constexpr double C_SEA = 2.1e8;           // a 50 m mixed layer
-constexpr double EXCHANGE = 6;            // W m^-2 K^-1, land and sea of one band trading heat
-constexpr double ALBEDO_REF = 0.3;        // where the greenhouse is set
-constexpr double ALBEDO_LAND = 0.25, ALBEDO_SEA = 0.08, ALBEDO_ICE = 0.6;
-constexpr double CLOUD_ALBEDO = 0.34, CLOUD_SHARE = 0.5;   // Earth at 288 K
-constexpr double ALBEDO_P2 = 0.08;        // the low sun's extra reflection toward the poles (North 1975's a2)
-constexpr double ICE_K = 263, ICE_SPAN_K = 10;   // ice half-way at -10 C (North 1975's ice line)
+constexpr double D_EARTH = 0.66;          // W m^-2 K^-1, meridional diffusion (EOS-ESTM, Table 9; D/B 0.31, North et al. 1981)
+constexpr double C_GROUND = 1e6;          // J m^-2 K^-1: half a metre of rock (this and the next two: EOS-ESTM, Table 3)
+constexpr double C_COLUMN = 10.1e6;       // a bar of air at Earth's gravity, over land and sea
+constexpr double C_WATER = 2.1e8;         // a 50 m mixed layer
+constexpr double C_SEA_ICE = 10.5e6;      // sea ice
+constexpr double SEA_FREEZES_K = 271.35;
+constexpr double EXCHANGE = 10;           // W m^-2 K^-1, land and sea of one band trading heat (ours)
+constexpr double ALBEDO_REF = 0.29;       // where the greenhouse is set: Earth's, measured (CERES)
+// Sunlight sent back (EOS-ESTM: Biasiotti et al. 2022, Table 7 and Eqs. 2-13).
+// The lower the sun, the more: an ice-free pole is already bright, so ice
+// there changes less than it would under a high sun.
+constexpr double ALBEDO_LAND = 0.20, ALBEDO_LAND_ICE = 0.70, ALBEDO_SEA_ICE = 0.55;   // at a sun 60 degrees from overhead
+constexpr double ALBEDO_CLOUD = 0.44, CLOUD_SLOPE = -0.67;
+constexpr double CLOUD_LAND = 0.55, CLOUD_SEA = 0.72, CLOUD_ICE = 0.56;   // the share under cloud (King et al. 2013)
 constexpr double SNOWY_SEA = 0.3;         // with less of the world sea than this, too little snow falls to whiten the land
 constexpr int MAX_YEARS = 60;
 constexpr double EARTH_K = 288;
@@ -31,6 +37,7 @@ constexpr double RAIN_MM_YR = 2000;       // rain's unit: the equator's, about 2
 constexpr double DEGREE_DAY_MM = 8;       // snow melted a day per K above freezing
 constexpr double TAU0_PA = 50e3;          // a plastic ice sheet's yield stress (Nye 1951; Paterson 1994)
 constexpr double RHO_ICE = 917;
+constexpr double SHEET_IN_KM = 200, SHEET_STANDS = 0.7;   // a sheet is judged this far in from its edge; the rock under it sinks by the rest
 
 double smooth01(double x)
 {
@@ -38,7 +45,52 @@ double smooth01(double x)
     return x * x * (3 - 2 * x);
 }
 
-double ice_share(double t) { return smooth01((ICE_K + 0.5 * ICE_SPAN_K - t) / ICE_SPAN_K); }
+// The land's share under ice, year round or in its season, by the year's mean
+// temperature (EOS-ESTM Eq. 4, fitted to MODIS's ice and ERA5's temperatures).
+// The year's, not the day's: a polar summer doesn't clear a sheet.
+double land_ice_share(double year_k)
+{
+    return std::pow(1 + 8 * std::exp(std::min(1.2 * (year_k - 265.15), 100.0)), -1 / 8.0);
+}
+// The sea's, now: it starts to freeze where sea water does, and a band or a
+// cell is all ice a few degrees below that.
+double sea_ice_share(double t) { return smooth01((SEA_FREEZES_K - t) / 4); }
+// The heat it takes to warm it, a K: ice shuts the air off from the water, so
+// it chills and warms nearly as land does.
+double water_heat(double ice) { return C_WATER + (C_SEA_ICE - C_WATER) * ice; }
+
+// What a surface of albedo a (at mu = 0.5) sends back under a sun of cosine mu
+// (Briegleb 1992), and open water (Enomoto 2007).
+double ground_albedo(double a, double mu) { return a * 1.1 / (1 + 0.2 * mu); }
+double water_albedo(double mu)
+{
+    return 0.026 / (1.1 * std::pow(mu, 1.7) + 0.065) + 0.15 * (mu - 0.1) * (mu - 0.5) * (mu - 1);
+}
+
+// The same with `cover` of it under cloud, where the light goes back and forth
+// between the cloud and the ground.
+double under_cloud(double ground, double cover, double mu, double t)
+{
+    const double cloud = std::clamp(ALBEDO_CLOUD + CLOUD_SLOPE * (mu - 0.5), 0.0, 0.95);
+    const double through = 0.90 - 0.05 * std::tanh((t - 263.15) / 10);
+    const double both = cloud + (1 - cloud) * (1 - ALBEDO_CLOUD) / ALBEDO_CLOUD *
+                                    (1 / (1 - through * through * ground * ALBEDO_CLOUD) - 1);
+    const double c = std::clamp(cover, 0.0, 1.0);
+    return (1 - c) * ground + c * both;
+}
+
+// A land's or a sea's whole albedo, with `ice` of it frozen; `cloud` is its
+// cloudiness over the usual.
+double land_albedo(double ice, double cloud, double mu, double t)
+{
+    return (1 - ice) * under_cloud(ground_albedo(ALBEDO_LAND, mu), CLOUD_LAND * cloud, mu, t) +
+           ice * under_cloud(ground_albedo(ALBEDO_LAND_ICE, mu), CLOUD_ICE * cloud, mu, t);
+}
+double sea_albedo(double ice, double cloud, double mu, double t)
+{
+    return (1 - ice) * under_cloud(water_albedo(mu), CLOUD_SEA * cloud, mu, t) +
+           ice * under_cloud(ground_albedo(ALBEDO_SEA_ICE, mu), CLOUD_ICE * cloud, mu, t);
+}
 
 // The daily mean sunlight at latitude phi when the sun stands at declination
 // delta, as a share of the solar constant (Berger 1978).
@@ -47,6 +99,16 @@ double daily_sun(double phi, double delta)
     const double c = std::clamp(-std::tan(phi) * std::tan(delta), -1.0, 1.0);
     const double h0 = std::acos(c);
     return (h0 * std::sin(phi) * std::sin(delta) + std::cos(phi) * std::cos(delta) * std::sin(h0)) / PI;
+}
+
+// The sun's height (the cosine of its angle from overhead) that day, by the light it brings.
+double daily_height(double phi, double delta)
+{
+    const double x = std::sin(phi) * std::sin(delta), y = std::cos(phi) * std::cos(delta);
+    const double h0 = std::acos(std::clamp(-std::tan(phi) * std::tan(delta), -1.0, 1.0));
+    const double light = x * h0 + y * std::sin(h0);
+    const double by_height = x * x * h0 + 2 * x * y * std::sin(h0) + y * y * (h0 / 2 + std::sin(2 * h0) / 4);
+    return light > 1e-9 ? std::clamp(by_height / light, 0.01, 1.0) : 0.01;
 }
 
 // Thomas algorithm: a x[i-1] + b x[i] + c x[i+1] = d.
@@ -100,6 +162,14 @@ double total_rain(double dT)
 double sheet_thickness_km(double half_width_km, double gravity)
 {
     return std::sqrt(2 * TAU0_PA * std::max(half_width_km, 0.0) * 1000 / (RHO_ICE * std::max(gravity, 0.01))) / 1000;
+}
+
+// A sheet makes its own cold: its surface stands high, and once there it
+// outlasts summers that would melt the same snow on bare ground. An ice age has
+// laid one wherever one can last.
+static double colder_up_k(const ClimateInput &in)
+{
+    return lapse_k_per_km(in.atmosphere_bar) * SHEET_STANDS * sheet_thickness_km(SHEET_IN_KM, in.gravity);
 }
 
 double land_ice_water_km(const ClimateBands &c, const std::vector<double> &land, double radius_km, double gravity)
@@ -182,12 +252,17 @@ ClimateBands run_climate(const ClimateInput &in)
     const double D = D_EARTH * std::pow(in.hadley_deg / 30, 2) * std::sqrt(std::max(in.atmosphere_bar, 0.0));
     for (int k = 1; k < N; k++)
         coupling[k] = D * std::cos(-PI / 2 + k * dphi) / (dphi * dphi);   // at the edge between k-1 and k
+    // The air's column warms and cools with what is under it.
+    const double column = C_COLUMN * std::max(in.atmosphere_bar, 0.0) * 9.81 / std::max(in.gravity, 0.01);
+    const double C_LAND = C_GROUND + column;
     // Sunlight through the year, per band (the sun's longitude through a circular orbit).
-    std::vector<double> sun(std::size_t(N) * S);
+    std::vector<double> sun(std::size_t(N) * S), height(std::size_t(N) * S);
     for (int s = 0; s < S; s++) {
         const double delta = std::asin(std::sin(eps) * std::sin(2 * PI * (s + 0.5) / S));
-        for (int b = 0; b < N; b++)
+        for (int b = 0; b < N; b++) {
             sun[std::size_t(b) * S + s] = SOLAR * in.insolation * daily_sun(phi[b], delta);
+            height[std::size_t(b) * S + s] = daily_height(phi[b], delta);
+        }
     }
     // The greenhouse: A set so a world of the reference albedo sits at mean_k.
     const double A = SOLAR * in.insolation / 4 * (1 - ALBEDO_REF) - B_OLR * in.mean_k;
@@ -196,14 +271,15 @@ ClimateBands run_climate(const ClimateInput &in)
     std::vector<double> annual(N, 0.0), last(N, 1e9);
     ClimateBands out;
     out.t_k.assign(std::size_t(N) * S, 0.0f);
-    std::vector<double> ice_sum(N), cloud(N, CLOUD_SHARE), land_k(std::size_t(N) * S);
+    std::vector<double> cloud(N, 1.0), land_k(std::size_t(N) * S);
+    std::vector<double> year_l(N, in.mean_k + 30), year_s(N, in.mean_k + 30), ice_l(N), ice_s(N);   // each column's last year, and its ice
     double global = in.mean_k;
     const double part = std::min(in.year_days / 365.25, 1.0);   // the sea takes years of 365 days to settle, however short its own
     const int most_years = std::min(int(MAX_YEARS / std::max(part, 1e-3)), 20000);
     for (int year = 0; year < most_years; year++) {
         {
-            // Cloud follows the rain's pattern; its global share stays
-            // CLOUD_SHARE (whether more cloud warms or cools is not settled).
+            // Cloud follows the rain's pattern; its global share stays the
+            // same (whether more cloud warms or cools is not settled).
             double mean = 0, w = 0;
             for (int b = 0; b < N; b++) {
                 cloud[b] = rain_shape(band_lat_deg(b), in.hadley_deg, global - EARTH_K);
@@ -212,57 +288,57 @@ ClimateBands run_climate(const ClimateInput &in)
             }
             mean = std::max(mean / w, 1e-9);
             for (int b = 0; b < N; b++)
-                cloud[b] = std::clamp(CLOUD_SHARE * (0.5 + 0.5 * snowy) * (0.5 + 0.5 * cloud[b] / mean), 0.1, 0.9);   // half over a dry world
+                cloud[b] = std::clamp((0.5 + 0.5 * snowy) * (0.5 + 0.5 * cloud[b] / mean), 0.1, 1.7);   // half over a dry world
         }
         std::fill(annual.begin(), annual.end(), 0.0);
-        std::fill(ice_sum.begin(), ice_sum.end(), 0.0);
+        for (int b = 0; b < N; b++) {
+            ice_l[b] = snowy * land_ice_share(year_l[b]);
+            ice_s[b] = 0;
+        }
+        std::vector<double> sum_l(N, 0.0), sum_s(N, 0.0);
         for (int s = 0; s < S; s++) {
             // Each band's columns: absorbed sunlight, outgoing heat, and the
-            // heat land and sea trade (implicit, a 2x2 solve per band).
+            // heat land and sea trade (implicit, a 2x2 solve per band), as they
+            // would end alone and what a W/m2 brought from beside would add.
+            std::vector<double> l0(N), l1(N), s0(N), s1(N), mean0(N), mean1(N);
             for (int b = 0; b < N; b++) {
                 const double l = land[b], q = sun[std::size_t(b) * S + s];
-                const double x = std::sin(phi[b]), p2 = ALBEDO_P2 * 0.5 * (3 * x * x - 1);
-                auto absorbed = [&](double t, double ground, double cover) {
-                    const double surf = ground + (ALBEDO_ICE - ground) * ice_share(t) * cover;
-                    const double alpha = surf + CLOUD_ALBEDO * cloud[b] * (1 - surf);
-                    return q * (1 - alpha) - A;
-                };
-                const double fl = absorbed(tl[b], ALBEDO_LAND + p2, snowy), fs = absorbed(ts[b], ALBEDO_SEA + p2, 1);
+                const double mu = height[std::size_t(b) * S + s];
+                const double iced = sea_ice_share(ts[b]), C_SEA = water_heat(iced) + column;
+                ice_s[b] += iced / S;
+                const double fl = q * (1 - land_albedo(ice_l[b], cloud[b], mu, year_l[b])) - A;
+                const double fs = q * (1 - sea_albedo(iced, cloud[b], mu, year_s[b])) - A;
                 // (C/dt + B + nu') T' - nu' T_other' = C/dt T + f
                 const double kl = EXCHANGE * (1 - l), ks = EXCHANGE * l;
                 const double a11 = C_LAND / dt + B_OLR + kl, a12 = -kl, r1 = C_LAND / dt * tl[b] + fl;
                 const double a22 = C_SEA / dt + B_OLR + ks, a21 = -ks, r2 = C_SEA / dt * ts[b] + fs;
                 const double det = a11 * a22 - a12 * a21;
-                tl[b] = (r1 * a22 - a12 * r2) / det;
-                ts[b] = (a11 * r2 - a21 * r1) / det;
+                l0[b] = (r1 * a22 - a12 * r2) / det, l1[b] = (a22 - a12) / det;
+                s0[b] = (a11 * r2 - a21 * r1) / det, s1[b] = (a11 - a21) / det;
+                mean0[b] = l * l0[b] + (1 - l) * s0[b], mean1[b] = l * l1[b] + (1 - l) * s1[b];
             }
-            // Heat carried poleward: implicit diffusion of the band's mean,
-            // the change added to both its columns.
-            std::vector<double> lo(N), di(N), up(N), rhs(N);
+            // The heat carried poleward, by the bands' means as the step ends,
+            // solved with it: in two steps, one after the other, the climate would
+            // settle by how long a step is.
+            std::vector<double> lo(N), di(N), up(N), m_end = mean0;
             for (int b = 0; b < N; b++) {
-                const double C = land[b] * C_LAND + (1 - land[b]) * C_SEA;
-                const double w = cosb[b] * dphi;   // the band's share of the sphere, up to a constant
-                const double m = land[b] * tl[b] + (1 - land[b]) * ts[b];
-                lo[b] = -coupling[b] * dphi / w;
-                up[b] = -coupling[b + 1] * dphi / w;
-                di[b] = C / dt - lo[b] - up[b];
-                rhs[b] = C / dt * m;
+                lo[b] = -mean1[b] * coupling[b] / cosb[b];
+                up[b] = -mean1[b] * coupling[b + 1] / cosb[b];
+                di[b] = 1 - lo[b] - up[b];
             }
-            std::vector<double> before(N);
-            for (int b = 0; b < N; b++)
-                before[b] = land[b] * tl[b] + (1 - land[b]) * ts[b];
-            tridiagonal(lo, di, up, rhs);
+            tridiagonal(lo, di, up, m_end);
             for (int b = 0; b < N; b++) {
-                const double change = rhs[b] - before[b];
-                tl[b] += change;
-                ts[b] += change;
-                const double m = land[b] * tl[b] + (1 - land[b]) * ts[b];
+                const double brought = (m_end[b] - mean0[b]) / mean1[b], m = m_end[b];
+                tl[b] = l0[b] + l1[b] * brought;
+                ts[b] = s0[b] + s1[b] * brought;
                 out.t_k[std::size_t(b) * S + s] = float(m);
                 land_k[std::size_t(b) * S + s] = tl[b];
                 annual[b] += m / S;
-                ice_sum[b] += (land[b] * snowy * ice_share(tl[b]) + (1 - land[b]) * ice_share(ts[b])) / S;
+                sum_l[b] += tl[b] / S;
+                sum_s[b] += ts[b] / S;
             }
         }
+        year_l = sum_l, year_s = sum_s;
         double worst = 0, gsum = 0, gw = 0;
         for (int b = 0; b < N; b++) {
             gsum += cosb[b] * annual[b];
@@ -290,8 +366,9 @@ ClimateBands run_climate(const ClimateInput &in)
         out.t_mean[b] = float(annual[b]);
         out.t_warm[b] = *std::max_element(first, first + S);
         out.t_cold[b] = *std::min_element(first, first + S);
-        out.ice[b] = float(ice_sum[b]);
-        out.snowball = out.snowball && ice_sum[b] > 0.5;
+        const double ice = land[b] * ice_l[b] + (1 - land[b]) * ice_s[b];
+        out.ice[b] = float(ice);
+        out.snowball = out.snowball && ice > 0.5;
         sum += cosb[b] * annual[b];
         wsum += cosb[b];
     }
@@ -310,16 +387,16 @@ ClimateBands run_climate(const ClimateInput &in)
         }
         total *= earths / warm;
     }
-    const double days = std::max(in.year_days, 1.0) / S;
+    const double days = std::max(in.year_days, 1.0) / S, up_k = colder_up_k(in);
     for (int b = 0; b < N; b++) {
         out.rain[b] = float(total * rain_shape(band_lat_deg(b), in.hadley_deg, dT));
         out.demand[b] = float(evaporative_demand(annual[b]));
-        // Snow on the land: what falls below freezing, less what melts above it.
+        // Snow on a sheet there: what falls below freezing, less what melts above it.
         double net = 0;
         for (int st = 0; st < S; st++) {
-            const double t = land_k[std::size_t(b) * S + st];
+            const double t = land_k[std::size_t(b) * S + st] - up_k;
             if (t < 273.15)
-                net += snowy * out.rain[b] * RAIN_MM_YR / S;
+                net += snowy * out.rain[b] * RAIN_MM_YR * days / 365.25;
             else
                 net -= DEGREE_DAY_MM * (t - 273.15) * days;
         }
@@ -330,7 +407,6 @@ ClimateBands run_climate(const ClimateInput &in)
 
 namespace {
 
-constexpr double C_AIR = 4e6;         // J m^-2 K^-1 a bar: the lowest 4 km or so, which feels the ground
 constexpr double AIR_GROUND = 20;     // W m^-2 K^-1, turbulence and infrared between ground and air
 constexpr double NEAR_GROUND = 0.5;   // the prevailing wind down there over the steering wind aloft
 
@@ -473,7 +549,7 @@ ClimateMap run_climate_map(const ClimateInput &in, const ClimateBands &bands, co
     const double eps = in.obliquity_deg * PI / 180, dt = std::max(in.year_days, 1.0) * 86400.0 / S;
     const double bar = std::max(in.atmosphere_bar, 0.0);
     const double A = SOLAR * in.insolation / 4 * (1 - ALBEDO_REF) - B_OLR * in.mean_k;
-    const double air_c = C_AIR * std::max(bar, 1e-3), trade = AIR_GROUND * std::min(1.0, std::sqrt(bar));
+    const double air_c = C_COLUMN * std::max(bar, 1e-3) * 9.81 / std::max(in.gravity, 0.01), trade = AIR_GROUND * std::min(1.0, std::sqrt(bar));
     // The bands' diffusion is of the ground's temperature; here heat has first to
     // get into the air. Between equator and pole (the sphere's P2, -6) that
     // costs 1 + 6 D / trade.
@@ -507,9 +583,9 @@ ClimateMap run_climate_map(const ClimateInput &in, const ClimateBands &bands, co
 
     std::size_t corners = 0;
     const std::vector<std::array<Edge, 4>> edges = cell_edges(n, corners);
-    std::vector<double> area(cells), lat(cells), l(cells), ground(cells), cloud(cells), cap(cells), p2(cells);
+    std::vector<double> area(cells), lat(cells), l(cells), ground(cells), cloud(cells), cap(cells), year_k(cells), back(cells * S), whiter(cells * S);   // what goes back, and how much more were the sea all ice
     std::vector<std::array<double, 4>> in_from(cells);   // W m^-2 K^-1 from each neighbour
-    std::vector<double> sum_in(cells), tg(cells), ta(cells), sun(cells * S);
+    std::vector<double> sum_in(cells), tg(cells), ta(cells), sun(cells * S), height(cells * S);
     std::vector<double> at_corner(corners), round(corners, 0.0);
     double sea = 0;
     std::size_t t = 0;
@@ -520,9 +596,7 @@ ClimateMap run_climate_map(const ClimateInput &in, const ClimateBands &bands, co
                 lat[t] = latitude(cube_texel_direction(f, i, j, n));
                 l[t] = std::clamp(double(land[t]), 0.0, 1.0);
                 sea += area[t] * (1 - l[t]) / (4 * PI);
-                cap[t] = l[t] * C_LAND + (1 - l[t]) * C_SEA;
-                const double x = std::sin(lat[t]);
-                p2[t] = ALBEDO_P2 * 0.5 * (3 * x * x - 1);
+                year_k[t] = between(bands.t_mean, lat[t], 1, 0);
                 cloud[t] = between(bands.cloud, lat[t], 1, 0);
                 tg[t] = ta[t] = between(bands.t_k, lat[t], S, S - 1);
                 sum_in[t] = 0;
@@ -536,6 +610,7 @@ ClimateMap run_climate_map(const ClimateInput &in, const ClimateBands &bands, co
                 for (int s = 0; s < S; s++) {
                     const double delta = std::asin(std::sin(eps) * std::sin(2 * PI * (s + 0.5) / S));
                     sun[t * S + std::size_t(s)] = SOLAR * in.insolation * daily_sun(lat[t], delta);
+                    height[t * S + std::size_t(s)] = daily_height(lat[t], delta);
                 }
             }
     const double snowy = smooth01(sea / SNOWY_SEA);
@@ -554,18 +629,29 @@ ClimateMap run_climate_map(const ClimateInput &in, const ClimateBands &bands, co
     ClimateMap out;
     out.n = n;
     out.t_k.assign(cells * S, 0.0f);
-    out.t_mean.assign(cells, 0.0f), out.t_warm.assign(cells, 0.0f), out.t_cold.assign(cells, 0.0f), out.ice.assign(cells, 0.0f);
+    out.t_mean.assign(cells, 0.0f), out.t_warm.assign(cells, 0.0f), out.t_cold.assign(cells, 0.0f), out.ice.assign(cells, 0.0f), out.snow_net.assign(cells, 0.0f), out.sea_ice.assign(cells, 0.0f);
     std::vector<double> last(cells, 1e9), mean(cells), ice(cells), free_(cells), rhs(cells);
     const double part = std::min(in.year_days / 365.25, 1.0);
     const int most_years = std::min(int(MAX_YEARS / std::max(part, 1e-3)), 300);   // it starts from the bands' settled answer
     for (int year = 0; year < most_years; year++) {
-        std::fill(mean.begin(), mean.end(), 0.0), std::fill(ice.begin(), ice.end(), 0.0);
+        std::fill(mean.begin(), mean.end(), 0.0);
+        for (t = 0; t < cells; t++) {
+            const double il = snowy * land_ice_share(year_k[t]);
+            ice[t] = l[t] * il;
+            for (std::size_t s = 0; s < std::size_t(S); s++) {
+                const double mu = height[t * S + s];
+                const double open = sea_albedo(0, cloud[t], mu, year_k[t]);
+                back[t * S + s] = l[t] * land_albedo(il, cloud[t], mu, year_k[t]) + (1 - l[t]) * open;
+                whiter[t * S + s] = (1 - l[t]) * (sea_albedo(1, cloud[t], mu, year_k[t]) - open);
+            }
+        }
         for (int s = 0; s < S; s++) {
             for (t = 0; t < cells; t++) {
-                const double bare = l[t] * ALBEDO_LAND + (1 - l[t]) * ALBEDO_SEA + p2[t];
-                const double surf = bare + (ALBEDO_ICE - bare) * ice_share(tg[t]) * (l[t] * snowy + 1 - l[t]);
-                const double alpha = surf + CLOUD_ALBEDO * cloud[t] * (1 - surf);
-                const double q = sun[t * S + std::size_t(s)] * (1 - alpha) - A;
+                const std::size_t now = t * S + std::size_t(s);
+                const double iced = sea_ice_share(tg[t]);
+                cap[t] = l[t] * C_GROUND + (1 - l[t]) * water_heat(iced);
+                ice[t] += (1 - l[t]) * iced / S;
+                const double q = sun[now] * (1 - back[now] - whiter[now] * iced) - A;
                 // The ground's step, implicit, in terms of the air's: tg = (r + trade ta) / den.
                 const double den = cap[t] / dt + B_OLR + trade + sum_drift[t], r = cap[t] / dt * tg[t] + q;
                 had[t] = r / den, free_[t] = trade / den;
@@ -600,24 +686,62 @@ ClimateMap run_climate_map(const ClimateInput &in, const ClimateBands &bands, co
                 tg[t] = ground[t] + free_[t] * ta[t];
                 out.t_k[t * S + std::size_t(s)] = float(tg[t]);
                 mean[t] += tg[t] / S;
-                ice[t] += ice_share(tg[t]) * (l[t] * snowy + 1 - l[t]) / S;
             }
         }
         double worst = 0;
         for (t = 0; t < cells; t++)
             worst = std::max(worst, std::abs(mean[t] - last[t]));
-        last = mean;
+        last = year_k = mean;
         out.years = year + 1;
         if (worst < 0.05 * part)
             break;
     }
+    const double up_k = colder_up_k(in);
     for (t = 0; t < cells; t++) {
         const auto first = out.t_k.begin() + std::ptrdiff_t(t * S);
         out.t_mean[t] = float(mean[t]), out.ice[t] = float(ice[t]);
         out.t_warm[t] = *std::max_element(first, first + S), out.t_cold[t] = *std::min_element(first, first + S);
         out.global_mean_k += area[t] * mean[t] / (4 * PI);
+        const double snowfall = snowy * between(bands.rain, lat[t], 1, 0) * RAIN_MM_YR * dt / (365.25 * 86400), days = dt / 86400;
+        double net = 0;
+        for (auto k = first; k != first + S; ++k) {
+            out.sea_ice[t] += float(sea_ice_share(*k) / S);
+            net += *k - up_k < 273.15 ? snowfall : -DEGREE_DAY_MM * (*k - up_k - 273.15) * days;
+        }
+        out.snow_net[t] = float(net);
     }
+    // Where to draw one edge for the whole year: round as much sea as is frozen on average.
+    std::vector<std::size_t> icy;
+    double frozen_area = 0, inside = 0;
+    for (t = 0; t < cells; t++)
+        if (out.sea_ice[t] > 0 && l[t] < 1)
+            icy.push_back(t), frozen_area += area[t] * (1 - l[t]) * out.sea_ice[t];
+    std::sort(icy.begin(), icy.end(), [&](std::size_t a, std::size_t b) { return out.sea_ice[a] > out.sea_ice[b]; });
+    for (std::size_t k = 0; k < icy.size() && inside < frozen_area; k++) {
+        inside += area[icy[k]] * (1 - l[icy[k]]);
+        out.ice_edge = out.sea_ice[icy[k]];
+    }
+    // Sea frozen all year lies inside it, on a snowball too, by more than the
+    // eddies' fraying takes (rock_surface.comp: ~2 K, 0.12, and half its ramp, 0.1).
+    out.ice_edge = std::min(out.ice_edge, 0.75);
     return out;
+}
+
+ClimateBands with_map_snow(ClimateBands bands, const ClimateMap &map, const std::vector<float> &land)
+{
+    std::vector<double> sum(CLIMATE_BANDS, 0.0), all(CLIMATE_BANDS, 0.0);
+    std::size_t t = 0;
+    for (int f = 0; f < 6; f++)
+        for (int j = 0; j < map.n; j++)
+            for (int i = 0; i < map.n; i++, t++) {
+                const auto b = std::size_t(climate_band(cube_texel_direction(f, i, j, map.n).y));
+                const double w = cube_texel_solid_angle(i, j, map.n) * land[t];
+                sum[b] += w * map.snow_net[t], all[b] += w;
+            }
+    for (std::size_t b = 0; b < sum.size(); b++)
+        if (all[b] > 0)
+            bands.snow_net[b] = float(sum[b] / all[b]);
+    return bands;
 }
 
 RainMap run_rain_map(const ClimateInput &in, const ClimateBands &bands, const ClimateMap &heat, const std::vector<float> &land,

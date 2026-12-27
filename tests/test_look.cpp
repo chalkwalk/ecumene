@@ -466,6 +466,11 @@ void weather(Device &device)
         for (int r = 0; r < rock::CLIMATE_STEPS + 2; r++)
             rows.insert(rows.end(), {k, r < rock::CLIMATE_STEPS ? k : 0.0f, rain, 1.0f});
     }
+    each_texel(rock::CLIMATE_MAP_N, [&](std::size_t, const Vec3 &d, double) {   // the same on the map
+        const float k = float(300 - 45 * d.y * d.y);
+        rows.insert(rows.end(), {k, k, k, 0.0f});
+    });
+    rows.resize(rows.size() + std::size_t(6) * rock::CLIMATE_MAP_N * rock::CLIMATE_MAP_N * 4, 0.0f);   // and its sea ice
     Buffer table(device, rows.size() * 4);
     table.upload(rows);
     rock::WeatherInput in;

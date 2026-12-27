@@ -400,22 +400,29 @@ whole surface.
   Sunlight from the tilt (daily means, so 98 degrees and retrograde work);
   transport that thick air and slow days strengthen; ice and clouds that
   reflect, so ice spreads where it is cold enough and cools further, with
-  snowballs and small-cap instability as Budyko and Sellers found. Its table
-  (each band's temperatures through the year, ice, rain and evaporation's
-  demand) sets the surface's temperature, ice, wetness and seasons. Tidally
+  snowballs and small-cap instability as Budyko and Sellers found. How much
+  sunlight goes back follows the sun's height over cloud, water, land and ice, and
+  how much land lies under ice follows the year's mean, not the day's (EOS-ESTM);
+  the sea freezes at its own freezing point and, iced, cools as fast as land. On
+  Earth's own coasts it is 1.6 K off the measured year by latitude. The bands
+  start a **map** (6 x 32 x 32, the ground under a layer of air the winds carry,
+  with the gyres' currents): it sets the surface's temperatures, seasons, summer
+  warmth and ice sheets, so interiors swing and coasts don't. An ice sheet lasts
+  where its snow outlasts the melt at the height a sheet stands. The bands' table
+  still sets rain and evaporation's demand. Tidally
   locked worlds keep their own day side and night side -- an eyeball world's
   open sea under its star, round on a slow spinner and stretched on a fast one
   (a tongue east along the equator, lobes to the west: Matsuno-Gill waves), its
   surface winds blowing toward noon.
-- **Across longitude**, what the bands cannot say: wind-driven gyres warm the
-  western side of a basin in the subtropics and its eastern side in the
-  subpolar gyre (and chill the others), scaled by the model's equator-to-pole
-  contrast and absent round a circumpolar sea; eddies fray the fronts and the
-  sea-ice edge; coasts upwind, cold currents, rain shadows and the monsoon
+- **Across longitude**, the map's currents warm the western side of a basin in
+  the subtropics and chill the eastern; eddies fray the fronts and the sea-ice
+  edge; coasts upwind, cold currents, rain shadows and the monsoon
   (`rock_moisture.comp`) move the rain off its band's.
 - **Rain and biomes**: rain's belts from the circulation, its total limited by
   energy and by what the air holds (a cold world is dry, a hot one wet in the
   tropics and dry beyond); wetness is rain against evaporation's demand.
+  Where the model runs the rain's pattern is squared, its total kept, so dry air
+  makes deserts; plants' cover is whole from ~650 mm a year.
   Rain and temperature set biomes; biomes set surface colour, with
   vegetation's colour following the star's light. Life is tuned to its world:
   its forms follow the regime (sparse and pale past ~40 C, low dark mats below

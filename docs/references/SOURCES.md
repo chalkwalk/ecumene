@@ -110,6 +110,20 @@ and summaries, not in full, except where a figure is given.
   atmosphere, in *The Global Circulation of the Atmosphere* (Princeton). Vapour carried by the
   wind through a field of saturation, the excess condensing: `shaders/weather_step.comp`. Read
   as a summary: the times and strengths of moistening, sinking, convection and rain are ours.
+- **Sunlight sent back, ice by the year's mean, heat spread and stored** (`src/rock/climate.cpp`):
+  Biasiotti, L. et al. (2022), EOS-ESTM: a flexible climate model for habitable exoplanets,
+  *MNRAS* 514, 5105 (arXiv:2206.05151, https://arxiv.org/abs/2206.05151): Eqs. 2-6 and 11-13,
+  Tables 3, 4, 7 and 9. Read by section through a summary; its section 3.1.5 on was not. Its
+  outgoing heat (a radiative model) and spin rule are not used; nor its rule for sea ice (the sea freezes at 271.35 K here; the few degrees to
+  all ice, and EXCHANGE, are ours).
+- **Plants' cover by rain** (`shaders/rock_surface.comp`): Sankaran, M. et al. (2005), Determinants of
+  woody cover in African savannas, *Nature* 438, 846 (https://doi.org/10.1038/nature04070), its abstract:
+  the most woody cover rises linearly with rain to ~650 mm a year. Used for all plants; the dry end
+  (~100 mm) and the square on the rain's pattern are ours.
+- **Measured Earth, for tests** (`out/reference/`, not kept in the repository): NCEP Reanalysis 2 m air
+  and sunlight at the top of the air, GPCP rain and OISST sea ice, months' means 1991-2020, from NOAA PSL
+  (https://psl.noaa.gov, files under https://downloads.psl.noaa.gov/Datasets/). `tests/test_climate.cpp`
+  holds its temperatures by latitude.
 - **Rain against the column's humidity**: Bretherton, Peters and Back 2004, J. Climate 17,
   P = exp[11.4 (r - 0.522)] mm/day over the tropical oceans
   (https://www.aos.wisc.edu/~lback/wvpprecip.pdf); used by `run_rain_map`.

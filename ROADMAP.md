@@ -241,7 +241,12 @@ looking different (`out/review-2026-12-24/REVIEW.md`). In its order, on branch `
 - [ ] Snow on a mountain range at low bake sizes is a ruled zigzag (earth_twin, lon 4.8)
 - [ ] A climate on a map, heat and rain (user's choice, 2026-12-26;
       `docs/superpowers/specs/2026-12-26-climate-map-design.md`):
-  - [x] heat (`run_climate_map`), tested on its own, not yet used by any world
+  - [x] heat (`run_climate_map`): worlds read it for temperature, seasons, summer
+        warmth and ice sheets. Against measured Earth, every land cell: the year off
+        by 3.8 K (8.3 before), January 5.5 (10.5), July 4.1 (7.2), the summer-winter
+        swing 6.3 (11.4)
+    - [ ] west coasts swing too much: an interior swings 1.7 times as far as they
+          do, on Earth about 3
   - [ ] rain (`run_rain_map`), tested on its own; on Earth's real coasts and
         heights it finds the deserts and rain forests (r 0.48 against 44 known
         places), but subtropical west coasts are too wet and east coasts too
@@ -250,16 +255,21 @@ looking different (`out/review-2026-12-24/REVIEW.md`). In its order, on branch `
         in (0.34, it feeds whichever pattern is there already; dropped). Measured
         2026-12-26 on real Earth, 44 places: today's rules (rock_moisture.comp)
         do better, r 0.65 against 0.48. So by the user's choice worlds keep
-        today's rain, and run_rain_map is parked. Today's own fault: deserts
-        and cold interiors too wet (Sahara 450 mm, Gobi 950)
+        today's rain, and run_rain_map is parked
+  - [x] today's rain left no deserts dry enough: against GPCP hardly any land got
+        under 250 mm a year (Earth 18 %). Measured 2026-12-26: lowering the driest
+        interior's share is no cure (it dries the Amazon with the Gobi, r 0.55 to 0.37);
+        squaring the pattern, its total kept, is (21 %, Sahara 406 to 132 mm, r the same),
+        as rain climbs steeply with the column's moisture. Done, in the surface. Plants'
+        cover had been set on the even rain (half at ~580 mm) and fell to 0.46 of the
+        Earth twin's land; now whole from ~650 mm (Sankaran et al. 2005), it is 0.59
     - [x] the gyres' warm and cold currents in the heat (Stommel 1948, driven by the winds)
     - [ ] the highs over the cold ones
-    - [ ] the heat map is no better yet either, but for the seasons: January
-          off 7.9 K (today's 6.6), July 7.2 (6.5), summer-winter swing 4.9 (6.2).
-          Both start from the latitudes' heat, so mend that, then score again
-          before any world reads the map
-    - [ ] the latitudes' heat: with Earth's real land the equator is 6 K too hot
-          and 63 N 10 K too cold; D = 0.45 fits best but melts the caps, so the ice needs looking at with it
+    - [x] the latitudes' heat: heat spread too weakly (0.35 for 0.66), ice followed the
+          day's temperature for the year's, an ice-free pole was too dark, the sea froze by
+          the air's rule and not its own, and solving a band's heat and its spread in
+          two steps hid part of it. Now 1.6 K off measured Earth over the year
+          (6.1 before), January 1.6 (6.5), July 2.0 (5.6); land ice 0.10 km of water (Earth 0.066)
   - [ ] a test Earth (asked for by the user, 2026-12-26): today's real plates,
         their motions, rough dates for each boundary and the continents'
         outlines go in, no heights; do the mountains, ridges, deserts, wet
@@ -267,7 +277,8 @@ looking different (`out/review-2026-12-24/REVIEW.md`). In its order, on branch `
         thing to tune to (PRINCIPLES 6). Needs a plate dataset with a licence
         that allows it; outlines from ETOPO. Plates here don't travel, so no
         ancient geography
-  - [ ] the surface, snow and ice read the map; then clouds, rivers and lakes
+  - [x] the surface, snow, ice sheets and the clouds' air read the map
+  - [ ] rivers, lakes and tropical storms read it too
 - [x] Worlds with short years no longer come out too warm (13 K at 12 days):
       the climate stopped before their seas had settled
 - [x] Runaway greenhouse (steam worlds, above)

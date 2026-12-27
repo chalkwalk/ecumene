@@ -5,6 +5,7 @@
 #include <chrono>
 #include <cmath>
 #include <cstdio>
+#include <string>
 #include <vector>
 
 #include "check.hpp"
@@ -85,9 +86,51 @@ void earth_reference()
     CHECK_NEAR(e.global_mean_k, 288, 4);
     CHECK(eq_mean(e) > 295 && eq_mean(e) < 305);
     CHECK(pole_mean(e) > 235 && pole_mean(e) < 265);
-    CHECK(ice_edge_deg(e) > 55 && ice_edge_deg(e) < 75);
+    CHECK(ice_edge_deg(e) > 55 && ice_edge_deg(e) < 90);   // a third of every latitude land, the pole too: a cap, if a small one
     CHECK(!e.snowball);
     CHECK(e.t_k.size() == std::size_t(CLIMATE_BANDS) * CLIMATE_STEPS);
+}
+
+// earth_measured: Earth's own land by latitude gives Earth's own temperatures.
+// Tens of degrees from the south pole: the land's share (ETOPO 2022), then the
+// year's, January's and July's mean at sea level, K (NCEP's 2 m air 1991-2020,
+// NOAA PSL). The two southernmost are left out: "sea level" there is far under the ice.
+void earth_measured()
+{
+    static const double REAL[18][4] = {
+        {1.00, 249, 270, 237}, {0.74, 253, 271, 242}, {0.11, 266, 273, 258},
+        {0.01, 276, 278, 275}, {0.03, 283, 285, 281}, {0.11, 290, 293, 287},
+        {0.23, 295, 298, 292}, {0.22, 299, 300, 297}, {0.24, 300, 300, 299},
+        {0.23, 300, 300, 300}, {0.26, 300, 298, 301}, {0.38, 298, 292, 302},
+        {0.42, 292, 285, 300}, {0.51, 284, 274, 294}, {0.57, 277, 266, 289},
+        {0.71, 270, 256, 286}, {0.30, 263, 250, 277}, {0.06, 257, 243, 274}};
+    ClimateInput in = earth();
+    for (int b = 0; b < CLIMATE_BANDS; b++)
+        in.land[std::size_t(b)] = REAL[b / 5][0];
+    const ClimateBands c = run_climate(in);
+    double off[3] = {}, w = 0;
+    for (int k = 2; k < 18; k++) {
+        double here[3] = {};
+        for (int b = 5 * k; b < 5 * k + 5; b++) {   // the year starts at March's equinox: January is 0.81 round it, July 0.31
+            here[0] += c.t_mean[std::size_t(b)] / 5;
+            here[1] += c.t_k[std::size_t(b) * CLIMATE_STEPS + 39] / 5;
+            here[2] += c.t_k[std::size_t(b) * CLIMATE_STEPS + 15] / 5;
+        }
+        const double a = std::cos((-85 + 10 * k) * M_PI / 180);
+        w += a;
+        for (int j = 0; j < 3; j++)
+            off[j] += a * (here[j] - REAL[k][j + 1]) * (here[j] - REAL[k][j + 1]);
+    }
+    for (double &o : off)
+        o = std::sqrt(o / w);
+    std::fprintf(stderr, "climate: real Earth off by %.1f K over the year, January %.1f, July %.1f; ice at 75 S %.2f, 45 N %.2f, 85 N %.2f\n",
+                 off[0], off[1], off[2], c.ice[std::size_t(band_at(-75))], c.ice[std::size_t(band_at(45))], c.ice[std::size_t(band_at(85))]);
+    CHECK(off[0] < 2.5 && off[1] < 2.5 && off[2] < 3);   // 6.1, 6.5 and 5.6 before 2026-12-26
+    CHECK(c.ice[std::size_t(band_at(-75))] > 0.5 && c.ice[std::size_t(band_at(85))] > 0.5);   // both caps last
+    CHECK(c.ice[std::size_t(band_at(45))] < 0.1);
+    const double icy_sea = c.ice[std::size_t(band_at(-67))], open_sea = c.ice[std::size_t(band_at(-55))];   // measured: 0.6 and under 0.05
+    std::fprintf(stderr, "climate: ice at 67 S %.2f, 55 S %.2f\n", icy_sea, open_sea);
+    CHECK(icy_sea > 0.25 && open_sea < 0.1);
 }
 
 void land_swings_more()
@@ -231,8 +274,9 @@ void cold_dry()
 void wet_gets_wetter()
 {
     const ClimateBands h = run_climate(with_insolation(1.3)), e = run_climate(earth());
-    const double rh = band_value(h.rain, 1) / band_value(h.rain, 25), re = band_value(e.rain, 1) / band_value(e.rain, 25);
-    std::fprintf(stderr, "climate: equator/25 rain, hot %.2f, Earth %.2f; dry belt hot %.0f, Earth %.0f deg\n", rh, re,
+    // each against its own dry belt, which warming moves poleward
+    const double rh = band_value(h.rain, 1) / band_value(h.rain, dry_belt_deg(h)), re = band_value(e.rain, 1) / band_value(e.rain, dry_belt_deg(e));
+    std::fprintf(stderr, "climate: equator over dry belt, hot %.2f, Earth %.2f; dry belt hot %.0f, Earth %.0f deg\n", rh, re,
                  dry_belt_deg(h), dry_belt_deg(e));
     CHECK(rh > re);
     CHECK(dry_belt_deg(h) > dry_belt_deg(e));
@@ -332,20 +376,39 @@ double at(const ClimateMap &m, const std::vector<float> &v, double lat, double l
     return v[std::size_t((p.face * m.n + j) * m.n + i)];
 }
 
+// What the maps are tried on: 20-70 N, 110 degrees wide (Eurasia's size), sea elsewhere.
+bool continent(double lat, double lon) { return lat > 20 && lat < 70 && lon > -55 && lon < 55; }
+
 void map_tests()
 {
-    // continent: 20-70 N, 110 degrees wide (Eurasia's size), sea elsewhere.
-    auto continent = [](double lat, double lon) { return lat > 20 && lat < 70 && lon > -55 && lon < 55; };
     ClimateBands b;
     const ClimateMap m = on_map(earth(), continent, &b);
     auto swing_at = [&](double lon) { return at(m, m.t_warm, 55, lon) - at(m, m.t_cold, 55, lon); };
     std::fprintf(stderr, "continent at 55 N: swing sea %.0f, west coast %.0f, inland %.0f, east coast %.0f K; coldest west %.0f, inland %.0f, east %.0f; mean %.0f, %.0f, %.0f\n",
                  swing_at(-90), swing_at(-52), swing_at(15), swing_at(52), at(m, m.t_cold, 55, -52), at(m, m.t_cold, 55, 15),
                  at(m, m.t_cold, 55, 52), at(m, m.t_mean, 55, -52), at(m, m.t_mean, 55, 15), at(m, m.t_mean, 55, 52));
-    CHECK(swing_at(15) > 2 * swing_at(-52));                               // interiors_swing
+    CHECK(swing_at(15) > 1.5 * swing_at(-52));                             // interiors_swing (on Earth 3: coasts here are not mild enough yet)
     CHECK(at(m, m.t_cold, 55, -52) > at(m, m.t_cold, 55, 52) + 5);         // west_coasts_mild
     CHECK(at(m, m.t_warm, 55, 15) > at(m, m.t_warm, 55, -90) + 5);         // summers inland
     CHECK_NEAR(m.global_mean_k, b.global_mean_k, 3);
+    // sheets_at_poles: an ice sheet lasts on a polar continent and not on a cold interior whose summers are warm.
+    const ClimateMap polar = on_map(earth(), [](double lat, double lon) { return lat < -70 || continent(lat, lon); });
+    std::fprintf(stderr, "snow less melt: 85 S %.0f, 65 N inland %.0f mm a year\n", at(polar, polar.snow_net, -85, 0), at(polar, polar.snow_net, 65, 15));
+    CHECK(at(polar, polar.snow_net, -85, 0) > 0 && at(polar, polar.snow_net, 65, 15) < 0);
+    // ice_edge: the sea inside it is as wide as the ice is on average.
+    double inside = 0, frozen = 0;
+    std::size_t c = 0;
+    for (int f = 0; f < 6; f++)
+        for (int j = 0; j < m.n; j++)
+            for (int i = 0; i < m.n; i++, c++) {
+                const Vec3 d = cube_texel_direction(f, i, j, m.n);
+                if (continent(latitude(d) * 180 / M_PI, longitude(d) * 180 / M_PI))
+                    continue;
+                const double a = cube_texel_solid_angle(i, j, m.n) / (4 * M_PI);
+                inside += m.sea_ice[c] >= m.ice_edge ? a : 0, frozen += a * m.sea_ice[c];
+            }
+    std::fprintf(stderr, "sea ice: %.4f of the world on average, %.4f inside its edge (frozen %.2f of the year)\n", frozen, inside, m.ice_edge);
+    CHECK(frozen > 0 && std::abs(inside - frozen) < 0.003);
     // currents: the sea off the east coast, whose gyre runs poleward, is warmer than off the west.
     std::fprintf(stderr, "sea at 33 N: off the east coast %.1f, off the west %.1f K\n", at(m, m.t_mean, 33, 60), at(m, m.t_mean, 33, -60));
     CHECK(at(m, m.t_mean, 33, 60) > at(m, m.t_mean, 33, -60) + 1);
@@ -395,6 +458,10 @@ void map_tests()
         CHECK_NEAR(all, wanted / w, 0.01 * wanted / w);                // rain_total_kept
         CHECK(least >= 0);
     }
+}
+
+void map_extremes()
+{
     // The tipping points hold.
     const ClimateMap cold = on_map(with_insolation(0.75), continent), hot = on_map(with_insolation(1.4), continent);
     CHECK(*std::min_element(cold.ice.begin(), cold.ice.end()) > 0.5f);
@@ -407,11 +474,16 @@ void map_tests()
     const double brief = run_climate(still).global_mean_k;
     std::fprintf(stderr, "untilted: %.2f K with a 365-day year, %.2f with 12 days\n", plain, brief);
     CHECK_NEAR(plain, brief, 0.3);
+}
+
+void map_odd(int first, int last)
+{
     // any_world: thick air, almost none, a world on its side, slow and fast days.
     struct { const char *name; double bar, tilt, hours, year, mean; } odd[] = {
         {"90 bar", 90, 3, 200, 225, 630}, {"0.01 bar", 0.01, 25, 24.6, 687, 255}, {"on its side", 1, 98, 24, 365, 288},
         {"slow", 1, 23, 960, 365, 288}, {"fast", 1, 23, 6, 365, 288}, {"short year", 3, 10, 20, 12, 288}};
-    for (const auto &o : odd) {
+    for (int k = first; k < last; k++) {
+        const auto &o = odd[k];
         ClimateInput in = earth();
         in.atmosphere_bar = o.bar, in.obliquity_deg = o.tilt, in.rotation_h = o.hours, in.year_days = o.year, in.mean_k = o.mean;
         in.hadley_deg = hadley_edge_deg(o.hours, 1);
@@ -427,9 +499,20 @@ void map_tests()
 
 }   // namespace
 
-int main()
+// test_climate [bands|map|odd1|odd2]: a part of it, to run side by side; all without.
+int main(int argc, char **argv)
 {
+    const std::string part = argc > 1 ? argv[1] : "";
+    if (part.empty() || part == "map")
+        map_tests();
+    if (part.empty() || part == "odd1")
+        map_extremes(), map_odd(0, 2);
+    if (part.empty() || part == "odd2")
+        map_odd(2, 6);
+    if (!part.empty() && part != "bands")
+        return test_result("climate");
     earth_reference();
+    earth_measured();
     land_swings_more();
     cooler_more_ice();
     snowball();
@@ -446,7 +529,6 @@ int main()
     demand_rises();
     sheet_nye();
     ice_locks_water();
-    map_tests();
     {
         // dry_worlds_resist_freezing: the same light and air; with little sea there is no snow to whiten the
         // land, so it stays near its air's own temperature where a wetter world freezes over

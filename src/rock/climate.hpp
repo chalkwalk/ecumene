@@ -41,9 +41,9 @@ struct ClimateInput {
 struct ClimateBands {
     std::vector<float> t_k;                     // CLIMATE_BANDS * CLIMATE_STEPS, band-major: the band's mean
     std::vector<float> t_mean, t_warm, t_cold;  // per band, K
-    std::vector<float> ice;                     // per band: the year-mean ice share, 0..1
+    std::vector<float> ice;                     // per band: the share under ice, 0..1
     std::vector<float> rain, demand, snow_net;  // per band
-    std::vector<double> cloud;                  // per band: the share the heat budget used
+    std::vector<double> cloud;                  // per band: cloudiness over the usual (1)
     double global_mean_k = 0;
     bool snowball = false;                      // ice over half of every band
 };
@@ -68,11 +68,17 @@ struct ClimateMap {
     int n = 0;
     std::vector<float> t_k;                            // cells * CLIMATE_STEPS, cell-major: the ground's, at the sea's level
     std::vector<float> t_mean, t_warm, t_cold, ice;    // per cell
+    std::vector<float> sea_ice;                        // per cell: the part of the year its sea is frozen, had it any
+    std::vector<float> snow_net;                       // per cell: snow a year less its melt, mm, on an ice sheet were there one (it lasts where this is over 0)
     double global_mean_k = 0;
+    double ice_edge = 0.5;                             // the sea frozen for more of the year than this covers what the ice does on average
     int years = 0;                                     // run until steady
 };
 ClimateMap run_climate_map(const ClimateInput &in, const ClimateBands &bands, const std::vector<float> &land, int n,
                            double radius_km);
+// The bands with the map's own snow on their land: a band's one land column
+// can't tell a mild coast from Siberia, and keeps ice where summers melt it.
+ClimateBands with_map_snow(ClimateBands bands, const ClimateMap &map, const std::vector<float> &land);
 
 // The rain on that map: a steady budget of vapour in each of RAIN_SEASONS
 // parts of the year. Winds carry it: the trades in toward the rain belt, the

@@ -35,12 +35,13 @@ void main()
     uint i = grid_index(grid_texel(d, uN), uN);
     float lat = degrees(asin(clamp(d.y, -1.0, 1.0))), H = uHadley;
     float sea = height[i] < uSea ? 1.0 : 0.0;
-    float t = uSeasonStep < 0.0 ? model_row(lat, CLIMATE_STEPS).x : model_row(lat, int(uSeasonStep)).x;
+    vec4 here = model_map(d);
+    float t = uSeasonStep < 0.0 ? here.x : here.y;
     float rain = model_row(lat - uShift, CLIMATE_STEPS).z;   // 1: the equator's on Earth, 2 m a year
     vec4 cl = climate[i];
     float wet = mix(flood[i].x * flood[i].x * cl.y, 1.0, sea);
     // 6 % a kelvin (Clausius and Clapeyron), at the mean height of its water: the lapse and height leave the pattern alone.
-    float hold = 0.062 * (t - 288.0 + (sea > 0.5 ? 0.0 : 0.5 * cl.x) - 1.5 * max(height[i] - max(uSea, -20.0), 0.0) * (1.0 - sea));
+    float hold = 0.062 * (t - 288.0 - 1.5 * max(height[i] - max(uSea, -20.0), 0.0) * (1.0 - sea));
     float tropic = 1.0 - smooth01((abs(lat - uShift) - 0.6 * H) / (0.5 * H));
     float deep = clamp(rain * mix(0.35, 1.0, tropic) * mix(0.3, 1.0, wet) + cl.z * (1.0 + sign(lat) * uMonsoon) * (1.0 - sea), 0.0, 2.5);
     float a = abs(lat - 0.5 * uShift);
