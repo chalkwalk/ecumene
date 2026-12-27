@@ -247,10 +247,17 @@ looking different (`out/review-2026-12-24/REVIEW.md`). In its order, on branch `
         places), but subtropical west coasts are too wet and east coasts too
         dry: summer brings no moist southerlies to east coasts. Tried and no
         cure: planetary waves in the air (kept), rain's own heat drawing air
-        in (0.34, it feeds whichever pattern is there already; dropped). To
-        be measured first: does this beat what the worlds use today?
+        in (0.34, it feeds whichever pattern is there already; dropped). Measured
+        2026-12-26 on real Earth, 44 places: today's rules (rock_moisture.comp)
+        do better, r 0.65 against 0.48. So by the user's choice worlds keep
+        today's rain, and run_rain_map is parked. Today's own fault: deserts
+        and cold interiors too wet (Sahara 450 mm, Gobi 950)
     - [x] the gyres' warm and cold currents in the heat (Stommel 1948, driven by the winds)
     - [ ] the highs over the cold ones
+    - [ ] the heat map is no better yet either, but for the seasons: January
+          off 7.9 K (today's 6.6), July 7.2 (6.5), summer-winter swing 4.9 (6.2).
+          Both start from the latitudes' heat, so mend that, then score again
+          before any world reads the map
     - [ ] the latitudes' heat: with Earth's real land the equator is 6 K too hot
           and 63 N 10 K too cold; D = 0.45 fits best but melts the caps, so the ice needs looking at with it
   - [ ] a test Earth (asked for by the user, 2026-12-26): today's real plates,
