@@ -62,6 +62,7 @@ double sea_level(const Grid &g, const std::vector<float> &h, double water_km)
 
 // The sea's level, and its level in an ice age, by the ice each keeps on land.
 struct Seas {
+    IceAge age;
     double now = NO_SEA, low = NO_SEA;
     double floor_km = 1e9;   // how far under the sea its floor begins, past the slopes
 };
@@ -87,6 +88,7 @@ Seas sea_levels(const Grid &g, const std::vector<float> &h, double water_km,
     for (std::size_t t = 0; t < h.size(); t++)
         band[t] = climate_band(g.dir[t].y);
     const LandIce ice = land_ice(land_by_band(h, g.area_km2, band, s.now));
+    s.age = ice.age;
     if (ice.now_km > 0)
         s.now = sea_level(g, h, water_km - ice.now_km);
     s.low = ice.cold_km > ice.now_km ? sea_level(g, h, water_km - ice.cold_km) : s.now;
@@ -781,7 +783,22 @@ History run_history(const HistoryInput &in)
         state = resample_state(state, n, in.out_n);
     }
     const Grid og = make_grid(in.out_n, in.radius_km);
-    out.sea_km = sea_levels(og, h, in.water_km, in.land_ice).now;
+    // The ice ages' glaciers come last (glacier.hpp): no river has had time to undo them.
+    Seas seas = sea_levels(og, h, in.water_km, in.land_ice);
+    if (seas.age.any() && in.rain_strength > 0) {
+        const std::vector<float> hard = erodibility(in.out_n, in.seed, in.erodibility_contrast);
+        Glaciers ice = glaciate(og, h, sediment, seas.age, seas.low,
+                                erodibility_from_state(state, sediment, hard, SPAN_MYR, erodibility_norm(state, sediment, hard, h, seas.low, SPAN_MYR)));
+        if (std::getenv("ECUMENE_ROCK_DEBUG"))
+            std::fprintf(stderr, "rock: glaciers over %.3f of the land, %.0f thousand km3 dug, %.0f laid down\n", ice.ice_share, ice.dug_km3 / 1000, ice.laid_km3 / 1000);
+        if (ice.dug_km3 > 0) {
+            for (std::size_t t = 0; t < h.size(); t++)
+                wear(state, t, std::max(ice.dug_km[t] - sediment[t], 0.0f));
+            seas = sea_levels(og, h, in.water_km, in.land_ice);
+            out.ice_dug_km = std::move(ice.dug_km);
+        }
+    }
+    out.sea_km = seas.now;
     out.river = rivers(og, h, rain_field(og, in.rain_strength, in.hadley_deg, in.locked), out.sea_km, in.seed + 1);
     for (const Plume &p : plumes)
         out.vents.insert(out.vents.end(), p.vents.begin(), p.vents.end());

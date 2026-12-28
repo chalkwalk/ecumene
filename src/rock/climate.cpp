@@ -360,7 +360,8 @@ ClimateBands run_climate(const ClimateInput &in)
     out.ice.resize(N);
     out.rain.assign(N, 0.0f);
     out.demand.assign(N, 0.0f);
-    out.snow_net.assign(N, 0.0f);
+    out.snow_net.assign(N, 0.0f), out.snow_line_km.assign(N, 0.0f), out.snow_m.assign(N, 0.0f);
+    const double lapse = lapse_k_per_km(in.atmosphere_bar);
     double sum = 0, wsum = 0;
     out.snowball = true;
     for (int b = 0; b < N; b++) {
@@ -403,6 +404,19 @@ ClimateBands run_climate(const ClimateInput &in)
                 net -= DEGREE_DAY_MM * (t - 273.15) * days;
         }
         out.snow_net[b] = float(net);   // on land if there were any: a sheet's run crosses seaward bands
+        out.snow_m[b] = float(snowy * out.rain[b] * RAIN_MM_YR / 1000);
+        // Bare ground's: the height where the two are even, halved in on.
+        double lo = -2, hi = 30;
+        for (int it = 0; it < 16; it++) {
+            const double z = 0.5 * (lo + hi);
+            double at_z = 0;
+            for (int st = 0; st < S; st++) {
+                const double t = land_k[std::size_t(b) * S + st] - lapse * z;
+                at_z += t < 273.15 ? snowy * out.rain[b] * RAIN_MM_YR * days / 365.25 : -DEGREE_DAY_MM * (t - 273.15) * days;
+            }
+            (at_z > 0 ? hi : lo) = z;
+        }
+        out.snow_line_km[b] = float(hi);
     }
     return out;
 }

@@ -4,6 +4,7 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <map>
 #include <cstring>
 #include <cstdio>
 #include <cstdlib>
@@ -921,6 +922,7 @@ BakedWorld bake_rocky(Device &device, const RockyDescription &desc, int size, Ro
     // the craters it can hold, and which lie under water.
     std::vector<float> surface_myr, history_h, lowered, laid;
     RockState ground;   // the history's rock at the end, at n
+    std::vector<float> ice_dug;   // how far its ice ages lowered each texel, km (empty: none)
     double history_sea = -1e9;
     std::vector<Fracture> fractures;   // the history's, then a test's
     std::vector<Vent> vents;
@@ -960,6 +962,11 @@ BakedWorld bake_rocky(Device &device, const RockyDescription &desc, int size, Ro
                 ci.mean_k -= ICE_AGE_COOLING_K;
                 ice.cold_km = std::clamp(land_ice_water_km(run_climate(ci), land, R, d("gravity")), ice.now_km,
                                          std::min(ice.now_km + ICE_AGE_MOST_KM, in.water_km));
+                const ClimateBands cold = run_climate(ci);
+                ice.age.line_km.assign(cold.snow_line_km.begin(), cold.snow_line_km.end());
+                ice.age.snow_m.assign(cold.snow_m.begin(), cold.snow_m.end());
+                ice.age.mean_k.assign(cold.t_mean.begin(), cold.t_mean.end());
+                ice.age.lapse_k_km = lapse_k_per_km(d("atmosphere_bar"));
                 return ice;
             };
         // The key: everything that shapes the terrain but the climate's rain
@@ -1003,6 +1010,7 @@ BakedWorld bake_rocky(Device &device, const RockyDescription &desc, int size, Ro
         lowered = past.lowered_km;
         laid = past.buried_km;
         ground = past.state;
+        ice_dug = past.ice_dug_km;
         fractures = past.fractures;
         vents = past.vents;
         // Carves by the crater's id: a held history may come from a record
@@ -1868,6 +1876,35 @@ BakedWorld bake_rocky(Device &device, const RockyDescription &desc, int size, Ro
                             st.lake_dry_texels += !band_wet[band_of(cube_texel_direction(f, i, j, n))];
                         }
             st.lake_share = under / solid;
+            // The hollows ice dug fill to their spill, where it is wet enough.
+            if (!ice_dug.empty()) {
+                constexpr double SHALLOWEST_KM = 0.01;
+                const Routing r = route(make_grid(n, R), h, std::vector<float>(texels, 1.0f), sea);
+                std::map<double, std::pair<double, double>> basins_dug;   // by its level: its texels, and those ice dug
+                for (std::size_t t = 0; t < texels; t++)
+                    if (h[t] > sea && r.lake_level[t] > double(h[t])) {
+                        auto &b = basins_dug[r.lake_level[t]];
+                        b.first += 1, b.second += ice_dug[t] > 0;
+                    }
+                double all = 0, cold = 0;
+                for (int f = 0, t = 0; f < 6; f++)
+                    for (int j = 0; j < n; j++)
+                        for (int i = 0; i < n; i++, t++) {
+                            const std::size_t k = std::size_t(t);
+                            if (h[k] <= sea || lakes[k] != NO_LAKE || r.lake_level[k] <= double(h[k]) + SHALLOWEST_KM)
+                                continue;
+                            const auto &b = basins_dug[r.lake_level[k]];
+                            const Vec3 v = cube_texel_direction(f, i, j, n);
+                            if (b.second < 0.5 * b.first || !band_wet[band_of(v)])
+                                continue;
+                            lakes[k] = float(r.lake_level[k]);
+                            const double a = cube_texel_solid_angle(i, j, n);
+                            all += a, cold += std::abs(v.y) > 0.643 ? a : 0;
+                        }
+                st.ice_lake_share = all / solid, st.ice_lake_cold = all > 0 ? cold / all : 0;
+                if (std::getenv("ECUMENE_ROCK_DEBUG"))
+                    std::fprintf(stderr, "rock: lakes the ice dug over %.4f of the world, %.0f%% of them past 40 degrees\n", st.ice_lake_share, 100 * st.ice_lake_cold);
+            }
         }
     }
     // Sand on the wind (src/rock/sand.*), over the ground as it now lies.

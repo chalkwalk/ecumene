@@ -43,6 +43,7 @@ struct ClimateBands {
     std::vector<float> t_mean, t_warm, t_cold;  // per band, K
     std::vector<float> ice;                     // per band: the share under ice, 0..1
     std::vector<float> rain, demand, snow_net;  // per band
+    std::vector<float> snow_line_km, snow_m;    // per band: how high over the sea a year of snow just outlasts its melt, and what snow falls at most, m of water
     std::vector<double> cloud;                  // per band: cloudiness over the usual (1)
     double global_mean_k = 0;
     bool snowball = false;                      // ice over half of every band

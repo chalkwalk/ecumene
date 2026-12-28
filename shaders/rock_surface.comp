@@ -413,6 +413,10 @@ vec3 climate_colour(vec3 d, uint i, float grain, float steep)
         vec4 ice = model_cube(d, 1);
         sea_ice = uSeasonStep >= 0.0 ? smooth01((271.35 - T_sea) / 4.0)
                                      : smooth01((ice.x - 0.06 * stray - ice.y) / 0.2 + 0.5) * smooth01(ice.x / 0.1);
+        // Lakes and gulfs inside a continent freeze hard and thaw each summer:
+        // over the year they are drawn open, as the land beside them is drawn bare.
+        if (uSeasonStep < 0.0)
+            sea_ice *= 1.0 - smooth01((model_map(d).z - uLapse * max(h - uSurfaceKm, 0.0) - 277.0) / 6.0);
     }
     ocean = mix(ocean, vec3(0.90, 0.92, 0.94) * uIceTone, sea_ice);
     float sea = smooth01(depth / 0.02);

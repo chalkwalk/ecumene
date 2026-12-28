@@ -310,7 +310,8 @@ The real simulation, as its own step after wet worlds first work (`DESIGN.md
       by slope (seeded); the `2026-11-23-terrain2` round preferred the new crops
 - [x] Sand on the wind: worn, carried and gathered (2026-12-27; docs/superpowers/specs/2026-12-27-sand-design.md).
       Left: the ring of dunes round a polar cap (its own cold wind); Arabia; streaks along the wind.
-- [ ] Glacial carving under ice
+- [x] Glaciers: the ice ages' troughs, scoured plains, drift and lakes (2026-12-27;
+      docs/superpowers/specs/2026-12-27-glaciers-design.md). Left: locked worlds; lakes under a texel.
 - [ ] Mars's ancient valley networks from the same model, run on an earlier,
       wetter Mars
 

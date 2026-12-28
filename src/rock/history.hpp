@@ -8,6 +8,7 @@
 #include <functional>
 #include <vector>
 
+#include "rock/glacier.hpp"
 #include "rock/landscape.hpp"
 #include "rock/state.hpp"
 
@@ -77,6 +78,7 @@ struct Fracture {
 // the depth of an ice age.
 struct LandIce {
     double now_km = 0, cold_km = 0;
+    IceAge age;   // that depth's climate, for its glaciers; empty: none
 };
 
 struct HistoryInput {
@@ -118,6 +120,7 @@ struct History {
     std::vector<float> height;     // km, at out_n
     std::vector<float> sediment;   // km of loose cover
     std::vector<float> river;      // 0 to 1
+    std::vector<float> ice_dug_km; // how far the ice ages' glaciers lowered each texel (empty: no ice)
     double sea_km = -1e9;          // the level holding the water; -1e9 with none
     RockState state;               // at out_n; its formed_myr is each kind's age before the present, Myr
     // Which world a held copy stands in for (rock::bake_rocky's `held`): the

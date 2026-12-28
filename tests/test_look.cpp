@@ -552,6 +552,17 @@ void clouds(Device &device, const std::string &worlds)
     CHECK(white / any > 0.03 && white / any < 0.3);
 }
 
+// ice_ages_leave_lakes: hollows their glaciers dug hold water, mostly in the
+// cold, and too little of the world for any but the largest to show at this size.
+void ice_lakes(Device &device, const std::string &worlds)
+{
+    rock::RockyStats st;
+    rock::bake_rocky(device, rocky_description(load_world(worlds + "/twins/earth_twin.toml")), 128, &st);
+    std::fprintf(stderr, "ice: its lakes over %.5f of the world, %.0f%% of them past 40 degrees\n", st.ice_lake_share, 100 * st.ice_lake_cold);
+    CHECK(st.ice_lake_share > 0 && st.ice_lake_share < 0.02);
+    CHECK(st.ice_lake_cold > 0.5);
+}
+
 // sand_on_the_wind: a dry world's sand lies in seas and shows in its maps;
 // a wet world's plants hold it, and with no wind none moves.
 void sand(Device &device, const std::string &worlds, bool none)
@@ -791,6 +802,8 @@ int main(int argc, char **argv)
         icy_craters(*device, worlds);
     if (on("polar"))
         polar(*device, worlds);
+    if (on("ice_lakes"))
+        ice_lakes(*device, worlds);
     if (on("sand"))
         sand(*device, worlds, false);
     if (on("no_sand"))
