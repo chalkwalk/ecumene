@@ -385,6 +385,8 @@ rock::RockyDescription rocky_description(const World &world)
     d.values["daily_swing_k"] = std::isfinite(cond.daily_swing_k) ? cond.daily_swing_k : 0.0;
     d.values["year_days"] = sp.year_days;
     d.values["boiling_k"] = cond.boiling_k;
+    d.values["wind_ms"] = cond.wind_ms;
+    d.values["air_kg_m3"] = d.values["atmosphere_bar"] * 1e5 * gas_of(world).molar_mass * 1e-3 / (8.314 * std::max(cond.mean_k, 1.0));
     if (const MethaneSea m = methane_sea(world); m.km > 0) {   // in water's degrees, from here on
         d.values["methane"] = 1, d.values["water_km"] = m.km;
         d.values["boiling_k"] = m.boils_k * m.to_water;

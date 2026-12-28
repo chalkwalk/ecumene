@@ -1,6 +1,6 @@
 # Wind and sand: design
 
-The user's choice, 2026-12-27: wind and sand before ice. Awaiting their word on this design.
+The user's choice, 2026-12-27: wind and sand before ice. Approved the same day, and built; what came out differently is at the end.
 
 ## Why
 
@@ -48,8 +48,9 @@ streaks behind craters, and Mars's dark ring of dunes round its north cap.
 
 - Tests: sand is neither made nor lost but to the sea; it gathers where winds meet, not where
   they part; wet and airless worlds have none; the same at 64 and 128.
-- Against measured, reported and not tuned to: sand seas cover about a fifth of Earth's dry
-  land; Mars's dunes about 0.7 % of it, most round the north cap. Figures to be sourced first.
+- Against measured, reported and not tuned to: sand seas and dune fields cover 7 to 10 million km2 of
+  Earth, about 7 % of its land (Lancaster, GSA 2019; the Cambridge chapter "Desert dune systems", ISBN 9781108420884); Mars's dunes 975,000 km2,
+  0.7 % of it, 845,000 of that round the north cap (Hayward et al. 2014).
   The test Earth: do the Sahara, Arabia and Australia get theirs?
 - Before and after pictures of the Mars twin, the desert, the Earth twin and drawn worlds, then a blind round.
 
@@ -57,3 +58,19 @@ streaks behind craters, and Mars's dark ring of dunes round its north cap.
 
 The two seasons, the 128 grid, the source's rates and how relief turns the wind are ours,
 and will be marked so in the code.
+
+## As built
+
+- The wind's strength over open ground is the one measured thing set: Earth's middling deserts carry
+  16 to 31 m2 of sand a year (Fryberger 1978); ours 30. Mars then gets 4, and has ~3 or more (Bridges et al. 2012).
+- Steps are solved for their ends. Timed steps ran a tenth of the million years on the fine grid.
+- Relief steers sand by its broad shape (100 km). By its every valley, sand piled 150 m deep in threads.
+- Relief blocks the wind uphill, and so along itself; it isn't turned aside otherwise.
+- Sand lies in fields some 8 m deep with bare ground between, so a little sand is a few dunes, not a thin wash.
+- Where there is water the sand is pale whatever the rock: basalt's grains rot, quartz outlives them.
+- The bands of dust on dry worlds still follow noise too; how swept the ground is replaces only part of it.
+
+Measured, 2026-12-27: the Mars twin has dunes over 1.6 % of it, a fifth past 60 degrees, not most: no ring
+round its cap, whose own cold wind and sand source aren't modelled. The Earth on real plates has them over
+0.3 % of the world against ~1.5 to 2: its dry ground is 2.7 % of the world, too little, though 12 % of that is
+sand; the Sahara, the Kalahari, Australia and the Gobi have theirs, Arabia next to none.

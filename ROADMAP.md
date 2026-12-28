@@ -308,7 +308,8 @@ The real simulation, as its own step after wet worlds first work (`DESIGN.md
 - [x] Its rain from the climate's belts (or the star, on a locked world)
 - [x] Valleys free of the grid's axes: each step drains to a downhill neighbour drawn
       by slope (seeded); the `2026-11-23-terrain2` round preferred the new crops
-- [ ] Aeolian smoothing and dune fields for dry worlds
+- [x] Sand on the wind: worn, carried and gathered (2026-12-27; docs/superpowers/specs/2026-12-27-sand-design.md).
+      Left: the ring of dunes round a polar cap (its own cold wind); Arabia; streaks along the wind.
 - [ ] Glacial carving under ice
 - [ ] Mars's ancient valley networks from the same model, run on an earlier,
       wetter Mars

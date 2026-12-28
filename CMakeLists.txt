@@ -99,6 +99,7 @@ add_library(ecumene_core STATIC
   src/rock/state.cpp
   src/rock/stamps.cpp
   src/rock/climate.cpp
+  src/rock/sand.cpp
   src/rock/weather.cpp
   src/rock/impacts.cpp
   "${ECUMENE_SHADER_CPP}")
@@ -134,6 +135,10 @@ if(BUILD_TESTING)
   foreach(part bands map odd1 odd2)   # side by side: a minute in one piece
     add_test(NAME climate_${part} COMMAND test_climate ${part})
   endforeach()
+  add_executable(test_sand tests/test_sand.cpp)
+  target_include_directories(test_sand PRIVATE tests)
+  target_link_libraries(test_sand PRIVATE ecumene_core ecumene_warnings)
+  add_test(NAME sand COMMAND test_sand)
   add_executable(test_impacts tests/test_impacts.cpp)
   target_include_directories(test_impacts PRIVATE tests)
   target_link_libraries(test_impacts PRIVATE ecumene_core ecumene_warnings)
@@ -191,7 +196,7 @@ if(BUILD_TESTING)
   add_executable(test_look tests/test_look.cpp)
   target_include_directories(test_look PRIVATE tests)
   target_link_libraries(test_look PRIVATE ecumene_core ecumene_warnings)
-  foreach(part monsoon locked deep_sea salt dust lava clouds islands mare cracks icy_craters polar weather)   # each quick and apart, so ctest -j runs them side by side
+  foreach(part monsoon locked deep_sea salt sand no_sand dust lava clouds islands mare cracks icy_craters polar weather)   # each quick and apart, so ctest -j runs them side by side
     add_test(NAME look_${part} COMMAND test_look "${CMAKE_SOURCE_DIR}/worlds" ${part})
     set_tests_properties(look_${part} PROPERTIES SKIP_RETURN_CODE 77)
   endforeach()

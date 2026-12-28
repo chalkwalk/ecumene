@@ -119,6 +119,9 @@ struct RockyStats {
     int lakes = 0;           // craters holding one
     int lake_texels = 0;     // texels under them
     double flow_share = 0;   // the share of the surface under lava flows of the last few hundred Myr
+    // Sand on the wind (src/rock/sand.*): the shares of the world, and of its open dry
+    // ground, under it; its mean depth, m; and the share of it poleward of 60 degrees.
+    double sand_share = 0, sand_dry_share = 0, sand_m = 0, sand_polar = 0;
     double wind_ms = 0, eddy_ms = 0;   // the weather's rms wind, and its eddies' share of it, m/s
     double flow_fresh = 0;   // how fresh the lava on the ground looks, its mean over the surface: 1 new to 0 weathered or none
     double salt_share = 0;   // the share of the surface still showing an old sea's salt

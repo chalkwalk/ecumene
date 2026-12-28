@@ -552,6 +552,36 @@ void clouds(Device &device, const std::string &worlds)
     CHECK(white / any > 0.03 && white / any < 0.3);
 }
 
+// sand_on_the_wind: a dry world's sand lies in seas and shows in its maps;
+// a wet world's plants hold it, and with no wind none moves.
+void sand(Device &device, const std::string &worlds, bool none)
+{
+    rock::History held;   // one terrain for both deserts
+    auto bake = [&](const char *name, bool still, rock::RockyStats &st) {
+        rock::RockyDescription d = rocky_description(load_world(worlds + name));
+        d.values["clouds"] = 0, d.values["dust_storms"] = 0;
+        if (still)
+            d.values["wind_ms"] = 0;
+        return rock::bake_rocky(device, d, 64, &st, false, none ? nullptr : &held);
+    };
+    rock::RockyStats desert, calm, jungle, moon;
+    if (none) {
+        bake("/catalogue/jungle.toml", false, jungle), bake("/twins/moon_twin.toml", false, moon);
+        std::fprintf(stderr, "sand: %.4f of the jungle under it, %.4f of the moon\n", jungle.sand_share, moon.sand_share);
+        CHECK(jungle.sand_share < 0.02 && moon.sand_share == 0);
+        return;
+    }
+    const BakedWorld a = bake("/catalogue/desert.toml", false, desert), b = bake("/catalogue/desert.toml", true, calm);
+    double changed = 0;
+    for (std::size_t t = 0; t < a.albedo.size() / 4; t++)
+        changed += std::abs(double(a.albedo[t * 4]) - double(b.albedo[t * 4])) > 0.02 ? 4.0 / double(a.albedo.size()) : 0;
+    std::fprintf(stderr, "sand: %.3f of the desert under it (%.3f of its open ground, %.1f m), drawn over %.3f\n", desert.sand_share,
+                 desert.sand_dry_share, desert.sand_m, changed);
+    CHECK(desert.sand_share > 0.02 && desert.sand_share < 0.6);
+    CHECK(changed > 0.02);
+    CHECK(calm.sand_share == 0);
+}
+
 // dust_follows_ground: a dusty world's bright and dark are its terrain's:
 // thin air on high ground can't lift the dust again, dark sand gathers in
 // hollows, and dust lies long in the lee of what stands up.
@@ -761,6 +791,10 @@ int main(int argc, char **argv)
         icy_craters(*device, worlds);
     if (on("polar"))
         polar(*device, worlds);
+    if (on("sand"))
+        sand(*device, worlds, false);
+    if (on("no_sand"))
+        sand(*device, worlds, true);
     if (on("dust"))
         dust(*device, worlds);
     return test_result("look");

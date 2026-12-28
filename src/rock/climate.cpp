@@ -1,5 +1,7 @@
 #include "rock/climate.hpp"
 
+#include "rock/cells.hpp"
+
 #include <algorithm>
 #include <array>
 #include <cmath>
@@ -408,18 +410,8 @@ ClimateBands run_climate(const ClimateInput &in)
 namespace {
 
 constexpr double AIR_GROUND = 20;     // W m^-2 K^-1, turbulence and infrared between ground and air
-constexpr double NEAR_GROUND = 0.5;   // the prevailing wind down there over the steering wind aloft
 
-// A cell's four edges, going round anticlockwise: the cell beyond, the ends'
-// latitudes and which corners of the grid they are. Cells are skewed: the line
-// between two centres meets their edge at an angle, up to 30 degrees off
-// square, so what flows across it is `conduct` times the step between the
-// cells less `skew` times the step along the edge (without that, heat spreads
-// a tenth too slowly).
-struct Edge {
-    uint32_t to, a, b;
-    double conduct, skew, lat_a, lat_b, run;   // run: how far east b lies of a, radians on the ground
-};
+}   // namespace
 
 std::vector<std::array<Edge, 4>> cell_edges(int n, std::size_t &corners)
 {
@@ -458,12 +450,15 @@ std::vector<std::array<Edge, 4>> cell_edges(int n, std::size_t &corners)
                     const double cosine = dot(across, along_) / std::sqrt(dot(across, across) * dot(along_, along_));
                     const double sine = std::sqrt(1 - cosine * cosine);
                     out[t][std::size_t(k)] = {uint32_t((q.face * n + nj) * n + ni), corner(a), corner(b),
-                                              angle(a, b) / angle(c, o) / sine, cosine / sine, latitude(a), latitude(b), dot(along_, {m.z, 0, -m.x}) / std::max(std::hypot(m.x, m.z), 1e-9)};
+                                              angle(a, b) / angle(c, o) / sine, cosine / sine, latitude(a), latitude(b), dot(along_, {m.z, 0, -m.x}) / std::max(std::hypot(m.x, m.z), 1e-9),
+                                              {along_.y * m.z - along_.z * m.y, along_.z * m.x - along_.x * m.z, along_.x * m.y - along_.y * m.x}};
                 }
             }
     corners = seen.size();
     return out;
 }
+
+namespace {
 
 // A flow that turns with the ground: drag lap(psi) + beta dpsi/dx = twist, psi
 // held at nothing where `still`. `spin` is twice the rotation, `twist` summed
