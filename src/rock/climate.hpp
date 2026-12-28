@@ -31,6 +31,8 @@ double evaporative_demand(double t_k);
 // mean, levelling at half as much again: O'Gorman and Schneider 2008).
 double total_rain(double dT);
 
+constexpr double SNOWY_SEA = 0.3;   // with less of the world sea than this, too little snow falls to whiten the land
+
 struct ClimateInput {
     double insolation = 1, obliquity_deg = 23.44, rotation_h = 24, atmosphere_bar = 1;
     double gravity = 9.81, mean_k = 288;   // mean_k: mean_surface_k(insolation, bar)
@@ -67,7 +69,8 @@ std::vector<double> land_by_band(const std::vector<float> &h, const std::vector<
 // says when two are near enough. Where that would freeze the sea it stops just
 // short: ice over the land stills the weathering that takes carbon dioxide from
 // the air, and that holds a world off the edge. Where the sea freezes at its
-// fullest, no open water is left to feed snow, and none is locked up.
+// fullest it answers `frozen`, with none locked up: a snowball stays one
+// whatever its sheets do, and what they hold is the caller's to say.
 struct IceWanted {
     double km = 0;         // the ice this climate would keep
     bool frozen = false;   // its sea is frozen over

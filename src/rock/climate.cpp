@@ -32,7 +32,6 @@ constexpr double ALBEDO_REF = 0.29;       // where the greenhouse is set: Earth'
 constexpr double ALBEDO_LAND = 0.20, ALBEDO_LAND_ICE = 0.70, ALBEDO_SEA_ICE = 0.55;   // at a sun 60 degrees from overhead
 constexpr double ALBEDO_CLOUD = 0.44, CLOUD_SLOPE = -0.67;
 constexpr double CLOUD_LAND = 0.55, CLOUD_SEA = 0.72, CLOUD_ICE = 0.56;   // the share under cloud (King et al. 2013)
-constexpr double SNOWY_SEA = 0.3;         // with less of the world sea than this, too little snow falls to whiten the land
 constexpr double ICE_RUNS_AWAY = 1 / 3.0; // of the sea still open: ice nearer the equator than ~20 degrees never rests there but runs on (North et al. 1981), and a map may stop on its way
 constexpr int MAX_YEARS = 60;
 constexpr double EARTH_K = 288;

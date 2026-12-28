@@ -586,7 +586,7 @@ void ice_lakes(Device &device, const std::string &worlds)
     rock::RockyStats cs;
     const BakedWorld cool = rock::bake_rocky(device, rocky_description(cool_world(0.93, 22, 0.55, 57, 6100, 21)), 64, &cs);
     one_climate("nearly frozen, thin sea", cs, 200, 262);   // its sea freezes over at its fullest
-    CHECK(cs.land_ice_km < 0.05);                            // and a frozen sea feeds no snow
+    CHECK(cs.land_ice_km > 0.1 && cs.land_ice_km < 0.5);     // its sheets draw the sea down, and leave some
     double top = -1e9;
     for (std::size_t t = 0; t < cool.height.size(); t += 4)
         top = std::max(top, double(cool.height[t]));

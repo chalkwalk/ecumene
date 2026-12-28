@@ -1739,10 +1739,24 @@ BakedWorld bake_rocky(Device &device, const RockyDescription &desc, int size, Ro
                 if (!c.snowball)
                     locked = at.wants, at.bands = std::move(c);
             }
-            if (ice.frozen && !at.bands.snowball) {   // the bands say thawed, but only just, and the map may be on its way: begin both frozen
+            if (ice.frozen) {
+                // A snowball's sea ice still turns to vapour, and over ages feeds
+                // sheets that drew Earth's sea down hundreds of metres: as far as
+                // they want, while there is sea enough to feed them. Both models
+                // begin frozen: the bands may have said thawed, but only just, and
+                // the map may be on its way.
+                locked = std::min(at.wants, water);
+                if (coasts(locked).share < SNOWY_SEA) {
+                    double lo = 0, hi = locked;
+                    for (int k = 0; k < 8; k++) {
+                        const double mid = 0.5 * (lo + hi);
+                        (coasts(mid).share < SNOWY_SEA ? hi : lo) = mid;
+                    }
+                    locked = lo;
+                }
                 ci.from_ice = true;
-                at.bands = by_bands(0);
-                at.map = run_climate_map(ci, at.bands, map_land(h, n, sea), CLIMATE_MAP_N, R);
+                at.bands = by_bands(locked);
+                at.map = run_climate_map(ci, at.bands, map_land(h, n, coasts(locked).sea), CLIMATE_MAP_N, R);
             }
             sea = coasts(locked).sea, ci.land = coasts(locked).land;
             ClimateBands model = std::move(at.bands);
