@@ -421,6 +421,29 @@ ClimateBands run_climate(const ClimateInput &in)
     return out;
 }
 
+ClimateBands ice_age_climate(ClimateInput in, const ClimateBands &today)
+{
+    const double now_k = in.mean_k;
+    in.mean_k = now_k - ICE_AGE_COOLING_K;
+    ClimateBands cold = run_climate(in);
+    if (!cold.snowball || today.snowball)
+        return cold;
+    // Past its edge ice whitens the world until all of it freezes, and a frozen
+    // world doesn't thaw between one ice age and the next: these stopped short.
+    double stands = 0, tips = ICE_AGE_COOLING_K;
+    cold = today;
+    for (int k = 0; k < 5; k++) {
+        const double by = 0.5 * (stands + tips);
+        in.mean_k = now_k - by;
+        ClimateBands tried = run_climate(in);
+        if (tried.snowball)
+            tips = by;
+        else
+            stands = by, cold = std::move(tried);
+    }
+    return cold;
+}
+
 namespace {
 
 constexpr double AIR_GROUND = 20;     // W m^-2 K^-1, turbulence and infrared between ground and air

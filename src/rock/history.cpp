@@ -63,7 +63,7 @@ double sea_level(const Grid &g, const std::vector<float> &h, double water_km)
 // The sea's level, and its level in an ice age, by the ice each keeps on land.
 struct Seas {
     IceAge age;
-    double now = NO_SEA, low = NO_SEA;
+    double now = NO_SEA, low = NO_SEA, full = NO_SEA;   // full: with none of its water in ice
     double floor_km = 1e9;   // how far under the sea its floor begins, past the slopes
 };
 
@@ -71,7 +71,7 @@ Seas sea_levels(const Grid &g, const std::vector<float> &h, double water_km,
                 const std::function<LandIce(const std::vector<double> &)> &land_ice)
 {
     Seas s;
-    s.now = s.low = sea_level(g, h, water_km);
+    s.now = s.low = s.full = sea_level(g, h, water_km);
     if (water_km <= 0)
         return s;
     std::vector<float> under;
@@ -787,8 +787,10 @@ History run_history(const HistoryInput &in)
     Seas seas = sea_levels(og, h, in.water_km, in.land_ice);
     if (seas.age.any() && in.rain_strength > 0) {
         const std::vector<float> hard = erodibility(in.out_n, in.seed, in.erodibility_contrast);
-        Glaciers ice = glaciate(og, h, sediment, seas.age, seas.low,
-                                erodibility_from_state(state, sediment, hard, SPAN_MYR, erodibility_norm(state, sediment, hard, h, seas.low, SPAN_MYR)));
+        // Ice that holds all the water still ends in the sea's basins.
+        const double shore = seas.low > NO_SEA ? seas.low : seas.full;
+        Glaciers ice = glaciate(og, h, sediment, seas.age, shore,
+                                erodibility_from_state(state, sediment, hard, SPAN_MYR, erodibility_norm(state, sediment, hard, h, shore, SPAN_MYR)));
         if (std::getenv("ECUMENE_ROCK_DEBUG"))
             std::fprintf(stderr, "rock: glaciers over %.3f of the land, %.0f thousand km3 dug, %.0f laid down\n", ice.ice_share, ice.dug_km3 / 1000, ice.laid_km3 / 1000);
         if (ice.dug_km3 > 0) {

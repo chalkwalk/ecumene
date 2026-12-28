@@ -35,9 +35,8 @@ Glaciers glaciate(const Grid &g, std::vector<float> &h, std::vector<float> &sedi
     const std::size_t T = h.size();
     Glaciers out;
     out.dug_km.assign(T, 0.0f), out.laid_km = out.flux_km3 = out.dug_km;
-    if (!age.any())
+    if (!age.any() || sea_km < -1e8)
         return out;
-    const double base = sea_km > -1e8 ? sea_km : 0;
     // What each place gains or loses, m of ice a year, and how freely its ice slides.
     std::vector<double> gain(T), slides(T);
     bool any = false;
@@ -45,7 +44,7 @@ Glaciers glaciate(const Grid &g, std::vector<float> &h, std::vector<float> &sedi
         const double x = std::clamp((std::asin(std::clamp(g.dir[t].y, -1.0, 1.0)) * 180 / 3.14159265358979 + 90) / 180 * CLIMATE_BANDS - 0.5, 0.0, CLIMATE_BANDS - 1.001);
         const std::size_t b = std::size_t(x);
         auto here = [&](const std::vector<double> &v) { return v[b] + (v[b + 1] - v[b]) * (x - double(b)); };
-        const double up = std::max(double(h[t]) - base, 0.0);
+        const double up = std::max(double(h[t]) - sea_km, 0.0);
         gain[t] = std::min((up - here(age.line_km)) * BALANCE, here(age.snow_m));
         slides[t] = smooth01((here(age.mean_k) - age.lapse_k_km * up - FROZEN_K) / (THAWED_K - FROZEN_K));
         any |= gain[t] > 0 && double(h[t]) > sea_km;

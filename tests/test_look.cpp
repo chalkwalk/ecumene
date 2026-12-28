@@ -561,6 +561,19 @@ void ice_lakes(Device &device, const std::string &worlds)
     std::fprintf(stderr, "ice: its lakes over %.5f of the world, %.0f%% of them past 40 degrees\n", st.ice_lake_share, 100 * st.ice_lake_cold);
     CHECK(st.ice_lake_share > 0 && st.ice_lake_share < 0.02);
     CHECK(st.ice_lake_cold > 0.5);
+
+    // no_mountains_of_drift: a cool world whose ice ages lock up all its thin
+    // sea. Its drift once piled into one peak 120 km high.
+    World w;
+    w.look = 1, w.seed = 57, w.name = "cool";
+    w.numbers = {{"star.insolation", 0.93}, {"body.radius_km", 6100}, {"body.rotation_hours", 21}, {"body.obliquity_deg", 22},
+                 {"composition.water", 0.55}, {"composition.atmosphere_bar", 1}};
+    const BakedWorld cool = rock::bake_rocky(device, rocky_description(w), 64);
+    double top = -1e9;
+    for (std::size_t t = 0; t < cool.height.size(); t += 4)
+        top = std::max(top, double(cool.height[t]));
+    std::fprintf(stderr, "ice: a cool world's highest ground %.1f km\n", top / 1000);
+    CHECK(top < 15000);
 }
 
 // sand_on_the_wind: a dry world's sand lies in seas and shows in its maps;

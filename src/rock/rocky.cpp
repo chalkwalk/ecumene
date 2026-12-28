@@ -958,11 +958,10 @@ BakedWorld bake_rocky(Device &device, const RockyDescription &desc, int size, Ro
                 ClimateInput ci = climate_input();
                 ci.land = land;
                 LandIce ice;
-                ice.now_km = std::min(land_ice_water_km(run_climate(ci), land, R, d("gravity")), in.water_km);
-                ci.mean_k -= ICE_AGE_COOLING_K;
-                ice.cold_km = std::clamp(land_ice_water_km(run_climate(ci), land, R, d("gravity")), ice.now_km,
+                const ClimateBands today = run_climate(ci), cold = ice_age_climate(ci, today);
+                ice.now_km = std::min(land_ice_water_km(today, land, R, d("gravity")), in.water_km);
+                ice.cold_km = std::clamp(land_ice_water_km(cold, land, R, d("gravity")), ice.now_km,
                                          std::min(ice.now_km + ICE_AGE_MOST_KM, in.water_km));
-                const ClimateBands cold = run_climate(ci);
                 ice.age.line_km.assign(cold.snow_line_km.begin(), cold.snow_line_km.end());
                 ice.age.snow_m.assign(cold.snow_m.begin(), cold.snow_m.end());
                 ice.age.mean_k.assign(cold.t_mean.begin(), cold.t_mean.end());

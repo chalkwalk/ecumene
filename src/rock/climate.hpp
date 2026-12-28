@@ -50,6 +50,9 @@ struct ClimateBands {
 };
 
 ClimateBands run_climate(const ClimateInput &in);
+// An ice age's climate on the world whose climate now is `today`: ICE_AGE_COOLING_K
+// colder, or as much of that as leaves it seas, if it has them now.
+ClimateBands ice_age_climate(ClimateInput in, const ClimateBands &today);
 double sheet_thickness_km(double half_width_km, double gravity);   // Nye 1951
 double land_ice_water_km(const ClimateBands &c, const std::vector<double> &land, double radius_km,
                          double gravity);   // the global water layer locked in land ice

@@ -52,3 +52,10 @@ and the biggest hollows lie below the sea's level and are drawn as gulfs.
 
 Left: an inland sea at the foot of the Himalaya on the Earth of real plates, too big; the drift isn't
 drawn as ground of its own; no worn valleys on worlds the climate model doesn't run (locked ones).
+
+Found on cool worlds with thin seas, after the Earths looked right:
+
+- An ice age's full push froze them over, and a frozen bed digs nothing. An ice age now goes only as deep as
+  leaves a world its seas, if it has them today (`ice_age_climate`).
+- Where the ice held all the water there was no sea for the glaciers to end in, and all their drift piled into
+  one peak 120 km and more high. They now end where the sea stands without that ice.

@@ -31,7 +31,7 @@ double glacier_width_km(double flux_km3);
 double glacier_thick_km(double flux_km3);
 
 // Lowers and raises `h` (and `sediment`, the loose cover) as the ice ages do.
-// `sea_km`: the ice age's sea; -1e9 with none. `soft`: how easily each texel's
+// `sea_km`: the ice age's sea; -1e9 with none, and then no snow, nor glaciers. `soft`: how easily each texel's
 // rock wears, about 1 (empty: all alike).
 Glaciers glaciate(const Grid &g, std::vector<float> &h, std::vector<float> &sediment, const IceAge &age, double sea_km,
                   const std::vector<float> &soft = {});
