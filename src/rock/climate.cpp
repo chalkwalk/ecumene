@@ -33,6 +33,7 @@ constexpr double ALBEDO_LAND = 0.20, ALBEDO_LAND_ICE = 0.70, ALBEDO_SEA_ICE = 0.
 constexpr double ALBEDO_CLOUD = 0.44, CLOUD_SLOPE = -0.67;
 constexpr double CLOUD_LAND = 0.55, CLOUD_SEA = 0.72, CLOUD_ICE = 0.56;   // the share under cloud (King et al. 2013)
 constexpr double SNOWY_SEA = 0.3;         // with less of the world sea than this, too little snow falls to whiten the land
+constexpr double ICE_RUNS_AWAY = 1 / 3.0; // of the sea still open: ice nearer the equator than ~20 degrees never rests there but runs on (North et al. 1981), and a map may stop on its way
 constexpr int MAX_YEARS = 60;
 constexpr double EARTH_K = 288;
 constexpr double RAIN_MM_YR = 2000;       // rain's unit: the equator's, about 2 m a year on Earth
@@ -208,6 +209,46 @@ double land_ice_water_km(const ClimateBands &c, const std::vector<double> &land,
     return water;
 }
 
+GrownIce grow_ice(double water_km, double start_km, const std::function<IceWanted(double)> &at,
+                  const std::function<bool(double, double)> &same)
+{
+    double l = std::clamp(start_km, 0.0, water_km), best = 0;
+    double stands = -1, tips = -1;   // the most ice seen to want more, and the least seen to freeze the sea
+    for (int k = 0; k < 12; k++) {
+        const IceWanted w = at(l);
+        if (w.frozen) {
+            if (l <= 0)
+                return {0, true};
+            tips = l;
+            if (stands < 0) {
+                l = l < water_km / 16 ? 0 : l / 2;
+                continue;
+            }
+        } else {
+            best = l;
+            const double want = std::clamp(w.km, 0.0, water_km);
+            if (same(l, want))
+                return {l, false};
+            if (want < l) {   // more than it can feed
+                l = stands < 0 ? want : std::max(want, 0.5 * (stands + l));
+                continue;
+            }
+            stands = l;
+            // Never past half the sea that is left: one gone whole is warm, and
+            // wants no ice, but the way there is through a frozen one.
+            const double next = std::min(want, 0.5 * (l + water_km));
+            if (tips < 0 || next < tips) {
+                l = next;
+                continue;
+            }
+        }
+        if (tips - stands < water_km / 16)
+            return {stands, false};
+        l = 0.5 * (stands + tips);
+    }
+    return {best, false};
+}
+
 int climate_band(double sin_lat)
 {
     const double lat = std::asin(std::clamp(sin_lat, -1.0, 1.0)) * 180 / PI;
@@ -269,12 +310,13 @@ ClimateBands run_climate(const ClimateInput &in)
     // The greenhouse: A set so a world of the reference albedo sits at mean_k.
     const double A = SOLAR * in.insolation / 4 * (1 - ALBEDO_REF) - B_OLR * in.mean_k;
 
-    std::vector<double> tl(N, in.mean_k + 30), ts(N, in.mean_k + 30);
+    const double start_k = in.mean_k + (in.from_ice ? -60 : 30);
+    std::vector<double> tl(N, start_k), ts(N, start_k);
     std::vector<double> annual(N, 0.0), last(N, 1e9);
     ClimateBands out;
     out.t_k.assign(std::size_t(N) * S, 0.0f);
     std::vector<double> cloud(N, 1.0), land_k(std::size_t(N) * S);
-    std::vector<double> year_l(N, in.mean_k + 30), year_s(N, in.mean_k + 30), ice_l(N), ice_s(N);   // each column's last year, and its ice
+    std::vector<double> year_l(N, start_k), year_s(N, start_k), ice_l(N), ice_s(N);   // each column's last year, and its ice
     double global = in.mean_k;
     const double part = std::min(in.year_days / 365.25, 1.0);   // the sea takes years of 365 days to settle, however short its own
     const int most_years = std::min(int(MAX_YEARS / std::max(part, 1e-3)), 20000);
@@ -764,6 +806,19 @@ ClimateMap run_climate_map(const ClimateInput &in, const ClimateBands &bands, co
     // eddies' fraying takes (rock_surface.comp: ~2 K, 0.12, and half its ramp, 0.1).
     out.ice_edge = std::min(out.ice_edge, 0.75);
     return out;
+}
+
+bool sea_frozen(const ClimateMap &map, const std::vector<float> &land)
+{
+    double open = 0, sea = 0;
+    std::size_t t = 0;
+    for (int f = 0; f < 6; f++)
+        for (int j = 0; j < map.n; j++)
+            for (int i = 0; i < map.n; i++, t++) {
+                const double w = cube_texel_solid_angle(i, j, map.n) * (1 - land[t]);
+                sea += w, open += map.sea_ice[t] < 0.5f ? w : 0;
+            }
+    return sea > 0 && open < ICE_RUNS_AWAY * sea;
 }
 
 ClimateBands with_map_snow(ClimateBands bands, const ClimateMap &map, const std::vector<float> &land)

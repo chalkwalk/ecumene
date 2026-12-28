@@ -312,10 +312,10 @@ The real simulation, as its own step after wet worlds first work (`DESIGN.md
       Left: the ring of dunes round a polar cap (its own cold wind); Arabia; streaks along the wind.
 - [x] Glaciers: the ice ages' troughs, scoured plains, drift and lakes (2026-12-27;
       docs/superpowers/specs/2026-12-27-glaciers-design.md). Left: locked worlds; lakes under a texel.
-- [ ] Worlds on the edge of freezing over, with thin seas (0.55 km at 0.93 of Earth's sunlight): the bake's
-      first pass can lock all the water in ice, map the climate of the dry world that leaves, find it warm,
-      and refill the sea without mapping it again. Its climate is then a dry world's under a full sea, its
-      summers too hot: since inland water is drawn thawed (2026-12-27), such worlds show no sea ice at all.
+- [x] Worlds on the edge of freezing over: the climate, the ice on land and the sea's level now settle
+      together (`grow_ice`, 2026-12-28). A thin-sea world no longer gets a dry world's climate under a
+      full sea; sheets that would freeze a world stop just short; a world whose full sea freezes is a
+      snowball, and keeps its water in its sea.
 - [ ] Mars's ancient valley networks from the same model, run on an earlier,
       wetter Mars
 
