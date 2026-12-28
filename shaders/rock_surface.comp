@@ -69,6 +69,7 @@ layout(set = 2, binding = 1) uniform Surface {
     float uSpace;      // space weathering: 0 under air, 1 bare at Earth's sunlight, more nearer the star
     float uAmmonia;    // 1: ammonia in the seas, temperatures in water's degrees
     float uRainKept;   // what the squared rain is multiplied by, to keep the world's total
+    float uSand;       // 1: sand on the wind (src/rock/sand.*) follows the climate table
 };
 
 float lat_of(vec3 d) { return degrees(asin(clamp(d.y, -1.0, 1.0))); }
@@ -181,6 +182,36 @@ float folded_belt(uint i)
     return (bits >> 28) == 3u ? float((bits >> 24) & 15u) / 15.0 : 0.0;
 }
 
+float hollow_at(vec3 d, float h);
+
+// The wind's sand at d, from its cells of a hundred km or so: x how much of
+// this texel is under it, y how swept the ground is, z how dark the sand is.
+// Within a cell it lies where the ground is low and the wind wanders, so its
+// edge is the ground's own, and about as much is covered as the cell says.
+const int SAND_N = 128;
+vec4 sand_cell(ivec3 c, ivec2 o)
+{
+    return ctable[uint(CLIMATE_BANDS * (CLIMATE_STEPS + 2) + 12 * CLIMATE_MAP_N * CLIMATE_MAP_N) + grid_index(grid_offset(c, o, SAND_N), SAND_N)];
+}
+vec3 sand_at(vec3 d, uint i, float steep)
+{
+    if (uSand < 0.5)
+        return vec3(0.0);
+    vec3 fp = cube_face_point(d);
+    vec2 x = (fp.yz * 0.5 + 0.5) * float(SAND_N) - 0.5;
+    ivec2 i0 = ivec2(floor(x));
+    vec2 w = x - vec2(i0);
+    ivec3 c = ivec3(i0, int(fp.x));
+    vec3 s = mix(mix(sand_cell(c, ivec2(0, 0)), sand_cell(c, ivec2(1, 0)), w.x),
+                 mix(sand_cell(c, ivec2(0, 1)), sand_cell(c, ivec2(1, 1)), w.x), w.y).xyz;
+    if (s.x < 0.002)
+        return vec3(0.0, s.yz);
+    float rank = 0.5 + 0.5 * tanh(1.6 * fbm(d + vec3(6.7), 9.0, 7, 0.62) - 0.6 * clamp(hollow_at(d, height[i]), -1.5, 1.5));
+    float soft = 0.32 * min(1.0, 5.0 * min(s.x, 1.0 - s.x));
+    return vec3(smooth01((s.x - rank) / max(2.0 * soft, 1e-3) + 0.5) * (1.0 - steep), s.yz);
+}
+float g_sand = 0.0;   // this texel's share under loose sand
+
 vec3 climate_colour(vec3 d, uint i, float grain, float steep)
 {
     float h = height[i];
@@ -243,14 +274,24 @@ vec3 climate_colour(vec3 d, uint i, float grain, float steep)
     float pale = mix(smooth01(2.2 * s2 - 0.45), bed.y * smooth01(0.75 + 1.3 * s2), bed.z);
     soil = mix(soil, vec3(0.52, 0.49, 0.43), 0.7 * pale);
     float desert_rock = 0.6 * mix(smooth01(-2.2 * s2 - 0.45), bed.x * smooth01(0.75 - 1.3 * s2), bed.z);
+    vec3 blown = sand_at(d, i, steep);
+    if (uSand > 0.5) {
+        // Where the wind keeps it swept, stony ground: a pavement darkened by its varnish.
+        soil = mix(soil, vec3(0.29, 0.225, 0.155), 0.6 * blown.y);
+        desert_rock *= 0.6 + 0.8 * blown.y;
+    }
     soil = mix(soil, vec3(0.175, 0.155, 0.136), desert_rock);                                        // dark rock
+    // Sand seas: quartz, reddened as it ages, or black where the rock is basalt.
+    vec3 sands = mix(mix(vec3(0.50, 0.385, 0.225), vec3(0.45, 0.27, 0.13), smooth01(0.3 + 1.2 * s1)), vec3(0.115, 0.10, 0.09), blown.z);
+    soil = mix(soil, sands, blown.x);
+    desert_rock *= 1.0 - blown.x;
     vec3 tundra_bare = vec3(0.168, 0.162, 0.132);   // cold rocky lichen/peat tundra, not tan desert
     vec3 bare = mix(tundra_bare, soil, smooth01((T - 270.0) / 14.0)) * uSoilTone;
     if (uMethane > 0.5) {
         // The bedrock is water ice, dirty, under organics fallen from the haze:
         // Titan's dark dunes and paler uplands (~0.1 and ~0.25).
         vec3 icy = mix(vec3(0.34, 0.35, 0.37), vec3(0.50, 0.51, 0.53), smooth01(0.5 + 1.4 * s1));
-        vec3 brown = mix(vec3(0.115, 0.075, 0.040), vec3(0.30, 0.215, 0.125), smooth01(0.5 + 1.4 * s1));
+        vec3 brown = mix(vec3(0.115, 0.075, 0.040), vec3(0.30, 0.215, 0.125), uSand > 0.5 ? 1.0 - blown.x : smooth01(0.5 + 1.4 * s1));
         bare = mix(icy, brown, max(uOrganics, 0.25)) * uSoilTone;
         desert_rock = 0.0;
     }
@@ -372,6 +413,10 @@ vec3 climate_colour(vec3 d, uint i, float grain, float steep)
         vec4 ice = model_cube(d, 1);
         sea_ice = uSeasonStep >= 0.0 ? smooth01((271.35 - T_sea) / 4.0)
                                      : smooth01((ice.x - 0.06 * stray - ice.y) / 0.2 + 0.5) * smooth01(ice.x / 0.1);
+        // Lakes and gulfs inside a continent freeze hard and thaw each summer:
+        // over the year they are drawn open, as the land beside them is drawn bare.
+        if (uSeasonStep < 0.0)
+            sea_ice *= 1.0 - smooth01((model_map(d).z - uLapse * max(h - uSurfaceKm, 0.0) - 277.0) / 6.0);
     }
     ocean = mix(ocean, vec3(0.90, 0.92, 0.94) * uIceTone, sea_ice);
     float sea = smooth01(depth / 0.02);
@@ -379,6 +424,7 @@ vec3 climate_colour(vec3 d, uint i, float grain, float steep)
     g_grass = veg * (1.0 - treed) * (1.0 - snow);
     g_forest = veg * treed * (1.0 - snow);
     g_desert_rock = desert_rock * (1.0 - veg) * (1.0 - snow);
+    g_sand = blown.x * (1.0 - veg) * (1.0 - snow) * (1.0 - sea);
     g_snow = snow, g_sea = sea, g_sea_ice = sea_ice;
     return mix(land, ocean, sea);
 }
@@ -493,11 +539,13 @@ vec3 albedo(vec3 d, uint i, float steep)
         // not two tones with an edge.
         vec2 wind = wind_at(d, i);
         float field = fbm(d, 1.6, 7, 0.62);
-        float sand = 0.18 + 0.6 * smooth01(0.4 - 1.1 * field);   // most where the great winds have swept it together
+        // Dark sand where the winds have carried it, and thin where they pass.
+        vec3 blown = sand_at(d, i, steep);
+        float sand = uSand > 0.5 ? 0.18 + 0.6 * smooth01(1.6 * blown.y - 0.2) : 0.18 + 0.6 * smooth01(0.4 - 1.1 * field);
         float fine = fbm(d + vec3(4.7), 14.0, 5, 0.65);
         float budget = 0.45 + 0.75 * field + 0.21 * clamp(height[i] - uSurfaceKm, -4.0, 6.0) + 0.7 * wind.x - sand * clamp(wind.y, -0.6, 1.2) -
                        0.35 * steep;
-        float cover = smooth01(0.5 + 0.75 * (budget - 0.5) + 0.22 * fine) * uDust * (1.0 - 0.85 * young);
+        float cover = smooth01(0.5 + 0.75 * (budget - 0.5) + 0.22 * fine) * uDust * (1.0 - 0.85 * young) * (1.0 - 0.9 * blown.x);
         float tone = 0.8 + 0.4 * smooth01(0.5 + 0.8 * fbm(d, 2.5, 7, 0.62));
         dusted = cover;
         // Dust is the ground worn fine: grey where the crust is poor in iron,
@@ -513,6 +561,8 @@ vec3 albedo(vec3 d, uint i, float steep)
         // as a tone on the basalt rather than mixed in grey.
         float under = clamp(dot(c, vec3(0.3333)), 0.0, 2.0);
         c = mix(c, basalt * (0.55 + 0.45 * min(under, 1.15)), uDust);
+        c = mix(c, mix(ox * 0.9, basalt * 0.8, blown.z), blown.x * uDust);   // dunes: even, the craters under them hidden
+        g_sand = max(g_sand, blown.x * uDust);
         c = mix(c, ox * (0.7 + 0.3 * min(under, 1.15)), cover);
         c = mix(c, ox * 0.5, 0.2 * uDust * (1.0 - cover));   // dust settles thinly on the dark
     }
@@ -735,6 +785,7 @@ void main()
     tangent = normalize(mix(tangent, vec3(0.0, 0.0, 1.0), max(wet, g_open)));   // seas and open lava lie flat; crust keeps its relief
     float h_out = mix(height[i], max(height[i], g_water), uClimate);
     vec3 surface_albedo = albedo(d, i, steep);   // sets g_rough where there is a climate
+    tangent = normalize(mix(tangent, vec3(0.0, 0.0, 1.0), 0.6 * g_sand));   // sand lies smooth over what it buries
     imageStore(uAlbedo, t.xy, vec4(surface_albedo, 1.0));
     imageStore(uNormal, t.xy, vec4(tangent, 0.0));
     imageStore(uHeight, t.xy, vec4(h_out * 1000.0, 0.0, 0.0, 0.0));
@@ -759,7 +810,7 @@ void main()
     float ice = clamp(max(g_ice * (1.0 - uClimate), uClimate * g_snow), 0.0, 1.0);
     float rocky_patch = (1.0 - uClimate) * (1.0 - marks[i].x) * (1.0 - 0.6 * uDust) * smooth01((reg - 0.35) / 0.35);
     float rock_raw = max(max(max(steep, crust), uClimate * g_desert_rock), rocky_patch);
-    float rock = rock_raw * (1.0 - ice);
+    float rock = rock_raw * (1.0 - ice) * (1.0 - g_sand);
     float veg_hold = (1.0 - ice) * (1.0 - rock);
     float grass = uClimate * g_grass * veg_hold;
     float forest = uClimate * g_forest * veg_hold;

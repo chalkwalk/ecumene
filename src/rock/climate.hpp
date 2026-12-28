@@ -43,12 +43,16 @@ struct ClimateBands {
     std::vector<float> t_mean, t_warm, t_cold;  // per band, K
     std::vector<float> ice;                     // per band: the share under ice, 0..1
     std::vector<float> rain, demand, snow_net;  // per band
+    std::vector<float> snow_line_km, snow_m;    // per band: how high over the sea a year of snow just outlasts its melt, and what snow falls at most, m of water
     std::vector<double> cloud;                  // per band: cloudiness over the usual (1)
     double global_mean_k = 0;
     bool snowball = false;                      // ice over half of every band
 };
 
 ClimateBands run_climate(const ClimateInput &in);
+// An ice age's climate on the world whose climate now is `today`: ICE_AGE_COOLING_K
+// colder, or as much of that as leaves it seas, if it has them now.
+ClimateBands ice_age_climate(ClimateInput in, const ClimateBands &today);
 double sheet_thickness_km(double half_width_km, double gravity);   // Nye 1951
 double land_ice_water_km(const ClimateBands &c, const std::vector<double> &land, double radius_km,
                          double gravity);   // the global water layer locked in land ice

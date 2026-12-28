@@ -238,15 +238,16 @@ void longitude_tests(Device &device, const std::string &worlds)
 
 // A held history (BakeOptions::held_history, for sweeps of the climate): two
 // bakes at other sunlight share one terrain, where without it the rain's
-// erosion differs; the climate still differs. Land is compared (the sea's
-// surface moves with the ice).
+// erosion differs; the climate still differs. Dry land is compared: the sea's
+// surface moves with the ice, and lakes fill and dry with the rain.
 void held_history_tests(Device &device, const std::string &worlds)
 {
     const int n = 64;
     auto land_diff = [&](const BakedWorld &a, const BakedWorld &b, double sea_a, double sea_b) {
         double worst = 0;
         for (std::size_t t = 0; t < a.height.size() / 4; t++)
-            if (a.height[t * 4] > sea_a * 1000 + 50 && b.height[t * 4] > sea_b * 1000 + 50)
+            if (a.height[t * 4] > sea_a * 1000 + 50 && b.height[t * 4] > sea_b * 1000 + 50 &&
+                a.detail2[t * 4 + 1] < 0.5 && b.detail2[t * 4 + 1] < 0.5)
                 worst = std::max(worst, double(std::abs(a.height[t * 4] - b.height[t * 4])));
         return worst;
     };
@@ -261,6 +262,7 @@ void held_history_tests(Device &device, const std::string &worlds)
     std::fprintf(stderr, "held_history: land differs by %.3f m held, %.1f m free; mean %.1f K vs %.1f K\n", held_d, free_d,
                  s1.climate_mean_k, s2.climate_mean_k);
     CHECK(!held.height.empty());
+    CHECK(cool.detail2.size() == cool.height.size() && warm.detail2.size() == cool.height.size());
     CHECK(held_d < 1e-3 && free_d > 1);
     CHECK(s2.climate_mean_k > s1.climate_mean_k + 10);
     CHECK(land_diff(cool, cool_free, s1.sea_level_km, f1.sea_level_km) < 1e-3);   // the first bake is a plain one

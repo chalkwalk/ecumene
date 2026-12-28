@@ -1,5 +1,7 @@
 #include "rock/climate.hpp"
 
+#include "rock/cells.hpp"
+
 #include <algorithm>
 #include <array>
 #include <cmath>
@@ -358,7 +360,8 @@ ClimateBands run_climate(const ClimateInput &in)
     out.ice.resize(N);
     out.rain.assign(N, 0.0f);
     out.demand.assign(N, 0.0f);
-    out.snow_net.assign(N, 0.0f);
+    out.snow_net.assign(N, 0.0f), out.snow_line_km.assign(N, 0.0f), out.snow_m.assign(N, 0.0f);
+    const double lapse = lapse_k_per_km(in.atmosphere_bar);
     double sum = 0, wsum = 0;
     out.snowball = true;
     for (int b = 0; b < N; b++) {
@@ -401,25 +404,51 @@ ClimateBands run_climate(const ClimateInput &in)
                 net -= DEGREE_DAY_MM * (t - 273.15) * days;
         }
         out.snow_net[b] = float(net);   // on land if there were any: a sheet's run crosses seaward bands
+        out.snow_m[b] = float(snowy * out.rain[b] * RAIN_MM_YR / 1000);
+        // Bare ground's: the height where the two are even, halved in on.
+        double lo = -2, hi = 30;
+        for (int it = 0; it < 16; it++) {
+            const double z = 0.5 * (lo + hi);
+            double at_z = 0;
+            for (int st = 0; st < S; st++) {
+                const double t = land_k[std::size_t(b) * S + st] - lapse * z;
+                at_z += t < 273.15 ? snowy * out.rain[b] * RAIN_MM_YR * days / 365.25 : -DEGREE_DAY_MM * (t - 273.15) * days;
+            }
+            (at_z > 0 ? hi : lo) = z;
+        }
+        out.snow_line_km[b] = float(hi);
     }
     return out;
+}
+
+ClimateBands ice_age_climate(ClimateInput in, const ClimateBands &today)
+{
+    const double now_k = in.mean_k;
+    in.mean_k = now_k - ICE_AGE_COOLING_K;
+    ClimateBands cold = run_climate(in);
+    if (!cold.snowball || today.snowball)
+        return cold;
+    // Past its edge ice whitens the world until all of it freezes, and a frozen
+    // world doesn't thaw between one ice age and the next: these stopped short.
+    double stands = 0, tips = ICE_AGE_COOLING_K;
+    cold = today;
+    for (int k = 0; k < 5; k++) {
+        const double by = 0.5 * (stands + tips);
+        in.mean_k = now_k - by;
+        ClimateBands tried = run_climate(in);
+        if (tried.snowball)
+            tips = by;
+        else
+            stands = by, cold = std::move(tried);
+    }
+    return cold;
 }
 
 namespace {
 
 constexpr double AIR_GROUND = 20;     // W m^-2 K^-1, turbulence and infrared between ground and air
-constexpr double NEAR_GROUND = 0.5;   // the prevailing wind down there over the steering wind aloft
 
-// A cell's four edges, going round anticlockwise: the cell beyond, the ends'
-// latitudes and which corners of the grid they are. Cells are skewed: the line
-// between two centres meets their edge at an angle, up to 30 degrees off
-// square, so what flows across it is `conduct` times the step between the
-// cells less `skew` times the step along the edge (without that, heat spreads
-// a tenth too slowly).
-struct Edge {
-    uint32_t to, a, b;
-    double conduct, skew, lat_a, lat_b, run;   // run: how far east b lies of a, radians on the ground
-};
+}   // namespace
 
 std::vector<std::array<Edge, 4>> cell_edges(int n, std::size_t &corners)
 {
@@ -458,12 +487,15 @@ std::vector<std::array<Edge, 4>> cell_edges(int n, std::size_t &corners)
                     const double cosine = dot(across, along_) / std::sqrt(dot(across, across) * dot(along_, along_));
                     const double sine = std::sqrt(1 - cosine * cosine);
                     out[t][std::size_t(k)] = {uint32_t((q.face * n + nj) * n + ni), corner(a), corner(b),
-                                              angle(a, b) / angle(c, o) / sine, cosine / sine, latitude(a), latitude(b), dot(along_, {m.z, 0, -m.x}) / std::max(std::hypot(m.x, m.z), 1e-9)};
+                                              angle(a, b) / angle(c, o) / sine, cosine / sine, latitude(a), latitude(b), dot(along_, {m.z, 0, -m.x}) / std::max(std::hypot(m.x, m.z), 1e-9),
+                                              {along_.y * m.z - along_.z * m.y, along_.z * m.x - along_.x * m.z, along_.x * m.y - along_.y * m.x}};
                 }
             }
     corners = seen.size();
     return out;
 }
+
+namespace {
 
 // A flow that turns with the ground: drag lap(psi) + beta dpsi/dx = twist, psi
 // held at nothing where `still`. `spin` is twice the rotation, `twist` summed
@@ -633,6 +665,7 @@ ClimateMap run_climate_map(const ClimateInput &in, const ClimateBands &bands, co
     std::vector<double> last(cells, 1e9), mean(cells), ice(cells), free_(cells), rhs(cells);
     const double part = std::min(in.year_days / 365.25, 1.0);
     const int most_years = std::min(int(MAX_YEARS / std::max(part, 1e-3)), 300);   // it starts from the bands' settled answer
+    double over = 1.4;   // how far past its balance each sweep moves a cell
     for (int year = 0; year < most_years; year++) {
         std::fill(mean.begin(), mean.end(), 0.0);
         for (t = 0; t < cells; t++) {
@@ -658,6 +691,7 @@ ClimateMap run_climate_map(const ClimateInput &in, const ClimateBands &bands, co
                 rhs[t] = air_c / dt * ta[t];
             }
             // The air's: successive over-relaxation.
+            double least = 1e300;
             for (int it = 0; it < 200; it++) {
                 double worst = 0;
                 std::fill(at_corner.begin(), at_corner.end(), 0.0);
@@ -674,13 +708,18 @@ ClimateMap run_climate_map(const ClimateInput &in, const ClimateBands &bands, co
                         v += in_from[t][k] * ta[e.to] - D * e.skew * (at_corner[e.b] - at_corner[e.a]) / area[t];
                     }
                     v /= air_c / dt + trade * (1 - free_[t]) + sum_in[t];
-                    const double change = 1.4 * (v - ta[t]);
+                    const double change = over * (v - ta[t]);
                     ta[t] += change;
                     tg[t] = ground[t] + free_[t] * ta[t];
                     worst = std::max(worst, std::abs(change));
                 }
                 if (worst < 2e-3)
                     break;
+                // Overshooting hastens mixing but not a wind's one-way carrying,
+                // which under thick air can make each sweep worse than the last.
+                least = std::min(least, worst);
+                if (!(worst < 2 * least))
+                    over = 1;
             }
             for (t = 0; t < cells; t++) {
                 tg[t] = ground[t] + free_[t] * ta[t];

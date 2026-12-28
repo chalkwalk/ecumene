@@ -4,6 +4,7 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <map>
 #include <cstring>
 #include <cstdio>
 #include <cstdlib>
@@ -17,7 +18,9 @@
 #include "core/derive.hpp"
 #include "flow/giant.hpp"
 #include "flow/look.hpp"
+#include "core/conditions.hpp"
 #include "rock/climate.hpp"
+#include "rock/sand.hpp"
 #include "rock/history.hpp"
 #include "rock/state.hpp"
 #include "rock/stamps.hpp"
@@ -183,6 +186,8 @@ const std::vector<RockParam> PARAMS = {
     {"life", 1, 0, 0, 0, 1, false, false, true, "history.life: how far life covers what could bear it (derive's life)"},
     {"methane", 0, 0, 0, 0, 1, false, false, true, "1: the seas are methane, and temperatures are in water's degrees (core/air.hpp, methane_sea)"},
     {"ammonia", 0, 0, 0, 0, 1, false, false, true, "1: ammonia in the seas, and temperatures are in water's degrees (core/air.hpp, brine_shift_k)"},
+    {"wind_ms", 0, 0, 0, 0, 1000, false, false, true, "a typical wind at the surface, m/s (Conditions; 0: no sand blows)"},
+    {"air_kg_m3", 0, 0, 0, 0, 1000, false, false, true, "the density of the air at the surface (core/bake.cpp, its own pressure, gas and temperature)"},
     {"boiling_k", 373.15, 0, 0, 0, 1000, false, false, true, "water's boiling point at the surface, K; 0 no liquid (Conditions)"},
 };
 
@@ -917,6 +922,7 @@ BakedWorld bake_rocky(Device &device, const RockyDescription &desc, int size, Ro
     // the craters it can hold, and which lie under water.
     std::vector<float> surface_myr, history_h, lowered, laid;
     RockState ground;   // the history's rock at the end, at n
+    std::vector<float> ice_dug;   // how far its ice ages lowered each texel, km (empty: none)
     double history_sea = -1e9;
     std::vector<Fracture> fractures;   // the history's, then a test's
     std::vector<Vent> vents;
@@ -952,10 +958,14 @@ BakedWorld bake_rocky(Device &device, const RockyDescription &desc, int size, Ro
                 ClimateInput ci = climate_input();
                 ci.land = land;
                 LandIce ice;
-                ice.now_km = std::min(land_ice_water_km(run_climate(ci), land, R, d("gravity")), in.water_km);
-                ci.mean_k -= ICE_AGE_COOLING_K;
-                ice.cold_km = std::clamp(land_ice_water_km(run_climate(ci), land, R, d("gravity")), ice.now_km,
+                const ClimateBands today = run_climate(ci), cold = ice_age_climate(ci, today);
+                ice.now_km = std::min(land_ice_water_km(today, land, R, d("gravity")), in.water_km);
+                ice.cold_km = std::clamp(land_ice_water_km(cold, land, R, d("gravity")), ice.now_km,
                                          std::min(ice.now_km + ICE_AGE_MOST_KM, in.water_km));
+                ice.age.line_km.assign(cold.snow_line_km.begin(), cold.snow_line_km.end());
+                ice.age.snow_m.assign(cold.snow_m.begin(), cold.snow_m.end());
+                ice.age.mean_k.assign(cold.t_mean.begin(), cold.t_mean.end());
+                ice.age.lapse_k_km = lapse_k_per_km(d("atmosphere_bar"));
                 return ice;
             };
         // The key: everything that shapes the terrain but the climate's rain
@@ -999,6 +1009,7 @@ BakedWorld bake_rocky(Device &device, const RockyDescription &desc, int size, Ro
         lowered = past.lowered_km;
         laid = past.buried_km;
         ground = past.state;
+        ice_dug = past.ice_dug_km;
         fractures = past.fractures;
         vents = past.vents;
         // Carves by the crater's id: a held history may come from a record
@@ -1688,6 +1699,8 @@ BakedWorld bake_rocky(Device &device, const RockyDescription &desc, int size, Ro
                 locked = std::min(land_ice_water_km(with_map_snow(model, heat, land), ci.land, R, d("gravity")), d("water_km"));
             }
             st.climate_mean_k = heat.global_mean_k;
+            if (!std::isfinite(heat.global_mean_k) || !std::isfinite(model.global_mean_k))
+                throw std::runtime_error("the climate did not settle: its temperatures are not numbers");
             // The gyres run on the equator-to-pole contrast (Earth's ~57 K).
             double eq = 0, eqw = 0, po = 0, pow_ = 0;
             for (int b = 0; b < CLIMATE_BANDS; b++) {
@@ -1862,7 +1875,134 @@ BakedWorld bake_rocky(Device &device, const RockyDescription &desc, int size, Ro
                             st.lake_dry_texels += !band_wet[band_of(cube_texel_direction(f, i, j, n))];
                         }
             st.lake_share = under / solid;
+            // The hollows ice dug fill to their spill, where it is wet enough.
+            if (!ice_dug.empty()) {
+                constexpr double SHALLOWEST_KM = 0.01;
+                const Routing r = route(make_grid(n, R), h, std::vector<float>(texels, 1.0f), sea);
+                std::map<double, std::pair<double, double>> basins_dug;   // by its level: its texels, and those ice dug
+                for (std::size_t t = 0; t < texels; t++)
+                    if (h[t] > sea && r.lake_level[t] > double(h[t])) {
+                        auto &b = basins_dug[r.lake_level[t]];
+                        b.first += 1, b.second += ice_dug[t] > 0;
+                    }
+                double all = 0, cold = 0;
+                for (int f = 0, t = 0; f < 6; f++)
+                    for (int j = 0; j < n; j++)
+                        for (int i = 0; i < n; i++, t++) {
+                            const std::size_t k = std::size_t(t);
+                            if (h[k] <= sea || lakes[k] != NO_LAKE || r.lake_level[k] <= double(h[k]) + SHALLOWEST_KM)
+                                continue;
+                            const auto &b = basins_dug[r.lake_level[k]];
+                            const Vec3 v = cube_texel_direction(f, i, j, n);
+                            if (b.second < 0.5 * b.first || !band_wet[band_of(v)])
+                                continue;
+                            lakes[k] = float(r.lake_level[k]);
+                            const double a = cube_texel_solid_angle(i, j, n);
+                            all += a, cold += std::abs(v.y) > 0.643 ? a : 0;
+                        }
+                st.ice_lake_share = all / solid, st.ice_lake_cold = all > 0 ? cold / all : 0;
+                if (std::getenv("ECUMENE_ROCK_DEBUG"))
+                    std::fprintf(stderr, "rock: lakes the ice dug over %.4f of the world, %.0f%% of them past 40 degrees\n", st.ice_lake_share, 100 * st.ice_lake_cold);
+            }
         }
+    }
+    // Sand on the wind (src/rock/sand.*), over the ground as it now lies.
+    std::vector<float> sand_table;   // four a cell of SAND_N, after the climate's own: its cover, how swept the rest is, how dark it is
+    if (d("wind_ms") > 0 && d("air_kg_m3") > 0) {
+        constexpr int M = SAND_N;
+        // How much a world wears to sand, m over its open ground (ours): with
+        // water at work, about what Earth's deserts hold (a fifth of them under some 25 m); without, what its
+        // winds have ground, as its dust.
+        constexpr double WET_M = 5, DRY_M = 0.2, WET_MYR = 1, DRY_MYR = 20;
+        const std::size_t cells = std::size_t(6) * M * M;
+        const bool locked = d("tidally_locked") > 0.5, icy = d("organics") > 0.5 || d("ice") > 0.5 || d("methane") > 0.5;
+        const std::vector<float> h = height.read<float>(), moist = noise.read<float>(), local = climate_buf.read<float>();
+        const std::vector<float> t_map = heat.t_mean;
+        SandInput in;
+        in.radius_km = R, in.gravity = d("gravity"), in.air_kg_m3 = d("air_kg_m3"), in.wind_ms = d("wind_ms");
+        in.grain_kg_m3 = icy ? 1000 : 2650;   // ice and organics, or rock
+        in.hadley_deg = hadley, in.contrast = contrast, in.obliquity_deg = d("obliquity_deg"), in.locked = locked;
+        in.myr = climate > 0 ? WET_MYR : DRY_MYR;
+        in.height_km.assign(cells, 0.0f), in.made_m = in.loose = in.dark = in.sea = in.height_km;
+        const bool kinds = ground.rock.size() == texels;
+        auto wetness = [&](std::size_t t, const Vec3 &v, double t_k) {   // as rock_surface.comp's climate_colour, less its noise
+            double rain;
+            if (locked) {
+                rain = 0.15 + 0.75 * smooth01((v.x - 0.25) / 0.55) + 0.55 * std::exp(-std::pow((v.x - 0.12) / 0.32, 2));
+            } else {
+                rain = table[(std::size_t(climate_band(v.y)) * TABLE_ROWS + CLIMATE_STEPS) * 4 + 2];
+            }
+            double falls = rain * (0.5 + 0.5 * moist[t * 4]) * local[t * 4 + 1] + local[t * 4 + 2], demand = 1;
+            if (model_on)
+                falls *= falls * rain_kept, demand = std::max((1 + std::exp(-0.66)) / (1 + std::exp(-0.06 * (t_k - 288))), 0.05);
+            return falls / demand + 0.3 * (rivers_on ? moist[t * 4 + 1] : 0.0f);
+        };
+        std::size_t c = 0;
+        for (int f = 0; f < 6; f++)
+            for (int y = 0; y < M; y++)
+                for (int x = 0; x < M; x++, c++) {
+                    const int x0 = x * n / M, y0 = y * n / M, x1 = std::max((x + 1) * n / M, x0 + 1), y1 = std::max((y + 1) * n / M, y0 + 1);
+                    double up = 0, made = 0, loose = 0, dark = 0, under = 0;
+                    for (int j = y0; j < y1; j++)
+                        for (int i = x0; i < x1; i++) {
+                            const std::size_t t = (std::size_t(f) * n + j) * n + i;
+                            const Vec3 v = cube_texel_direction(f, i, j, n);
+                            const Rock r = kinds ? Rock(ground.rock[t]) : Rock::Basalt;
+                            const double z = std::max(double(h[t]), climate > 0 ? sea : -1e30);
+                            up += z;
+                            dark += r == Rock::Basalt ? 1 : r == Rock::Arc ? 0.6 : r == Rock::Sedimentary ? 0.1 : 0;
+                            if (climate > 0 && h[t] < sea) {
+                                under += 1;
+                                continue;
+                            }
+                            double open = 1;
+                            if (climate > 0) {
+                                double t_k;
+                                if (model_on) {
+                                    const std::size_t m = (std::size_t(f) * CLIMATE_MAP_N + j * CLIMATE_MAP_N / n) * CLIMATE_MAP_N + i * CLIMATE_MAP_N / n;
+                                    t_k = t_map[m] - lapse * (z - surface_km);
+                                    if (heat.snow_net[m] > 0)
+                                        open *= 1 - smooth01((272 - t_k) / 6);
+                                } else {
+                                    t_k = locked_k(tmean, d("atmosphere_bar"), v.x) - lapse * (z - surface_km);
+                                }
+                                const double wet = wetness(t, v, t_k);
+                                open *= 1 - (model_on ? std::clamp((wet - 0.05) / 0.275, 0.0, 1.0) : smooth01(wet * 2.6 - 0.25));
+                                open *= 1 - smooth01((273 - t_k) / 8);   // ground frozen for good, then snow
+                                open = 1 - climate * (1 - open);
+                            }
+                            if (d("caps") > 0) {   // polar_limit and polar_into (rock_polar.glsl), less their raggedness
+                                const double from_eq = std::asin(std::clamp(locked ? -v.x : v.y, -1.0, 1.0)) * 180 / PI;
+                                const double into = locked ? from_eq - d("caps") : std::abs(from_eq) - d("caps") - (from_eq > 0 ? 0 : 3);
+                                open *= 1 - smooth01(into / 3 + 0.5);
+                            }
+                            const double river = rivers_on ? moist[t * 4 + 1] : 0;
+                            loose += open;
+                            made += open * (climate * WET_M * (0.8 + (r == Rock::Sedimentary ? 0.6 : 0) + 2 * river) + (1 - climate) * DRY_M * d("dust"));
+                        }
+                    const double all = double(x1 - x0) * (y1 - y0);
+                    in.height_km[c] = float(up / all), in.made_m[c] = float(made / all), in.loose[c] = float(loose / all);
+                    in.dark[c] = float(dark / all * (1 - 0.95 * smooth01(climate / 0.3))), in.sea[c] = float(under / all);
+                }
+        // (Where there is water, basalt's grains rot to clay and quartz outlives them:
+        // Earth's black dunes lie by young lava alone. How much is left is ours.)
+        const SandMap map = run_sand(in);
+        sand_table.assign(cells * 4, 0.0f);
+        double under = 0, open = 0, deep = 0, polar = 0;
+        c = 0;
+        for (int f = 0; f < 6; f++)
+            for (int y = 0; y < M; y++)
+                for (int x = 0; x < M; x++, c++) {
+                    const double a = cube_texel_solid_angle(x, y, M) / (4 * PI);
+                    sand_table[c * 4] = map.cover[c], sand_table[c * 4 + 1] = map.swept[c], sand_table[c * 4 + 2] = map.dark[c];
+                    under += a * map.cover[c], open += a * in.loose[c], deep += a * map.sand_m[c];
+                    polar += std::abs(cube_texel_direction(f, x, y, M).y) > 0.866 ? a * map.cover[c] : 0;
+                }
+        st.sand_share = under, st.sand_dry_share = open > 0 ? under / open : 0, st.sand_m = deep, st.sand_polar = under > 0 ? polar / under : 0;
+        if (std::getenv("ECUMENE_ROCK_DEBUG"))
+            std::fprintf(stderr, "rock: sand over %.4f of the world, %.3f of its open ground (%.3f); %.0f%% of it past 60 degrees; %.2f m; wind %.1f m/s, air %.3g kg/m3\n",
+                         under, st.sand_dry_share, open, 100 * st.sand_polar, deep, in.wind_ms, in.air_kg_m3);
+        report("sand");
     }
     // A dry world's polar ice, over the ground it buries.
     double sheet = sheet_thickness_km(1, d("gravity"));
@@ -1910,7 +2050,7 @@ BakedWorld bake_rocky(Device &device, const RockyDescription &desc, int size, Ro
             float boil_k, ground_only, ice_tone, sheet;
             float polar_turn, life, ground, soil_tone;
             float air_bar, star_disc, organics, methane;
-            float space, ammonia, rain_kept, pad;
+            float space, ammonia, rain_kept, sand;
         } u = {float(R), float(d("iron")), float(d("mare_dark")), float(d("ice")), float(d("dust")), float(d("rust")),
                float(d("sulfur")), float(d("lineae")), float(d("chaos")), float(d("caps")), float(d("tholins")),
                float(rivers_on ? 1 : 0),
@@ -1923,14 +2063,16 @@ BakedWorld bake_rocky(Device &device, const RockyDescription &desc, int size, Ro
                float(d("boiling_k")), 0, float(ICE_LOOK_ALBEDO / 0.95), float(sheet), float(polar_turn), float(d("life")), 1,
                float(std::clamp(d("albedo") / SOIL_ROCK_ALBEDO, 0.6, 1.5)), float(d("atmosphere_bar")),
                float(std::clamp(0.00465 * std::sqrt(d("insolation")) * std::pow(5772 / d("star_temp_k"), 2), 0.001, 0.5)), float(d("organics")), float(d("methane")),
-               float((1 - smooth01(d("atmosphere_bar") / 1e-3)) * std::clamp(std::sqrt(d("insolation")), 0.5, 3.0)), float(d("ammonia")), float(rain_kept), 0};
+               float((1 - smooth01(d("atmosphere_bar") / 1e-3)) * std::clamp(std::sqrt(d("insolation")), 0.5, 3.0)), float(d("ammonia")), float(rain_kept), float(sand_table.empty() ? 0 : 1)};
         Kernel::Layout layout;
         layout.read_buffers = 8;
         layout.written = 7;
         layout.uniforms = 1;
         Kernel surface(device, "rock_surface", layout);
-        Buffer climate_table(device, table.size() * sizeof(float));
-        climate_table.upload(table);
+        std::vector<float> tables = table;
+        tables.insert(tables.end(), sand_table.begin(), sand_table.end());
+        Buffer climate_table(device, tables.size() * sizeof(float));
+        climate_table.upload(tables);
         std::vector<float> beds(texels * 4, 0.0f);   // a crater lake's surface; an old sea's depth where its salt shows; fresh lava
         for (std::size_t t = 0; t < texels; t++) {
             beds[t * 4] = lakes[t];

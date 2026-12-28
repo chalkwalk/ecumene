@@ -342,7 +342,7 @@ void ice_locks_water()
 }
 
 // The map (run_climate_map), on made-up land: `where` says what is land.
-template <typename Where> ClimateMap on_map(ClimateInput in, Where where, ClimateBands *bands_out = nullptr)
+template <typename Where> ClimateMap on_map(ClimateInput in, Where where, ClimateBands *bands_out = nullptr, double radius_km = 6371)
 {
     const int n = CLIMATE_MAP_N;
     std::vector<float> land(std::size_t(6) * n * n);
@@ -363,7 +363,7 @@ template <typename Where> ClimateMap on_map(ClimateInput in, Where where, Climat
     if (bands_out)
         *bands_out = bands;
     const auto start = std::chrono::steady_clock::now();
-    ClimateMap m = run_climate_map(in, bands, land, n, 6371);
+    ClimateMap m = run_climate_map(in, bands, land, n, radius_km);
     std::fprintf(stderr, "map: %d years in %.2f s; mean %.1f K (bands %.1f)\n", m.years,
                  std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count(), m.global_mean_k, bands.global_mean_k);
     return m;
@@ -500,13 +500,59 @@ void map_odd(int first, int last)
 }   // namespace
 
 // test_climate [bands|map|odd1|odd2]: a part of it, to run side by side; all without.
+// ice_age_stops_short: a cool world open today had ice ages as deep as it could
+// bear without freezing over; Earth's is the full push, and a snowball stays one.
+void ice_age_stops_short()
+{
+    auto mean_ice = [](const ClimateBands &c) {
+        double sum = 0;
+        for (float x : c.ice)
+            sum += x / CLIMATE_BANDS;
+        return sum;
+    };
+    auto cool = [](double sun, double mean_k) {
+        ClimateInput in;
+        in.insolation = sun, in.mean_k = mean_k, in.obliquity_deg = 22, in.rotation_h = 21, in.water_km = 2;
+        in.land.assign(CLIMATE_BANDS, 0.3);
+        return in;
+    };
+    const ClimateInput edge = cool(0.93, 282.8);
+    ClimateInput full = edge;
+    full.mean_k -= ICE_AGE_COOLING_K;
+    const ClimateBands today = run_climate(edge), age = ice_age_climate(edge, today);
+    std::fprintf(stderr, "ice age: a cool world %.1f K, ice %.2f; in its ice age %.1f K, ice %.2f\n", today.global_mean_k, mean_ice(today), age.global_mean_k, mean_ice(age));
+    CHECK(!today.snowball && run_climate(full).snowball);   // it is a world on the edge
+    CHECK(!age.snowball && age.global_mean_k < today.global_mean_k - 2 && mean_ice(age) > mean_ice(today));
+    ClimateInput e = earth(), cold = e;
+    cold.mean_k -= ICE_AGE_COOLING_K;
+    CHECK(ice_age_climate(e, run_climate(e)).t_mean == run_climate(cold).t_mean);
+    const ClimateInput ball = cool(0.7, 250);
+    CHECK(run_climate(ball).snowball && ice_age_climate(ball, run_climate(ball)).snowball);
+}
+
+// thick_air_settles: under thick air the wind carries far more heat than mixing
+// does, and the map still settles, near the bands' answer (it once ran away to no
+// number at all, on a small, dim world with a long year).
+void map_thick_air()
+{
+    for (double bar : {5.0, 20.0, 60.0}) {
+        ClimateInput in;
+        in.insolation = 0.15, in.obliquity_deg = 25.19, in.rotation_h = 24.62, in.gravity = 3.71, in.year_days = 1515;
+        in.atmosphere_bar = bar, in.mean_k = 361, in.hadley_deg = 25, in.water_km = 0.5;
+        ClimateBands b;
+        const ClimateMap m = on_map(in, [](double lat, double lon) { return std::sin(lat * 0.2) * std::sin(lon * 0.1) > 0; }, &b, 3390);
+        CHECK(std::all_of(m.t_k.begin(), m.t_k.end(), [](float k) { return std::isfinite(k); }));
+        CHECK_NEAR(m.global_mean_k, b.global_mean_k, 1);
+    }
+}
+
 int main(int argc, char **argv)
 {
     const std::string part = argc > 1 ? argv[1] : "";
     if (part.empty() || part == "map")
         map_tests();
     if (part.empty() || part == "odd1")
-        map_extremes(), map_odd(0, 2);
+        map_extremes(), map_thick_air(), map_odd(0, 2);
     if (part.empty() || part == "odd2")
         map_odd(2, 6);
     if (!part.empty() && part != "bands")
@@ -529,6 +575,7 @@ int main(int argc, char **argv)
     demand_rises();
     sheet_nye();
     ice_locks_water();
+    ice_age_stops_short();
     {
         // dry_worlds_resist_freezing: the same light and air; with little sea there is no snow to whiten the
         // land, so it stays near its air's own temperature where a wetter world freezes over

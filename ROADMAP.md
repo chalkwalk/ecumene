@@ -308,8 +308,14 @@ The real simulation, as its own step after wet worlds first work (`DESIGN.md
 - [x] Its rain from the climate's belts (or the star, on a locked world)
 - [x] Valleys free of the grid's axes: each step drains to a downhill neighbour drawn
       by slope (seeded); the `2026-11-23-terrain2` round preferred the new crops
-- [ ] Aeolian smoothing and dune fields for dry worlds
-- [ ] Glacial carving under ice
+- [x] Sand on the wind: worn, carried and gathered (2026-12-27; docs/superpowers/specs/2026-12-27-sand-design.md).
+      Left: the ring of dunes round a polar cap (its own cold wind); Arabia; streaks along the wind.
+- [x] Glaciers: the ice ages' troughs, scoured plains, drift and lakes (2026-12-27;
+      docs/superpowers/specs/2026-12-27-glaciers-design.md). Left: locked worlds; lakes under a texel.
+- [ ] Worlds on the edge of freezing over, with thin seas (0.55 km at 0.93 of Earth's sunlight): the bake's
+      first pass can lock all the water in ice, map the climate of the dry world that leaves, find it warm,
+      and refill the sea without mapping it again. Its climate is then a dry world's under a full sea, its
+      summers too hot: since inland water is drawn thawed (2026-12-27), such worlds show no sea ice at all.
 - [ ] Mars's ancient valley networks from the same model, run on an earlier,
       wetter Mars
 
