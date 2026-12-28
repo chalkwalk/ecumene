@@ -314,7 +314,8 @@ The real simulation, as its own step after wet worlds first work (`DESIGN.md
       docs/superpowers/specs/2026-12-27-glaciers-design.md). Left: locked worlds; lakes under a texel.
 - [ ] Worlds on the edge of freezing over, with thin seas (0.55 km at 0.93 of Earth's sunlight): the bake's
       first pass can lock all the water in ice, map the climate of the dry world that leaves, find it warm,
-      and refill the sea without mapping it again. Its climate is then a dry world's under a full sea.
+      and refill the sea without mapping it again. Its climate is then a dry world's under a full sea, its
+      summers too hot: since inland water is drawn thawed (2026-12-27), such worlds show no sea ice at all.
 - [ ] Mars's ancient valley networks from the same model, run on an earlier,
       wetter Mars
 
