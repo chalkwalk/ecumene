@@ -342,7 +342,7 @@ void ice_locks_water()
 }
 
 // The map (run_climate_map), on made-up land: `where` says what is land.
-template <typename Where> ClimateMap on_map(ClimateInput in, Where where, ClimateBands *bands_out = nullptr)
+template <typename Where> ClimateMap on_map(ClimateInput in, Where where, ClimateBands *bands_out = nullptr, double radius_km = 6371)
 {
     const int n = CLIMATE_MAP_N;
     std::vector<float> land(std::size_t(6) * n * n);
@@ -363,7 +363,7 @@ template <typename Where> ClimateMap on_map(ClimateInput in, Where where, Climat
     if (bands_out)
         *bands_out = bands;
     const auto start = std::chrono::steady_clock::now();
-    ClimateMap m = run_climate_map(in, bands, land, n, 6371);
+    ClimateMap m = run_climate_map(in, bands, land, n, radius_km);
     std::fprintf(stderr, "map: %d years in %.2f s; mean %.1f K (bands %.1f)\n", m.years,
                  std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count(), m.global_mean_k, bands.global_mean_k);
     return m;
@@ -500,13 +500,29 @@ void map_odd(int first, int last)
 }   // namespace
 
 // test_climate [bands|map|odd1|odd2]: a part of it, to run side by side; all without.
+// thick_air_settles: under thick air the wind carries far more heat than mixing
+// does, and the map still settles, near the bands' answer (it once ran away to no
+// number at all, on a small, dim world with a long year).
+void map_thick_air()
+{
+    for (double bar : {5.0, 20.0, 60.0}) {
+        ClimateInput in;
+        in.insolation = 0.15, in.obliquity_deg = 25.19, in.rotation_h = 24.62, in.gravity = 3.71, in.year_days = 1515;
+        in.atmosphere_bar = bar, in.mean_k = 361, in.hadley_deg = 25, in.water_km = 0.5;
+        ClimateBands b;
+        const ClimateMap m = on_map(in, [](double lat, double lon) { return std::sin(lat * 0.2) * std::sin(lon * 0.1) > 0; }, &b, 3390);
+        CHECK(std::all_of(m.t_k.begin(), m.t_k.end(), [](float k) { return std::isfinite(k); }));
+        CHECK_NEAR(m.global_mean_k, b.global_mean_k, 1);
+    }
+}
+
 int main(int argc, char **argv)
 {
     const std::string part = argc > 1 ? argv[1] : "";
     if (part.empty() || part == "map")
         map_tests();
     if (part.empty() || part == "odd1")
-        map_extremes(), map_odd(0, 2);
+        map_extremes(), map_thick_air(), map_odd(0, 2);
     if (part.empty() || part == "odd2")
         map_odd(2, 6);
     if (!part.empty() && part != "bands")

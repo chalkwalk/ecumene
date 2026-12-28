@@ -633,6 +633,7 @@ ClimateMap run_climate_map(const ClimateInput &in, const ClimateBands &bands, co
     std::vector<double> last(cells, 1e9), mean(cells), ice(cells), free_(cells), rhs(cells);
     const double part = std::min(in.year_days / 365.25, 1.0);
     const int most_years = std::min(int(MAX_YEARS / std::max(part, 1e-3)), 300);   // it starts from the bands' settled answer
+    double over = 1.4;   // how far past its balance each sweep moves a cell
     for (int year = 0; year < most_years; year++) {
         std::fill(mean.begin(), mean.end(), 0.0);
         for (t = 0; t < cells; t++) {
@@ -658,6 +659,7 @@ ClimateMap run_climate_map(const ClimateInput &in, const ClimateBands &bands, co
                 rhs[t] = air_c / dt * ta[t];
             }
             // The air's: successive over-relaxation.
+            double least = 1e300;
             for (int it = 0; it < 200; it++) {
                 double worst = 0;
                 std::fill(at_corner.begin(), at_corner.end(), 0.0);
@@ -674,13 +676,18 @@ ClimateMap run_climate_map(const ClimateInput &in, const ClimateBands &bands, co
                         v += in_from[t][k] * ta[e.to] - D * e.skew * (at_corner[e.b] - at_corner[e.a]) / area[t];
                     }
                     v /= air_c / dt + trade * (1 - free_[t]) + sum_in[t];
-                    const double change = 1.4 * (v - ta[t]);
+                    const double change = over * (v - ta[t]);
                     ta[t] += change;
                     tg[t] = ground[t] + free_[t] * ta[t];
                     worst = std::max(worst, std::abs(change));
                 }
                 if (worst < 2e-3)
                     break;
+                // Overshooting hastens mixing but not a wind's one-way carrying,
+                // which under thick air can make each sweep worse than the last.
+                least = std::min(least, worst);
+                if (!(worst < 2 * least))
+                    over = 1;
             }
             for (t = 0; t < cells; t++) {
                 tg[t] = ground[t] + free_[t] * ta[t];

@@ -1688,6 +1688,8 @@ BakedWorld bake_rocky(Device &device, const RockyDescription &desc, int size, Ro
                 locked = std::min(land_ice_water_km(with_map_snow(model, heat, land), ci.land, R, d("gravity")), d("water_km"));
             }
             st.climate_mean_k = heat.global_mean_k;
+            if (!std::isfinite(heat.global_mean_k) || !std::isfinite(model.global_mean_k))
+                throw std::runtime_error("the climate did not settle: its temperatures are not numbers");
             // The gyres run on the equator-to-pole contrast (Earth's ~57 K).
             double eq = 0, eqw = 0, po = 0, pow_ = 0;
             for (int b = 0; b < CLIMATE_BANDS; b++) {
