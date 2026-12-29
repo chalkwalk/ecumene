@@ -38,6 +38,8 @@ photographs: real ones for real bodies, Nano Banana's for invented ones. Researc
       (`out/lineup-2026-12-28/io_match.py` measures tones and contrast against the photograph)
 - [x] Lava margins from crisp to broken; ground between flows of every age; only the youngest fifth of craters bright
 - [x] A giant's stripes keep one hue; Neptune's bands fainter
+- [x] Game-ready maps: clear coat, its roughness and film (`coat`), bare metal, the sea as rough as its waves; the planet
+      as one `.glb` file, and `tools/glb_preview.py` to see it as a game would
 - [ ] Neptune's white methane clouds: its cirrus covers next to none of it
 - [ ] Craters on airless worlds: outlined rings, flat round dark floors (Moon, Mercury, Mars)
 - [ ] A straight-edged corner in Mars's dark ground

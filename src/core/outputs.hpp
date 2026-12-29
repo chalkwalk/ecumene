@@ -28,4 +28,7 @@ std::vector<std::string> write_world(const World &world, const BakedWorld &baked
 // direction.
 void sample_map(const std::vector<float> &map, int size, double x, double y, double z, float out[4]);
 
+// A map as one wide picture, longitude -180 to 180 across, north at the top (4 floats a texel).
+std::vector<float> equirect_of(const std::vector<float> &map, int size, int width, int height);
+
 }   // namespace ecumene

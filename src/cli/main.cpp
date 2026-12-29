@@ -15,6 +15,7 @@
 #include "core/outputs.hpp"
 #include "core/params.hpp"
 #include "core/presets.hpp"
+#include "core/gltf.hpp"
 #include "core/profile.hpp"
 #include "core/snis.hpp"
 #include "core/sweep.hpp"
@@ -27,7 +28,7 @@ namespace {
 const char *USAGE =
     "usage:\n"
     "  ecumene bake WORLD.toml [-o DIR] [--size N] [--particles N|auto] [--no-exr] [--no-equirect] [--warped]\n"
-    "               [--solver-res N] [--bake-down] [--profile FILE] [--snis] [--state] [--driver NAME]\n"
+    "               [--solver-res N] [--bake-down] [--profile FILE] [--glb] [--snis] [--state] [--driver NAME]\n"
     "      Bake a world's maps into DIR (default: out/NAME). N texels a face (default 256).\n"
     "      The air over a rocky surface is its own layer (NAME_air_*); --bake-down composes it into\n"
     "      the surface maps instead, for a renderer without layers.\n"
@@ -35,6 +36,8 @@ const char *USAGE =
     "      folding in what it can't use; profiles/ has examples. Implies --bake-down.\n"
     "      --state writes NAME_state: a rocky world's rock kinds (colour), their age (darker, older) and\n"
     "      regolith (alpha), from its history; for review.\n"
+    "      --glb also writes DIR/NAME.glb: the planet as one file (glTF 2.0), its maps, clouds, air and\n"
+    "      ring in it, which game engines and viewers open as it is.\n"
     "      --snis also writes DIR/snis/NAME-*N.png and NAME-planet.txt for SNIS's pbr_lab (--planet-maps).\n"
     "      --particles: a gas giant's particle count; auto keeps one density at every size.\n"
     "      --solver-res: the giant flow's storm solver, cells a face edge (default 256); 128 bakes a\n"
@@ -84,7 +87,7 @@ int cmd_bake(int argc, char **argv)
     int size = 256;
     ecumene::BakeOptions bake;
     ecumene::OutputOptions opt;
-    bool snis = false;
+    bool snis = false, glb = false;
     std::optional<ecumene::ExportProfile> profile;
     for (int i = 0; i < argc; ++i) {
         std::string a = argv[i];
@@ -108,6 +111,8 @@ int cmd_bake(int argc, char **argv)
             profile = ecumene::load_profile(next()), bake.bake_down = true;
         else if (a == "--state")
             bake.state = true;
+        else if (a == "--glb")
+            glb = true;
         else if (a == "--snis")
             snis = true;
         else if (a == "--no-exr")
@@ -139,6 +144,16 @@ int cmd_bake(int argc, char **argv)
     ecumene::BakedWorld baked = ecumene::bake_world(*device, world, size, bake);
     auto files = ecumene::write_world(world, baked, opt);
     std::fprintf(stderr, "%s: %zu files in %s\n", world.name.c_str(), files.size(), opt.dir.c_str());
+    if (glb) {
+        const std::string path = opt.dir + "/" + world.name + ".glb";
+        const std::vector<uint8_t> file = ecumene::make_glb(world, baked);
+        std::ofstream out(path, std::ios::binary);
+        out.write(reinterpret_cast<const char *>(file.data()), static_cast<std::streamsize>(file.size()));
+        out.close();
+        if (!out)
+            throw std::runtime_error("cannot write " + path);
+        std::fprintf(stderr, "%s: %s, %.1f MB\n", world.name.c_str(), path.c_str(), double(file.size()) / 1e6);
+    }
     if (snis) {
         auto lab = ecumene::write_snis(world, baked, opt.dir + "/snis", size);
         std::fprintf(stderr, "%s: %zu files for SNIS's pbr_lab in %s/snis\n", world.name.c_str(), lab.size(),

@@ -16,7 +16,6 @@ constexpr double PI = 3.14159265358979323846;
 // tenth of that and no occlusion. Ecumene's normals are true scale, so the
 // strengths are relative to that.
 constexpr double NORMAL_STRENGTH = 1.0, VEILED_NORMAL_STRENGTH = 0.05;
-constexpr double AO_STRENGTH = 0.25;
 constexpr double MAX_ALBEDO = 0.95;
 
 double hash01(uint32_t x, uint32_t y, uint32_t z)
@@ -150,7 +149,7 @@ void apply_look(BakedWorld &b, const GiantLook &look)
 
     // Normals and occlusion.
     double ns = look.veiled ? VEILED_NORMAL_STRENGTH : NORMAL_STRENGTH;
-    double ao = look.veiled ? 0.0 : AO_STRENGTH;
+    double ao = look.veiled ? 0.0 : look.occlusion;
     for (std::size_t t = 0; t < texels; t++) {
         float *v = &b.normal[t * 4];
         double x = v[0] * ns, y = v[1] * ns, z = std::max(double(v[2]), 0.05);

@@ -266,6 +266,10 @@ std::map<std::string, double> derive_rock_knobs(const World &world)
     k["chaos"] = CHAOS_MAX * shell * smooth01(tidal / CHAOS_TIDES);
     k["nitrogen"] = NITROGEN_MAX * smooth01((NITROGEN_K - t0) / NITROGEN_SPAN) * smooth01(ice / 0.4) *
                     smooth01(radius / NITROGEN_KM);
+    // A small airless body denser than rock and Mercury's core allow is a core
+    // laid bare: iron-nickel is 7.9, and 3000 km of it is hardly squeezed.
+    if (radius < 3000 && physical(world, "composition.atmosphere_bar") < 1e-3)
+        k["metal"] = 0.8 * smooth01((3 * surface_gravity(world) / (4 * M_PI * 6.674e-11 * radius * 1e3) / 1000 - 6.2) / 1.2);
     k["tholins"] = THOLINS_MAX * smooth01((THOLINS_K - t0) / THOLINS_SPAN) *
                    smooth01(physical(world, "composition.atmosphere_bar") / THOLINS_BAR);
     k["flood_time"] = FLOOD_EARLY + FLOOD_SPAN * smooth01((now - 0.1) / 0.9);

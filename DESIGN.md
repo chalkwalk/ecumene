@@ -486,7 +486,9 @@ generator (`fence #6`).
 ### 6.7 Materials
 
 Turns the layers into PBR maps: albedo by material and its weathering, roughness
-by material (a sea is rough as its waves: 0.45), metallic for exposed metal,
+by material (a sea is rough as its waves, from the wind: Cox and Munk 1954, about 0.45),
+metallic for exposed metal (`rock.metal`: a stripped core, by its density), a clear coat for ice,
+lava glass and standing water, a thin film where an artist asks for one (`rock.film`),
 occlusion from relief, emission for lava and hot giants. Physical albedos are
 anchored to measured values per material (sea about 0.05, land 0.1 to 0.35, fresh
 ice about 0.6), each cited in `docs/references/SOURCES.md`. `rock.albedo` is the dry
@@ -505,6 +507,7 @@ so a game loads every asset the same way:
 | normal | linear | tangent space, OpenGL (+Y), relative to the sphere |
 | height | 16-bit | scale and offset in the metadata |
 | ORM | linear | R occlusion, G roughness, B metallic |
+| coat | linear | clear coat, its roughness, iridescence, film thickness; only where glossy |
 | emission | linear HDR | lava, hot giants' night sides |
 | clouds | RGBA | colour and cover; a separate layer that casts shadows |
 | detail tiles | linear | per material; §8 |

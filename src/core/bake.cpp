@@ -262,7 +262,10 @@ void compose(BakedWorld &surface, const BakedWorld &deck, double visible)
         float len = std::sqrt(nm[0] * nm[0] + nm[1] * nm[1] + nm[2] * nm[2]);
         for (int k = 0; k < 3; k++)
             nm[k] /= std::max(len, 1e-6f);
-        surface.orm[t * 4] = v * surface.orm[t * 4] + w * deck.orm[t * 4];
+        for (std::size_t k = 0; k < 3; k++)   // the ground's shine and metal are hidden with it
+            surface.orm[t * 4 + k] = v * surface.orm[t * 4 + k] + w * deck.orm[t * 4 + k];
+        if (!surface.coat.empty())
+            surface.coat[t * 4] *= v, surface.coat[t * 4 + 2] *= v;
         if (!surface.clouds.empty())
             surface.clouds[t * 4 + 3] *= v;
     }

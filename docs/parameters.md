@@ -144,6 +144,8 @@
 | `rock.chaos` | number |  | 0 to 1 | Mottled regions where the shell broke up. |
 | `rock.nitrogen` | number |  | 0 to 0.5 | Share of the world under a young, convecting nitrogen-ice sheet in the deepest basin (Pluto's Sputnik Planitia). |
 | `rock.cell_km` | number |  | 5 to 200 | Size of the nitrogen sheet's convection cells, km. |
+| `rock.metal` | number |  | 0 to 1 | Share of the ground that is bare iron-nickel, as on a core stripped of its rock: bright and metallic, dust between. Default: from the density of a small airless body (none under 6.2 g/cm^3). |
+| `rock.film` | number |  | 0 to 1 | A clear film a few hundred nanometres thick, coloured like oil on water, over bare metal, smooth ice, glass and seas. An artist's knob: no planet is known to show one. |
 | `rock.tholins` | number |  | 0 to 1 | Dark red-brown haze fallout over the low latitudes (Pluto's Cthulhu); fresh ice stays clean. |
 | `rock.organics` | number |  | 0 to 1 | Dust of brown organics fallen from a cold, reducing haze (Titan's dunes), in place of ground rock or ice. |
 | `rock.continents` | number |  | 0 to 1.5 | Plate tectonics: continental crust about 5 km above the ocean floors, raising ranges where plates meet. |

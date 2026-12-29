@@ -39,6 +39,7 @@ const MapSpec MAPS[] = {
     {"normal", &BakedWorld::normal, 3, Encoding::Linear8},
     {"height", &BakedWorld::height, 1, Encoding::Linear16},
     {"orm", &BakedWorld::orm, 3, Encoding::Linear8},
+    {"coat", &BakedWorld::coat, 4, Encoding::Linear8},       // only where something is glossy: clear coat, its roughness, film, its thickness
     {"clouds", &BakedWorld::clouds, 4, Encoding::Linear8},   // only if baked
     // Only if baked; PNG over its scale. 16 bits: a dim glow beside a bright one
     // has hardly any of 8 bits' steps, and shows them as outlines or dots.
@@ -162,6 +163,8 @@ std::vector<float> face_of(const std::vector<float> &map, int size, int face, bo
     return out;
 }
 
+}   // namespace
+
 std::vector<float> equirect_of(const std::vector<float> &map, int size, int width, int height)
 {
     std::vector<float> out(static_cast<std::size_t>(width) * height * 4);
@@ -176,6 +179,8 @@ std::vector<float> equirect_of(const std::vector<float> &map, int size, int widt
     }
     return out;
 }
+
+namespace {
 
 // The faces as one image, 4 x 3 with +Z in the middle: +Y over it, -Y under it,
 // -X to its left, +X and -Z to its right; black where there is no face.
@@ -442,6 +447,8 @@ std::vector<std::string> write_world(const World &given, const BakedWorld &baked
           << ", \"max_m\": " << b.height_max_m << "}";
     if (!b.orm.empty())
         j << ",\n    \"orm\": {\"encoding\": \"linear\", \"channels\": \"occlusion,roughness,metallic\"}";
+    if (!b.coat.empty())
+        j << ",\n    \"coat\": {\"encoding\": \"linear\", \"channels\": \"clearcoat,clearcoat_roughness,iridescence,film_thickness\", \"film_unit\": \"micrometres\"}";
     j
       << (b.clouds.empty() ? "" : ",\n    \"clouds\": {\"encoding\": \"linear\", \"channels\": \"rgb,cover\"}")
       << (b.state.empty() ? "" : ",\n    \"state\": {\"encoding\": \"srgb\", \"channels\": \"rock kind as colour, darker the older\", \"for\": \"review\"}")

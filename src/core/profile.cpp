@@ -15,7 +15,7 @@ namespace ecumene {
 
 namespace {
 
-const char *const KNOWN_MAPS[] = {"albedo", "normal", "height", "orm", "clouds", "emission", "detail_mask", "detail_mask2"};
+const char *const KNOWN_MAPS[] = {"albedo", "normal", "height", "orm", "coat", "clouds", "emission", "detail_mask", "detail_mask2"};
 
 }   // namespace
 
@@ -131,7 +131,9 @@ BakedWorld fold(BakedWorld w, const ExportProfile &p, std::vector<std::string> &
             // The ground's shape and shine are hidden with it: cloud is flat and dull.
             w.normal[i] *= 1 - a, w.normal[i + 1] *= 1 - a;
             w.normal[i + 2] = std::sqrt(std::max(0.0f, 1 - w.normal[i] * w.normal[i] - w.normal[i + 1] * w.normal[i + 1]));
-            w.orm[i] += (1 - w.orm[i]) * a, w.orm[i + 1] += (1 - w.orm[i + 1]) * a;
+            w.orm[i] += (1 - w.orm[i]) * a, w.orm[i + 1] += (1 - w.orm[i + 1]) * a, w.orm[i + 2] *= 1 - a;
+            if (!w.coat.empty())
+                w.coat[i] *= 1 - a, w.coat[i + 2] *= 1 - a;
         }
         w.clouds.clear();
     }
@@ -141,6 +143,12 @@ BakedWorld fold(BakedWorld w, const ExportProfile &p, std::vector<std::string> &
         w.height.clear();
     if (!takes("normal"))
         w.normal.clear(), left_out.push_back("normal");
+    if (!takes("coat") && !w.coat.empty()) {
+        // No coat: its gloss goes into the ground's own roughness, by half its strength.
+        for (std::size_t i = 0; i + 3 < w.orm.size(); i += 4)
+            w.orm[i + 1] += (std::min(w.orm[i + 1], w.coat[i + 1]) - w.orm[i + 1]) * 0.5f * w.coat[i];
+        w.coat.clear();
+    }
     if (!takes("orm"))
         w.orm.clear(), left_out.push_back("orm");
     if (!takes("detail_mask"))

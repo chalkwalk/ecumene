@@ -97,6 +97,11 @@ namespace {
 
 using detail::prefilter;
 
+// How rough a sea looks from far off: its waves are too small to see, so their
+// slopes are its roughness. Their mean square grows with the wind (Cox and Munk
+// 1954), and is alpha squared, alpha the roughness squared (Burley 2012).
+double sea_roughness(double wind_ms) { return std::pow(0.003 + 0.00512 * std::clamp(wind_ms, 0.0, 20.0), 0.25); }
+
 constexpr double PI = 3.14159265358979323846;
 constexpr int LATTICE = 64;              // shaders/rock_noise.glsl
 constexpr double CRATER_R0_KM = 10;      // N(>r) is rocky_planet.py's at this smallest crater
@@ -159,6 +164,11 @@ const std::vector<RockParam> PARAMS = {
     {"nitrogen", 0, 0, 0, 0, 0.5, false, false, true,
      "Share of the world under a young, convecting nitrogen-ice sheet in the deepest basin (Pluto's Sputnik Planitia)."},
     {"cell_km", 30, 15, 50, 5, 200, true, false, true, "Size of the nitrogen sheet's convection cells, km."},
+    {"metal", 0, 0, 0, 0, 1, false, false, true,
+     "Share of the ground that is bare iron-nickel, as on a core stripped of its rock: bright and metallic, dust between. "
+     "Default: from the density of a small airless body (none under 6.2 g/cm^3)."},
+    {"film", 0, 0, 0, 0, 1, false, false, true,
+     "A clear film a few hundred nanometres thick, coloured like oil on water, over bare metal, smooth ice, glass and seas. An artist's knob: no planet is known to show one."},
     {"tholins", 0, 0, 0, 0, 1, false, false, true,
      "Dark red-brown haze fallout over the low latitudes (Pluto's Cthulhu); fresh ice stays clean."},
     {"organics", 0, 0, 0, 0, 1, false, false, true,
@@ -2171,7 +2181,7 @@ BakedWorld bake_rocky(Device &device, const RockyDescription &desc, int size, Ro
     bool painted = false;   // every material at its own albedo already
     Cube albedo(device, n, Format::RGBA32F), normal(device, n, Format::RGBA32F), hcube(device, n, Format::RGBA32F),
         orm(device, n, Format::RGBA32F), emission(device, n, Format::RGBA32F), detail(device, n, Format::RGBA32F),
-        detail2(device, n, Format::RGBA32F);
+        detail2(device, n, Format::RGBA32F), coat(device, n, Format::RGBA32F);
     {
         struct {
             float R, iron, mare_dark, ice;
@@ -2186,6 +2196,7 @@ BakedWorld bake_rocky(Device &device, const RockyDescription &desc, int size, Ro
             float polar_turn, life, ground, soil_tone;
             float air_bar, star_disc, organics, methane;
             float space, ammonia, rain_kept, sand;
+            float metal, film, sea_rough, pad;
         } u = {float(R), float(d("iron")), float(d("mare_dark")), float(d("ice")), float(d("dust")), float(d("rust")),
                float(d("sulfur")), float(d("lineae")), float(d("chaos")), float(d("caps")), float(d("tholins")),
                float(rivers_on ? 1 : 0),
@@ -2198,10 +2209,11 @@ BakedWorld bake_rocky(Device &device, const RockyDescription &desc, int size, Ro
                float(d("boiling_k")), 0, float(ICE_LOOK_ALBEDO / 0.95), float(sheet), float(polar_turn), float(d("life")), 1,
                float(std::clamp(d("albedo") / SOIL_ROCK_ALBEDO, 0.6, 1.5)), float(d("atmosphere_bar")),
                float(std::clamp(0.00465 * std::sqrt(d("insolation")) * std::pow(5772 / d("star_temp_k"), 2), 0.001, 0.5)), float(d("organics")), float(d("methane")),
-               float((1 - smooth01(d("atmosphere_bar") / 1e-3)) * std::clamp(std::sqrt(d("insolation")), 0.5, 3.0)), float(d("ammonia")), float(rain_kept), float(sand_table.empty() ? 0 : 1)};
+               float((1 - smooth01(d("atmosphere_bar") / 1e-3)) * std::clamp(std::sqrt(d("insolation")), 0.5, 3.0)), float(d("ammonia")), float(rain_kept), float(sand_table.empty() ? 0 : 1),
+               float(d("metal")), float(d("film")), float(sea_roughness(d("wind_ms"))), 0};
         Kernel::Layout layout;
         layout.read_buffers = 8;
-        layout.written = 7;
+        layout.written = 8;
         layout.uniforms = 1;
         Kernel surface(device, "rock_surface", layout);
         std::vector<float> tables = table;
@@ -2254,13 +2266,13 @@ BakedWorld bake_rocky(Device &device, const RockyDescription &desc, int size, Ro
         lake_buf.upload(beds);
         Bindings b;
         b.read_buffers = {&lattice, &height, &marks, &more, &noise, &climate_buf, &climate_table, &lake_buf};
-        b.written = {&albedo, &normal, &hcube, &orm, &emission, &detail, &detail2};
+        b.written = {&albedo, &normal, &hcube, &orm, &emission, &detail, &detail2, &coat};
         b.uniforms = {{&u, sizeof u}};
         // rock.albedo is the mean of the dry ground alone; ice, seas, soil,
         // plants and lava keep their own albedos over it, so no material's
         // brightness hangs on how much there is of the others. (A plain dry
         // world is all ground: one pass, scaled at the end.)
-        if (climate > 0 || d("caps") > 0 || tmean > HEAT_FROM_K) {
+        if (climate > 0 || d("caps") > 0 || tmean > HEAT_FROM_K || d("metal") > 0) {
             u.ground_only = 1;
             surface.run_faces(b);
             u.ground = float(ground_mean / std::max(mean_luminance(albedo.read(), n), 1e-9));
@@ -2279,6 +2291,12 @@ BakedWorld bake_rocky(Device &device, const RockyDescription &desc, int size, Ro
     out.emission = emission.read();
     out.detail = detail.read();
     out.detail2 = detail2.read();
+    out.coat = coat.read();
+    bool glossy = false;
+    for (std::size_t t = 0; t < out.coat.size() && !glossy; t += 4)
+        glossy = out.coat[t] > 0.01f || out.coat[t + 2] > 0.01f;
+    if (!glossy)
+        out.coat.clear();   // dry ground: no map of nothing
     if (model_on) {
         // The climate's shares, from the detail masks: ice over the world;
         // desert (soil) and plants (grass and forest) over the land.
@@ -2466,6 +2484,7 @@ BakedWorld bake_rocky(Device &device, const RockyDescription &desc, int size, Ro
     flow::GiantLook look;
     look.bond = painted ? mean_luminance(out.albedo, n) : ground_mean;
     look.contrast_floor = 0;
+    look.occlusion = 0.6;
     flow::apply_look(out, look);
 
     char note[120];

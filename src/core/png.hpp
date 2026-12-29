@@ -12,4 +12,7 @@ namespace ecumene {
 void write_png8(const std::string &path, int width, int height, int channels, const std::vector<uint8_t> &pixels);
 void write_png16(const std::string &path, int width, int height, int channels, const std::vector<uint16_t> &pixels);
 
+// The same file, in memory.
+std::vector<uint8_t> encode_png8(int width, int height, int channels, const std::vector<uint8_t> &pixels);
+
 }   // namespace ecumene

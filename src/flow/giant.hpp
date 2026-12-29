@@ -55,6 +55,7 @@ struct GiantLook {
     double contrast_floor = 0.05;   // rms luminance contrast a nearly blank planet is stretched to
     bool veiled = false;         // the deck is under haze: flat normals, no occlusion
     double y_wave = 0;           // strength of a planetary Y of dark absorber (0: none)
+    double occlusion = 0.25;     // how much of the cavity term the occlusion map keeps
     double cirrus = 0;           // cirrus threshold, in mean deviations above the latitude (0: none)
 };
 

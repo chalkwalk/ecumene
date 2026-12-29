@@ -38,6 +38,62 @@ template <class F> void each_texel(int n, F &&f)
                 f(std::size_t(t), cube_texel_direction(face, i, j, n), cube_texel_solid_angle(i, j, n));
 }
 
+// materials: roughness, metal, clear coat and film are what the ground is made of.
+void materials(Device &device, const std::string &worlds)
+{
+    const int n = 64;
+    // A sea seen from orbit is as rough as its waves' slopes (Cox and Munk 1954:
+    // mean square slope 0.003 + 0.00512 U, 0.38 to 0.5 for winds of 3 to 11 m/s),
+    // and is its own surface, not a coat on another; wet ground wears one.
+    const BakedWorld earth = bake_world(device, load_world(worlds + "/rocky/earth.toml"), n);
+    CHECK(earth.coat.size() == earth.albedo.size());
+    double sea = 0, rough = 0, sea_coat = 0, land_coat = 0;
+    for (std::size_t t = 0; t < earth.albedo.size() / 4 && !earth.coat.empty(); t++) {
+        if (earth.detail2[t * 4 + 1] > 0.95)
+            sea++, rough += earth.orm[t * 4 + 1], sea_coat += earth.coat[t * 4];
+        else if (earth.detail2[t * 4 + 1] < 0.05)
+            land_coat = std::max(land_coat, double(earth.coat[t * 4]));
+        CHECK(earth.orm[t * 4 + 2] == 0);
+    }
+    std::fprintf(stderr, "materials: the sea's roughness %.3f, its coat %.3f; land's most %.2f\n", rough / sea, sea_coat / sea, land_coat);
+    CHECK(rough / sea > 0.36 && rough / sea < 0.52);
+    CHECK(sea_coat / sea < 0.02 && land_coat > 0.1);
+
+    // Clear ice is a smooth coat over a rougher body; dry dust has none.
+    const BakedWorld ice = bake_world(device, load_world(worlds + "/rocky/europa.toml"), n);
+    double coat = 0, gloss = 0;
+    for (std::size_t t = 0; t < ice.coat.size() / 4; t++)
+        coat += ice.coat[t * 4], gloss += ice.coat[t * 4] * ice.coat[t * 4 + 1];
+    std::fprintf(stderr, "materials: ice's coat %.2f, of roughness %.2f\n", coat / double(ice.albedo.size() / 4), gloss / std::max(coat, 1e-9));
+    CHECK(coat / double(ice.albedo.size() / 4) > 0.3 && gloss / coat < 0.3);
+    World moon = load_world(worlds + "/rocky/moon.toml");
+    const BakedWorld dry = bake_world(device, moon, n);
+    CHECK(dry.coat.empty());
+
+    // Bare metal: as much as asked for, iron's own colour where it lies, and the
+    // ground between as bright as it was. A film shows on it, and only when asked.
+    moon.numbers["rock.metal"] = 0.5;
+    moon.numbers["rock.film"] = 0.8;
+    const BakedWorld iron = bake_world(device, moon, n);
+    double share = 0, bright = 0, metal_n = 0, ground = 0, ground_n = 0, film = 0, thin = 1, thick = 0;
+    const std::size_t texels = iron.albedo.size() / 4;
+    CHECK(iron.coat.size() == iron.albedo.size());
+    for (std::size_t t = 0; t < texels && !iron.coat.empty(); t++) {
+        const double m = iron.orm[t * 4 + 2], g = iron.albedo[t * 4 + 1];
+        share += m / double(texels);
+        if (m > 0.95)
+            metal_n++, bright += g, film += iron.coat[t * 4 + 2], thin = std::min(thin, double(iron.coat[t * 4 + 3])), thick = std::max(thick, double(iron.coat[t * 4 + 3]));
+        else if (m < 0.02)
+            ground_n++, ground += g;
+    }
+    std::fprintf(stderr, "materials: metal over %.2f, its reflectance %.2f, the ground's %.3f; film %.2f, %.0f to %.0f nm\n", share, bright / metal_n,
+                 ground / ground_n, film / metal_n, 1000 * thin, 1000 * thick);
+    CHECK(share > 0.35 && share < 0.65);
+    CHECK(bright / metal_n > 0.35 && bright / metal_n < 0.62);   // iron 0.57 clean (Johnson and Christy 1974), less where worn
+    CHECK(ground / ground_n > 0.06 && ground / ground_n < 0.2);
+    CHECK(film / metal_n > 0.4 && thin > 0.05 && thick < 0.9 && thick - thin > 0.2);
+}
+
 // monsoon_no_meridian_step: land north of 12 N, and south of it only east of
 // the meridian 0. The sea to the south-west draws the monsoon in over the land
 // near the corner too, so its rain fades over degrees of longitude, not a texel.
@@ -936,5 +992,7 @@ int main(int argc, char **argv)
         sand(*device, worlds, true);
     if (on("dust"))
         dust(*device, worlds);
+    if (on("materials"))
+        materials(*device, worlds);
     return test_result("look");
 }

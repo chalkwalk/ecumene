@@ -73,6 +73,7 @@ add_library(ecumene_core STATIC
   src/core/profile.cpp
   src/core/png.cpp
   src/core/outputs.cpp
+  src/core/gltf.cpp
   src/core/snis.cpp
   src/core/sweep.cpp
   src/core/bake.cpp
@@ -125,6 +126,9 @@ if(BUILD_TESTING)
   add_executable(test_world tests/test_world.cpp)
   target_link_libraries(test_world PRIVATE ecumene_core ecumene_warnings)
   add_test(NAME world COMMAND test_world "${CMAKE_SOURCE_DIR}/worlds")
+  add_executable(test_gltf tests/test_gltf.cpp)
+  target_link_libraries(test_gltf PRIVATE ecumene_core ecumene_warnings)
+  add_test(NAME gltf COMMAND test_gltf)
   add_executable(test_detail tests/test_detail.cpp)
   target_link_libraries(test_detail PRIVATE ecumene_core ecumene_warnings)
   add_test(NAME detail COMMAND test_detail)
@@ -207,7 +211,7 @@ if(BUILD_TESTING)
   add_executable(test_look tests/test_look.cpp)
   target_include_directories(test_look PRIVATE tests)
   target_link_libraries(test_look PRIVATE ecumene_core ecumene_warnings)
-  foreach(part monsoon locked deep_sea salt sand no_sand ice_lakes cool_thin_seas cool_seas cold_hazy dust lava clouds islands mare cracks icy_craters polar weather)   # each quick and apart, so ctest -j runs them side by side
+  foreach(part monsoon locked deep_sea salt sand no_sand ice_lakes cool_thin_seas cool_seas cold_hazy dust lava clouds islands mare cracks icy_craters polar weather materials)   # each quick and apart, so ctest -j runs them side by side
     add_test(NAME look_${part} COMMAND test_look "${CMAKE_SOURCE_DIR}/worlds" ${part})
     set_tests_properties(look_${part} PROPERTIES SKIP_RETURN_CODE 77)
   endforeach()

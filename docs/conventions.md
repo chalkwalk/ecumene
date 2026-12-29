@@ -82,6 +82,7 @@ and for engines that want it; the cube faces are the primary output.
 | `normal` | 8-bit RGB, `n * 0.5 + 0.5` | linear XYZ in [-1, 1] | Tangent space, see below |
 | `height` | 16-bit grey | linear Y, metres | PNG: `min_m + v / 65535 * (max_m - min_m)`, the range in `_world.json` |
 | `orm` | 8-bit linear RGB | linear RGB | R occlusion, G roughness, B metallic |
+| `coat` | 8-bit linear RGBA | linear RGBA | Optional, only where something is glossy: a smooth clear layer over the ground, as glTF's `KHR_materials_clearcoat` and `_iridescence` (and SNIS's `u_ExtMap`) hold it. R clear coat (clear ice, lava glass, standing water in rivers and marsh), G the coat's roughness, B iridescence (0 unless `rock.film` is set), A the film's thickness, micrometres. Open sea has none: its surface is its own, in `orm` |
 | `clouds` | 8-bit linear RGBA | linear RGBA | Optional, only where a world has high cloud: RGB its colour (not premultiplied), A its cover, drawn above the surface |
 | `emission` | 16-bit sRGB RGB, over `scale` (8 bits hold too few steps for a dim glow beside a bright one) | linear RGB | Optional, only where something glows (lava, hot giants): radiance in units of a white surface lit face-on by the Sun at Earth, so add it to the lit colour as it is. The PNG holds it divided by `scale` in `_world.json`; rock under ~900 K is left out. Under air it already holds what the air does to its colour (blue scattered out, one crossing), so dim it by 1 - `cover` like the rest |
 | `ring` | 8-bit sRGB RGB, cover in A | 512 x 512, radius across, azimuth down | Optional, a ringed world's: particle albedo in RGB, cover 1 - exp(-tau) in A. Columns run from `inner_r` to `outer_r` planet radii (`_world.json`), rows round the ring from -pi; the ring's own edges, its Roche limit and ice fraction are there too. Every row alike but for arcs and spokes |
@@ -133,6 +134,21 @@ become an export option when an engine asks for them.
 normals are made from it, so an engine without height or displacement loses only the
 parallax.
 
+## One file
+
+`ecumene bake WORLD.toml --glb` also writes `NAME.glb`, binary glTF 2.0: the planet as a mesh
+with its maps inside, which game engines and viewers open as it is. A sphere of radius 1
+(north +Y, longitude 0 toward +Z; the scene's `extras.radius_km` is the true radius), with shells
+over it at 1.004 for `clouds` and 1.008 for the air, blended by their cover, and a disc for a ring.
+Maps are 8-bit equirectangular PNGs, four faces wide. `coat` becomes `KHR_materials_clearcoat`, a film
+`KHR_materials_iridescence`, the glow's `scale` `KHR_materials_emissive_strength`; a viewer that
+lacks one ignores it. Heights (the normals hold them) and the detail tiles (glTF has no such thing)
+are left out: take those from the loose maps. The air is an even veil: an engine that scatters
+light itself should drop that shell and use `_world.json`'s `atmosphere`.
+
+`tools/glb_preview.py` draws a `.glb` in Blender, so a picture shows what a game would get. Run it with
+`BLENDER_HIP_DEVICES=CPU`: on the Vega iGPU, whole tiles of layered or glowing worlds come out wrong.
+
 ## Export profiles
 
 `ecumene bake WORLD.toml --profile FILE.toml` writes the maps as one target wants
@@ -150,7 +166,7 @@ them. Everything above is what is written without one. `profiles/` holds example
 
 What the target has no map for is folded into what it has: clouds are laid over the
 albedo (and flatten the normals, dull the ORM and hide the glow under them), the air is
-composed into the surface (as `--bake-down`), and heights need nothing, since the normals
+composed into the surface (as `--bake-down`), a coat goes partly into the roughness, and heights need nothing, since the normals
 are made from them. What can't be folded (a glow with no `emission` map) is listed in
 `_world.json`'s `profile.left_out`; `profile.map_names` gives each map's name.
 

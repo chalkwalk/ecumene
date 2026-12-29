@@ -1,5 +1,7 @@
 #include "core/png.hpp"
 
+#include <algorithm>
+#include <cstdlib>
 #include <fstream>
 #include <stdexcept>
 
@@ -26,22 +28,49 @@ void chunk(std::vector<uint8_t> &out, const char type[4], const std::vector<uint
 }
 
 // `raw` is the image as PNG scanlines without filter bytes: big-endian samples.
-void write(const std::string &path, int width, int height, int channels, int depth, const uint8_t *raw)
+std::vector<uint8_t> encode(int width, int height, int channels, int depth, const uint8_t *raw)
 {
     if (channels != 1 && channels != 3 && channels != 4)
         throw std::invalid_argument("PNG: 1, 3 or 4 channels");
     const std::size_t row = static_cast<std::size_t>(width) * channels * (depth / 8);
 
-    std::vector<uint8_t> filtered;   // filter type 0 (none) before each row
+    // Each row as its difference from its neighbours, by whichever of PNG's
+    // filters leaves the smallest numbers (the specification's own advice).
+    const std::size_t step = static_cast<std::size_t>(channels) * (depth / 8);
+    std::vector<uint8_t> filtered, best(row), tried(row);
     filtered.reserve((row + 1) * height);
     for (int y = 0; y < height; ++y) {
-        filtered.push_back(0);
-        filtered.insert(filtered.end(), raw + y * row, raw + (y + 1) * row);
+        const uint8_t *at = raw + y * row, *up = y ? at - row : nullptr;
+        long least = -1;
+        uint8_t kind = 0;
+        for (int f = 0; f < 5; ++f) {
+            long sum = 0;
+            for (std::size_t i = 0; i < row; ++i) {
+                const int a = i >= step ? at[i - step] : 0, b = up ? up[i] : 0, c = up && i >= step ? up[i - step] : 0;
+                int guess = 0;
+                if (f == 1)
+                    guess = a;
+                else if (f == 2)
+                    guess = b;
+                else if (f == 3)
+                    guess = (a + b) / 2;
+                else if (f == 4) {
+                    const int p = a + b - c, pa = std::abs(p - a), pb = std::abs(p - b), pc = std::abs(p - c);
+                    guess = pa <= pb && pa <= pc ? a : pb <= pc ? b : c;
+                }
+                tried[i] = static_cast<uint8_t>(at[i] - guess);
+                sum += std::abs(static_cast<int8_t>(tried[i]));
+            }
+            if (least < 0 || sum < least)
+                least = sum, kind = static_cast<uint8_t>(f), best.swap(tried);
+        }
+        filtered.push_back(kind);
+        filtered.insert(filtered.end(), best.begin(), best.end());
     }
     mz_ulong packed_size = mz_compressBound(static_cast<mz_ulong>(filtered.size()));
     std::vector<uint8_t> packed(packed_size);
     if (mz_compress2(packed.data(), &packed_size, filtered.data(), static_cast<mz_ulong>(filtered.size()), 6) != MZ_OK)
-        throw std::runtime_error("PNG: compression failed for " + path);
+        throw std::runtime_error("PNG: compression failed");
     packed.resize(packed_size);
 
     std::vector<uint8_t> header;
@@ -55,6 +84,12 @@ void write(const std::string &path, int width, int height, int channels, int dep
     chunk(file, "IHDR", header);
     chunk(file, "IDAT", packed);
     chunk(file, "IEND", {});
+    return file;
+}
+
+void write(const std::string &path, int width, int height, int channels, int depth, const uint8_t *raw)
+{
+    const std::vector<uint8_t> file = encode(width, height, channels, depth, raw);
 
     std::ofstream out(path, std::ios::binary);
     out.write(reinterpret_cast<const char *>(file.data()), static_cast<std::streamsize>(file.size()));
@@ -74,6 +109,12 @@ void write_png8(const std::string &path, int width, int height, int channels, co
 {
     check_size(pixels.size(), width, height, channels);
     write(path, width, height, channels, 8, pixels.data());
+}
+
+std::vector<uint8_t> encode_png8(int width, int height, int channels, const std::vector<uint8_t> &pixels)
+{
+    check_size(pixels.size(), width, height, channels);
+    return encode(width, height, channels, 8, pixels.data());
 }
 
 void write_png16(const std::string &path, int width, int height, int channels, const std::vector<uint16_t> &pixels)
