@@ -652,7 +652,7 @@ vec3 albedo(vec3 d, uint i, float steep)
     }
     // Steep slopes on airless/cratered worlds stay fresh and slightly brighter
     // (regolith slumping exposes unweathered rock on crater walls, as on Eros/Moon).
-    c *= 1.0 + 0.22 * steep * (1.0 - uClimate);
+    c *= 1.0 + (0.08 + 0.2 * min(fresh, 1.0)) * steep * (1.0 - uClimate);
     if (uGroundOnly > 0.5)
         return c;
     c *= uGround;

@@ -44,6 +44,8 @@ std::vector<uint8_t> encode(int width, int height, int channels, int depth, cons
         long least = -1;
         uint8_t kind = 0;
         for (int f = 0; f < 5; ++f) {
+            if (depth == 16 && f != 0 && f != 2)
+                continue;   // tools/globe.py reads these itself (Pillow drops half of 16 bits), and knows only the two
             long sum = 0;
             for (std::size_t i = 0; i < row; ++i) {
                 const int a = i >= step ? at[i - step] : 0, b = up ? up[i] : 0, c = up && i >= step ? up[i - step] : 0;

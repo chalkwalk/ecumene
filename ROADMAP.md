@@ -41,8 +41,11 @@ photographs: real ones for real bodies, Nano Banana's for invented ones. Researc
 - [x] Game-ready maps: clear coat, its roughness and film (`coat`), bare metal, the sea as rough as its waves; the planet
       as one `.glb` file, and `tools/glb_preview.py` to see it as a game would
 - [ ] Neptune's white methane clouds: its cirrus covers next to none of it
-- [ ] Craters on airless worlds: outlined rings, flat round dark floors (Moon, Mercury, Mars)
-- [ ] A straight-edged corner in Mars's dark ground
+- [x] Craters on airless worlds: lava keeps to the great basins (a lone deep crater stays dry); scalloped rims,
+      terraces, peak rings, streaked blankets; a floor of worn-out craters under the counted ones (`rock_worn.comp`),
+      its slopes set by LOLA's map of the Moon's (4.5 degrees in the far side's highlands; ours were nine times too smooth)
+- [ ] The maria are too flat (0.02 degrees; LOLA 0.3 to 0.6), and Mercury's lava plains still end on round shores
+- [x] A straight-edged corner in Mars's dark ground: its canyon, which now tapers, its walls bitten by landslides
 - [ ] Lava world: lines of even width, blank crust between
 - [ ] The rest of the real bodies measured against photographs
 

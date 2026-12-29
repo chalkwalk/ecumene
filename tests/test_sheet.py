@@ -26,6 +26,24 @@ def fake_bake(d, name='w', w=64, grey=128):
     return name
 
 
+class Png16(unittest.TestCase):
+    def test_load16_reads_both_filters(self):
+        # As src/core/png.cpp writes 16 bits: each row plain (0) or its difference from the one above (2).
+        import struct
+        import zlib
+        want = np.random.default_rng(1).integers(0, 65536, (5, 4, 3)).astype('>u2')
+        raw = np.frombuffer(want.tobytes(), np.uint8).reshape(5, -1)
+        rows = b''
+        for y, kind in enumerate((0, 2, 2, 0, 2)):
+            rows += bytes([kind]) + (raw[y] - (raw[y - 1] if kind else 0)).astype(np.uint8).tobytes()
+        with tempfile.TemporaryDirectory() as d:
+            with open(f'{d}/a.png', 'wb') as f:
+                f.write(b'\x89PNG\r\n\x1a\n')
+                for name, data in ((b'IHDR', struct.pack('>IIBBBBB', 4, 5, 16, 2, 0, 0, 0)), (b'IDAT', zlib.compress(rows)), (b'IEND', b'')):
+                    f.write(struct.pack('>I', len(data)) + name + data + struct.pack('>I', zlib.crc32(name + data)))
+            np.testing.assert_array_equal(np.round(globe.load16(f'{d}/a.png') * 65535).astype(int), want.astype(int))
+
+
 class GlobeLight(unittest.TestCase):
     def test_globe_light_moves_terminator(self):
         with tempfile.TemporaryDirectory() as d:

@@ -22,7 +22,7 @@ def load(path, srgb_encoded):
     return a
 
 def load16(path):
-    # A 16-bit RGB PNG as Ecumene writes it (no row filters): Pillow keeps only 8 bits of it.
+    # A 16-bit RGB PNG as Ecumene writes it (rows plain, or differences from the row above): Pillow keeps only 8 bits of it.
     data = open(path, 'rb').read()
     w, h, bits, kind = struct.unpack('>IIBB', data[16:26])
     packed, at = b'', 8
@@ -32,9 +32,12 @@ def load16(path):
             packed += data[at + 8:at + 8 + size]
         at += size + 12
     rows = np.frombuffer(zlib.decompress(packed), np.uint8).reshape(h, -1)
-    if (bits, kind) != (16, 2) or rows[:, 0].any():
-        raise ValueError(f'{path}: not a plain 16-bit RGB PNG')
-    return rows[:, 1:].copy().view('>u2').reshape(h, w, 3) / 65535.0
+    if (bits, kind) != (16, 2) or not np.isin(rows[:, 0], (0, 2)).all():
+        raise ValueError(f'{path}: not a 16-bit RGB PNG of Ecumene\'s')
+    px = rows[:, 1:].copy()
+    for y in np.flatnonzero(rows[:, 0] == 2):
+        px[y] += px[y - 1] if y else 0
+    return px.view('>u2').reshape(h, w, 3) / 65535.0
 
 def load_glow(path, bits):   # bakes before 2026-12-25 hold 8 bits, and say no `bits`
     return lin(load16(path)) if bits == 16 else load(path, True)[..., :3]

@@ -94,6 +94,40 @@ void materials(Device &device, const std::string &worlds)
     CHECK(film / metal_n > 0.4 && thin > 0.05 && thick < 0.9 && thick - thin > 0.2);
 }
 
+// old_ground_is_rough: the Moon's slopes along a track, against LOLA's map of
+// them (Rosenburg et al. 2011, MAS_560M_16): the far side's highlands 4.5 degrees
+// in the median over 560 m, which their Hurst exponent, 0.95, makes ~4.1 over a
+// texel here; the maria 0.3 to 0.6. Young ground has had no time to be worn so.
+void slopes(Device &device, const std::string &worlds)
+{
+    const int n = 512;
+    const World w = load_world(worlds + "/rocky/moon.toml");
+    rock::RockyStats st;
+    rock::RockyDescription d = rocky_description(w);
+    auto median = [&](const BakedWorld &b, int flooded) {
+        std::vector<double> s;
+        const double km = 1737 * M_PI / 2 / n;
+        for (int f = 0; f < 6; f++)
+            for (int j = n / 8; j < 7 * n / 8; j++)
+                for (int i = n / 8; i < 7 * n / 8; i++) {
+                    const std::size_t t = std::size_t((f * n + j) * n + i);
+                    if (flooded < 0 || (st.flooded[t] == flooded && st.flooded[t + 1] == flooded))
+                        s.push_back(std::atan(std::abs(b.height[t * 4 + 4] - b.height[t * 4]) / 1000 / km) * 180 / M_PI);
+                }
+        std::nth_element(s.begin(), s.begin() + long(s.size() / 2), s.end());
+        return s[s.size() / 2];
+    };
+    const BakedWorld moon = rock::bake_rocky(device, d, n, &st);
+    const double high = median(moon, 0), mare = median(moon, 1);
+    d.values["surface_age_gyr"] = 0.05;
+    d.values["volcanism"] = 0;
+    const double young = median(rock::bake_rocky(device, d, n, &st), -1);
+    std::fprintf(stderr, "slopes: the Moon's highlands %.2f degrees, its maria %.2f; at 50 Myr old %.2f\n", high, mare, young);
+    CHECK(high > 3 && high < 5.2);
+    CHECK(mare < 0.9);
+    CHECK(young < 0.35 * high);
+}
+
 // monsoon_no_meridian_step: land north of 12 N, and south of it only east of
 // the meridian 0. The sea to the south-west draws the monsoon in over the land
 // near the corner too, so its rain fades over degrees of longitude, not a texel.
@@ -406,6 +440,30 @@ void mare()
                  sheet, high_buried / high);
     CHECK(high > 100);
     CHECK(high_buried / high < 0.01);
+
+    // lone_craters_stay_dry: lava rose where a great basin had thinned the crust
+    // (Wieczorek et al. 2013); a deep crater on thick crust, as most of the Moon's
+    // far side, holds none however deep its floor, while one in the basin's reach fills.
+    std::vector<float> g(texels), m2(texels * 4), out;
+    const double lon = 2.2;
+    const Vec3 lone{std::sin(lon), 0, std::cos(lon)}, near{std::sin(0.45), 0, std::cos(0.45)};
+    each_texel(n, [&](std::size_t t, const Vec3 &d, double) {
+        const double r = std::acos(std::clamp(d.z, -1.0, 1.0));
+        g[t] = float(r < 0.7 ? -3 * (1 - std::pow(r / 0.7, 2)) : 0);
+        for (const Vec3 &c : {lone, near})
+            if (std::acos(std::clamp(dot(d, c), -1.0, 1.0)) < 0.07)
+                g[t] = -4.5f;
+    });
+    rock::detail::flood(g, m2, more, noise, n, 0.06, 0, &out);
+    double dry = 0, dry_n = 0, full = 0, full_n = 0;
+    each_texel(n, [&](std::size_t t, const Vec3 &d, double) {
+        if (dot(d, lone) > std::cos(0.05))
+            dry += out[t], dry_n++;
+        if (dot(d, near) > std::cos(0.05))
+            full += out[t], full_n++;
+    });
+    std::fprintf(stderr, "mare: a lone deep crater's floor %.2f lava, one inside the basin %.2f\n", dry / dry_n, full / full_n);
+    CHECK(dry / dry_n < 0.02 && full / full_n > 0.9);
 }
 
 // salt_before_later_craters: the bed is laid when the sea dried, so what
@@ -992,6 +1050,8 @@ int main(int argc, char **argv)
         sand(*device, worlds, true);
     if (on("dust"))
         dust(*device, worlds);
+    if (on("slopes"))
+        slopes(*device, worlds);
     if (on("materials"))
         materials(*device, worlds);
     return test_result("look");

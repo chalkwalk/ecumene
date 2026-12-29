@@ -227,7 +227,7 @@ class Rng {
     uint64_t s_;
 };
 
-enum Stream : uint64_t { POLE = 1, LATTICE_STREAM, CRATER_SHELL, RAY_STREAM, SHIELDS_UNUSED, RIFT_UNUSED, VALLEYS, CALDERAS, LINEAE, CLOUDS, LAVA_FLOWS, WEATHER };
+enum Stream : uint64_t { POLE = 1, LATTICE_STREAM, CRATER_SHELL, RAY_STREAM, SHIELDS_UNUSED, RIFT_UNUSED, VALLEYS, CALDERAS, LINEAE, CLOUDS, LAVA_FLOWS, WEATHER, WORN_GROUND };
 
 uint64_t stream(uint32_t seed, uint64_t purpose, uint64_t index = 0)
 {
@@ -697,7 +697,10 @@ void flood(std::vector<float> &h, std::vector<float> &marks, const std::vector<f
     for (float x : h)
         var += (x - mean) * (x - mean);
     double sd = std::sqrt(var / double(texels));
-    std::vector<float> broad = box_faces(h, n, std::max(5, n / 12) | 1);
+    // Lava rises where a great basin has thinned the crust, so the ground is
+    // judged over a basin's width (18 degrees, 550 km on the Moon): a crater, however
+    // deep, is not one, and stays dry unless it lies within a basin's reach.
+    std::vector<float> broad = box_faces(h, n, std::max(5, n / 5) | 1);
     for (std::size_t t = 0; t < texels; t++)
         broad[t] += float(0.2 * sd * noise[t * 4]);
     double level = quantile(broad, volcanism);
@@ -1069,6 +1072,29 @@ BakedWorld bake_rocky(Device &device, const RockyDescription &desc, int size, Ro
     // the flood happens.
     if (surface_myr.empty())
         surface_myr.assign(texels, float(1000 * surface_gyr));
+    // The floor of worn-out craters under the record's, on dry ground: dust fills
+    // it, and an icy crust's flow takes the most of it.
+    if (climate <= 0 && d("craters") > 0) {
+        constexpr double WORN_DEPTH = 0.34;   // of a cell's size: the slope of LOLA's highlands
+        struct {
+            float R, dc, strength, smallest;
+            uint32_t seed, pad[3];
+        } u = {float(R), float(crater_transition_km(d("gravity"))),
+               float(WORN_DEPTH * std::min(d("craters") * std::sqrt(std::min(d("impact_rate"), 1.0)), 1.2) * (1 - 0.7 * d("dust")) * (1 - 0.5 * d("ice"))),
+               float(st.smallest_air_km), uint32_t(stream(desc.crater_seed.value_or(desc.seed), WORN_GROUND)), {0, 0, 0}};
+        Buffer age(device, texels * sizeof(float));
+        age.upload(surface_myr);
+        Kernel::Layout layout;
+        layout.read_buffers = 1;
+        layout.buffers = 1;
+        layout.uniforms = 1;
+        Kernel worn(device, "rock_worn", layout);
+        Bindings b;
+        b.read_buffers = {&age};
+        b.buffers = {&height};
+        b.uniforms = {{&u, sizeof u}};
+        worn.run_all_faces(b, n);
+    }
     const double exposure_eff = effective_exposure_gyr(cin.exposure_gyr, cin.rate, cin.system_gyr);
     // rock.flood_time: the share of the record landed before the flood.
     bool floods = d("volcanism") > 0 || d("dichotomy") > 0;

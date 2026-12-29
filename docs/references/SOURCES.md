@@ -133,3 +133,9 @@ and summaries, not in full, except where a figure is given.
   (https://www.aos.wisc.edu/~lback/wvpprecip.pdf); used by `run_rain_map`.
 - **Currents and the air's planetary waves** (`sea_currents`, `turning_flow`, src/rock/climate.cpp):
   Stommel 1948's wind-driven gyre; Gill 1980's damped response to heating. From memory, not re-read.
+
+- Rosenburg, M. A., et al. (2011), Global surface slopes and roughness of the Moon from LOLA, JGR 116, E02001; and its
+  map MAS_560M_16 (http://imbrium.mit.edu/EXTRAS/FRACTAL/), median slope along the track over 560 m, measured here
+  2026-12-28: the whole Moon 3.4 degrees, far-side highlands (150-230 E, 0-60 N) 4.5, Imbrium 0.3, Tranquillitatis 0.6.
+  Hurst exponent 0.95 in the highlands, 0.76 in the maria (`shaders/rock_worn.comp`, `tests/test_look.cpp` slopes).
+- Cox, C. and Munk, W. (1954), the sea's slopes from sun glitter: mean square 0.003 + 0.00512 U (`sea_roughness`, rocky.cpp).

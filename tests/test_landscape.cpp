@@ -1993,6 +1993,23 @@ void canyon_opens()
         below /= std::max(n, 1);
         std::fprintf(stderr, "canyon_opens: floor %.2f km below the ground beside it\n", below);
         CHECK(below > 2);
+        // canyon_tapers: cracks die out along their length, so its ends are
+        // shallow and narrow, not cut off square across a hundred km.
+        auto depth_at = [&](std::size_t k) {
+            const Vec3 &a = c->path[k];
+            double in_ = 0, nn = 0, out = 0, on = 0;
+            for (std::size_t t = 0; t < g.dir.size(); t++) {
+                const double km = angle(g.dir[t], a) * in.radius_km;
+                if (km < 45)
+                    in_ += hs.height[t], nn++;
+                else if (km > 170 && km < 230)
+                    out += hs.height[t], on++;
+            }
+            return out / std::max(on, 1.0) - in_ / std::max(nn, 1.0);
+        };
+        const double middle = depth_at(c->path.size() / 2), ends = (depth_at(0) + depth_at(c->path.size() - 1)) / 2;
+        std::fprintf(stderr, "canyon_tapers: %.2f km deep at its middle, %.2f at its ends\n", middle, ends);
+        CHECK(ends < 0.35 * middle);
     }
 }
 

@@ -145,6 +145,11 @@ void draw_fractures(Fields &f, double radius_km, const std::vector<Fracture> &fr
                 if (tl <= 0)
                     continue;
                 const Vec3 side = cross(c, scale(tangent, 1 / tl));   // the hanging wall's side
+                // A canyon narrows to its ends, as the cracks that opened it died out.
+                const double u01 = (double(k) + double(q) / m) / double(fc.path.size() - 1);
+                const double taper = kind == Fracture::Kind::Graben && fc.width_km > 40
+                                         ? 0.1 + 0.9 * std::pow(std::max(std::sin(PI * std::min(u01, 1.0)), 0.0), 0.7)
+                                         : 1.0;
                 for (int fa = 0; fa < 6; fa++) {
                     std::array<int, 4> b = cap_box(fa, c, reach, n);
                     for (int j = b[1]; j < b[3]; j++)
@@ -156,7 +161,7 @@ void draw_fractures(Fields &f, double radius_km, const std::vector<Fracture> &fr
                             const std::size_t t = (std::size_t(fa) * std::size_t(n) + std::size_t(j)) * std::size_t(n) + std::size_t(i);
                             if (double(surface_myr[t]) < fc.age_myr)
                                 continue;   // younger ground: laid over it
-                            const double x = ang / a;
+                            const double x = ang / (a * taper);
                             double v;
                             if (kind == Fracture::Kind::Graben)   // a flat floor between two walls
                                 v = smooth01((1 - x) / 0.3);
@@ -166,7 +171,7 @@ void draw_fractures(Fields &f, double radius_km, const std::vector<Fracture> &fr
                                 const double u = dot(d, side) >= 0 ? x : -x;
                                 v = u < 0 ? smooth01(1 + u / 0.3) : 1 - smooth01(u / back);
                             }
-                            v *= amp;
+                            v *= amp * std::min(1.0, 1.5 * taper);
                             if (v <= acc[t])
                                 continue;
                             if (acc[t] == 0)

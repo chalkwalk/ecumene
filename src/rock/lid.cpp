@@ -280,7 +280,7 @@ void open_canyon(const Grid &g, std::vector<float> &h, const std::vector<Plume> 
     for (double r = r0; r <= r0 + length; r += PATH_STEP_RAD) {
         const double u = (r - r0) / length;
         main.path.push_back(toward(pl.c, azimuth(e1, e2, phi), r));
-        half.push_back((50 + 70 * std::sin(M_PI * u)) * (0.85 + 0.3 * rng.uniform()));
+        half.push_back((12 + 108 * std::pow(std::sin(M_PI * std::min(u, 1.0)), 0.7)) * (0.85 + 0.3 * rng.uniform()));
         phi += 0.25 * PATH_STEP_RAD / std::max(std::sin(r), 0.05) * rng.normal();
     }
     if (main.path.size() < 2)
@@ -289,7 +289,12 @@ void open_canyon(const Grid &g, std::vector<float> &h, const std::vector<Plume> 
     for (double v : half)
         mean_half += v;
     main.width_km = 2 * mean_half / double(half.size());
-    // Cut: a flat floor, steep walls, shallowing to its ends.
+    // Cut: a flat floor, steep walls, shallowing to nothing at its ends. Landslides
+    // bite alcoves into either wall, each side its own.
+    double bite[2][3];
+    for (auto &side : bite)
+        for (double &phase : side)
+            phase = 2 * M_PI * rng.uniform();
     const double reach = 1.3 * 130 / R;
     for (std::size_t t = 0; t < g.dir.size(); t++) {
         double cut = 0;
@@ -298,9 +303,13 @@ void open_canyon(const Grid &g, std::vector<float> &h, const std::vector<Plume> 
             if (d > reach)
                 continue;
             const double u = double(k) / double(main.path.size() - 1);
-            const double x = d * R / half[k];
+            const Vec3 &a = main.path[k], &b = main.path[std::min(k + 1, main.path.size() - 1)], &c = main.path[k ? k - 1 : 0];
+            const Vec3 on{b.x - c.x, b.y - c.y, b.z - c.z}, across{a.y * on.z - a.z * on.y, a.z * on.x - a.x * on.z, a.x * on.y - a.y * on.x};
+            const double *q = bite[g.dir[t].x * across.x + g.dir[t].y * across.y + g.dir[t].z * across.z > 0];
+            const double s = double(k) * PATH_STEP_RAD * R;   // km along it
+            const double x = d * R / half[k] * (1 + 0.13 * std::sin(s / 31 + q[0]) + 0.09 * std::sin(s / 17 + q[1]) + 0.06 * std::sin(s / 9 + q[2]));
             const double wall = smooth01((1.2 - x) / 0.5);
-            cut = std::max(cut, depth * wall * std::pow(std::sin(M_PI * std::clamp(0.05 + 0.9 * u, 0.0, 1.0)), 0.5));
+            cut = std::max(cut, depth * wall * std::pow(std::sin(M_PI * std::clamp(u, 0.0, 1.0)), 0.6));
         }
         h[t] = float(h[t] - cut);
     }

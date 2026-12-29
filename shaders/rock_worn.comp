@@ -1,0 +1,61 @@
+#version 450
+// Old ground: craters worn down over one another until none stands out. The
+// record (rock_crater.comp) draws the craters one could still count; on ground
+// some billion years old they lie on a floor of ones long past counting, which
+// makes the Moon's highlands rough at every scale (LOLA: slopes of 4 to 5 degrees
+// in the median, nearly the same over any baseline, Hurst exponent 0.95;
+// Rosenburg et al. 2011). Shallow bowls with low soft rims, scattered in cells
+// halving in size from 60 km to a few texels, as deep for their size at each.
+#extension GL_GOOGLE_include_directive : require
+#include "cube.glsl"
+#include "face.glsl"
+#include "grid.glsl"
+#include "hash.glsl"
+#include "rock_cap.glsl"
+
+layout(local_size_x = 8, local_size_y = 8) in;
+layout(std430, set = 0, binding = 0) readonly buffer Age { float age_myr[]; };
+layout(std430, set = 1, binding = 0) buffer Height { float height[]; };   // km
+layout(set = 2, binding = 1) uniform Params {
+    float uR;          // km
+    float uDc;         // simple-to-complex diameter, km: past it craters are shallower for their size
+    float uStrength;   // 1: the Moon's
+    float uSmallest;   // the smallest crater the air lets through, km
+    uint uSeed;
+};
+
+void main()
+{
+    ivec3 c = ivec3(gl_GlobalInvocationID.xy, int(gl_WorkGroupID.z));
+    if (any(greaterThanEqual(c.xy, ivec2(size))))
+        return;
+    vec3 d = grid_dir(c, size);
+    uint i = grid_index(c, size);
+    float old = 1.0 - exp(-age_myr[i] / 1200.0);   // young ground hasn't filled up yet
+    float texel = uR * 1.5707963 / float(size);
+    float sum = 0.0, D = 60.0;                     // km: the cells' size, about their largest craters' diameter
+    for (int o = 0; o < 12 && D > 3.0 * texel; o++, D *= 0.5) {
+        float seen = smooth01((D / texel - 3.0) / 3.0) * smooth01(D / max(uSmallest, 1e-6) - 0.5);
+        vec3 p = d * uR / D;
+        ivec3 cell = ivec3(floor(p));
+        float deep = 0.0;
+        for (int z = -1; z <= 1; z++)
+            for (int y = -1; y <= 1; y++)
+                for (int x = -1; x <= 1; x++) {
+                    ivec3 q = cell + ivec3(x, y, z);
+                    uvec3 h = pcg3d(uvec3(q + 65536) + uvec3(uSeed, uSeed >> 7u, uint(o) * 7919u));
+                    uvec3 g = pcg3d(h);
+                    vec3 at = vec3(q) + vec3(h & 0xffffu) / 65536.0;
+                    float r = 0.28 + 0.40 * float(g.x & 0xffffu) / 65536.0;   // its radius, in cells
+                    float s = length(p - at) / r;
+                    if (s >= 1.6)
+                        continue;
+                    float u = float(g.y & 0xffffu) / 65536.0;
+                    float bowl = s < 1.0 ? -0.5 * (1.0 + cos(3.14159265 * s)) : 0.0;
+                    float rim = 0.22 * exp(-pow((s - 1.0) / 0.22, 2.0));
+                    deep += r * (0.35 + 0.65 * u * u) * (bowl + rim);   // most of them nearly gone
+                }
+        sum += seen * D * pow(max(D / uDc, 1.0), -0.7) * deep;
+    }
+    height[i] += uStrength * old * sum;
+}
