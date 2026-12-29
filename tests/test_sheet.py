@@ -54,6 +54,44 @@ class GlobeLight(unittest.TestCase):
             self.assertGreater(left[:, :24].mean(), left[:, 40:].mean() + 20)
 
 
+class HillShadows(unittest.TestCase):
+    """A ridge along the meridian 45 degrees east, on a grey world of 1000 km radius."""
+    def seen(self, d, name, sun, east):
+        """The equator's brightness at a longitude, the sun overhead at another (degrees east)."""
+        light = np.array([np.sin(np.radians(sun)), 0, np.cos(np.radians(sun))])
+        img = globe.lin(np.asarray(globe.globe(d, name, n=400, light=light, exposure=1.0), float)[..., :3] / 255)
+        return img[200, int(200 * (1 + np.sin(np.radians(east)))), 0]
+
+    def ridge(self, d, km=20, sea_m=None):
+        name = fake_bake(d, w=512)
+        meta = {'kind': 'rocky', 'body': {'radius_km': 1000.0}, 'surface': {},
+                'maps': {'height': {'bits': 16, 'min_m': 0.0, 'max_m': 1000.0 * km}}}
+        if sea_m is not None:
+            meta['surface']['sea_level_m'] = sea_m
+        with open(f'{d}/{name}_world.json', 'w') as f:
+            json.dump(meta, f)
+        h = np.zeros((256, 512), np.uint16)
+        h[:, 318:322] = 65535
+        Image.fromarray(h).save(f'{d}/{name}_height_equirect.png')
+        return name
+
+    def test_a_ridge_shades_the_ground_behind_it(self):
+        with tempfile.TemporaryDirectory() as d:
+            flat = self.seen(d, self.ridge(d, 0.001), -30, 48)    # the sun 12 degrees high there
+            self.assertGreater(flat, 0.03)
+            self.assertLess(self.seen(d, self.ridge(d, 20), -30, 48), 0.3 * flat)
+
+    def test_a_drowned_ridge_casts_none(self):
+        with tempfile.TemporaryDirectory() as d:
+            self.assertGreater(self.seen(d, self.ridge(d, 20, sea_m=20000.0), -30, 48), 0.03)
+
+    def test_low_sun_is_not_dimmed_twice(self):
+        """Flat ground 3 degrees from the terminator has the sun's cosine, no less."""
+        with tempfile.TemporaryDirectory() as d:
+            got = self.seen(d, self.ridge(d, 0.001), -67, 20)
+            self.assertAlmostEqual(got / (globe.lin(128 / 255) * 2.2 * np.sin(np.radians(3))), 1, delta=0.25)
+
+
 def disc_rgba(n, fill):
     """An n x n RGBA globe image: fill(x, y) -> grey 0..1 inside the unit disc."""
     u = (np.arange(n) + 0.5) / n * 2 - 1

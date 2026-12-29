@@ -5,6 +5,7 @@
 # Physically based where the bake says so: Lambert diffuse times the
 # occlusion, and GGX specular (Smith masking, Schlick Fresnel) from the ORM
 # map's roughness, so a sea shows the sun's glint and rough land none.
+# Hills hide the low sun from the ground behind them, by the height map.
 import json, os, struct, zlib
 import numpy as np
 from PIL import Image
@@ -50,6 +51,38 @@ def sample(img, lat, lon):
     ax = (px - x0)[..., None]; ay = (py - y0)[..., None]
     x1 = (x0 + 1) % w; x0 %= w
     return (img[y0, x0] * (1 - ax) + img[y0, x1] * ax) * (1 - ay) + (img[y0 + 1, x0] * (1 - ax) + img[y0 + 1, x1] * ax) * ay
+
+def load_ground(path, meta):
+    """A rocky world's height above its mean radius, in radii, its seas at their level; None if the bake can't say."""
+    info, radius = meta['maps'].get('height'), meta.get('body', {}).get('radius_km')
+    if meta.get('kind') != 'rocky' or not radius or not info or 'min_m' not in info or not os.path.exists(path):
+        return None
+    h = np.asarray(Image.open(path), float)
+    h = info['min_m'] + h / (65535 if info.get('bits') == 16 else 255) * (info['max_m'] - info['min_m'])
+    sea = meta.get('surface', {}).get('sea_level_m')
+    return (h if sea is None else np.maximum(h, sea))[..., None] / (radius * 1000)
+
+def sunlit(up, L, ground, where):
+    """How much of the sun each point sees over the hills between, 0..1: marched along the ray to it.
+    where(points) -> latitude, longitude. Only low sun is marched: no hill hides a high one."""
+    sun = (up * L).sum(-1)
+    seen = (sun > 0).astype(float)
+    top = float(ground.max())
+    # Past the terminator a height h still sees the sun to a depth of sqrt(2h); ahead of it, a hill's
+    # slope is rarely over 30 degrees at a map's scale.
+    low = (sun > -np.sqrt(2 * max(top - float(ground.min()), 0)) - 0.01) & (sun < 0.5) & (up[..., 2] > 0)
+    if not low.any():
+        return seen
+    u = up[low]
+    p = u * (1 + sample(ground, *where(u)))
+    v = np.ones(len(u))
+    for t in np.geomspace(0.002, 0.2, 48):
+        q = p + L * t
+        r = np.linalg.norm(q, axis=-1)
+        clear = r - 1 - sample(ground, *where(q / r[:, None]))[:, 0]
+        v = np.minimum(v, np.clip(clear / (t * 0.012) + 0.5, 0, 1))   # an edge a map's texels wide, not the sun's half degree
+    seen[low] = v
+    return seen
 
 def specular(N, L, rough, f0=0.02):
     # GGX: the light reflected toward the viewer (+z) for unit sun, times N.L.
@@ -108,7 +141,15 @@ def globe(bake_dir, name, n=480, lon0=0.0, relief=1.0, night=False, glow_exposur
     elif minnaert > 0:
         lit = lit ** minnaert * nv ** (minnaert - 1)
     geo = np.clip((up * L).sum(-1), 0, 1)[..., None]
-    lit = lit * np.clip(geo * 8, 0, 1)   # no relief light past the terminator
+    ground = None if night else load_ground(p('height'), meta)
+    if ground is None:
+        seen = np.clip(geo * 8, 0, 1)   # no relief light past the terminator
+    else:
+        def where(q):
+            return (np.arcsin(np.clip(q[..., 1] * ct - q[..., 2] * st, -1, 1)),
+                    np.arctan2(q[..., 0], q[..., 1] * st + q[..., 2] * ct) + lon0)
+        seen = sunlit(up, L, ground, where)[..., None]
+    lit = lit * seen
     a = sample(albedo, lat, lon)[..., :3]
     occ = 1.0
     if orm is not None:
@@ -116,7 +157,7 @@ def globe(bake_dir, name, n=480, lon0=0.0, relief=1.0, night=False, glow_exposur
         occ = o[..., 0:1]
     col = a * lit * occ * gain + a * 0.003
     if orm is not None:
-        col = col + specular(N, L, o[..., 1:2]) * np.clip(geo * 8, 0, 1) * gain
+        col = col + specular(N, L, o[..., 1:2]) * seen * gain
     if night:
         col = a * 0.0
         geo = geo * 0.0

@@ -140,7 +140,7 @@ def surface_rgba(baked, n):
     x, y = np.meshgrid(u, -u)
     r2 = x * x + y * y
     z = np.sqrt(np.clip(1 - r2, 0, 1))
-    surf = np.clip(lum / (SURFACE_GAIN * z + 0.015), 0, 1)   # globe.globe's Lambert term, flat ground
+    surf = np.clip(lum / (SURFACE_GAIN * z + 0.003), 0, 1)   # globe.globe's Lambert term, flat ground
     out = np.zeros((n, n, 4))
     out[..., :3] = surf[..., None]
     out[..., 3] = r2 < INNER * INNER
