@@ -38,6 +38,29 @@ template <class F> void each_texel(int n, F &&f)
                 f(std::size_t(t), cube_texel_direction(face, i, j, n), cube_texel_solid_angle(i, j, n));
 }
 
+// small_seas_are_seas: a dry world's one sea is as dark and smooth as any
+// other, not half its bed's; and dark rock stays dark on a bright world.
+void small_seas(Device &device, const std::string &worlds)
+{
+    const int n = 64;
+    const BakedWorld arid = bake_world(device, load_world(worlds + "/catalogue/desert.toml"), n);
+    double small_sea = 0, small_rough = 0, sea_light = 0, all = 0;
+    std::vector<double> land;
+    each_texel(n, [&](std::size_t t, const Vec3 &, double w) {
+        const double lum = 0.2126 * arid.albedo[t * 4] + 0.7152 * arid.albedo[t * 4 + 1] + 0.0722 * arid.albedo[t * 4 + 2];
+        all += w;
+        if (arid.detail2[t * 4 + 1] > 0.95)
+            small_sea += w, small_rough += w * arid.orm[t * 4 + 1], sea_light += w * lum;
+        else if (arid.detail2[t * 4 + 1] < 0.05)
+            land.push_back(lum);
+    });
+    std::sort(land.begin(), land.end());
+    std::fprintf(stderr, "materials: a desert's sea over %.3f of it (%.3f by its level), roughness %.2f, albedo %.3f; its land from %.3f to %.3f\n",
+                 small_sea / all, arid.sea_share, small_rough / small_sea, sea_light / small_sea, land[land.size() / 20], land[land.size() * 19 / 20]);
+    CHECK(small_sea / all > 0.6 * arid.sea_share);
+    CHECK(small_rough / small_sea < 0.55 && sea_light / small_sea < 0.15);
+}
+
 // materials: roughness, metal, clear coat and film are what the ground is made of.
 void materials(Device &device, const std::string &worlds)
 {
@@ -535,6 +558,39 @@ void lava(Device &device, const std::string &worlds)
     const double thick = nearby(0), thin = nearby(1);
     std::fprintf(stderr, "lava: fissures within 0.4 of a volcano, %.2f through a thick lid, %.2f through a thin one\n", thick, thin);
     CHECK(thick > 0.3 && thin < 0.1);   // by chance, 0.04
+    // flows_reach_out: an eruption leaves its vent in long fingers, not a round
+    // puddle beside it (Tharsis's and Mauna Loa's flows: many times longer than wide).
+    {
+        const int m = 256;
+        const double r_km = 3390;
+        std::vector<float> plain(std::size_t(6) * m * m, 0.0f);
+        rock::Vent u;
+        u.c = top, u.radius_rad = 0.03;
+        double reach = 0, edge = 0, from = 0;
+        for (int k = 0; k < 12; k++) {
+            const std::vector<float> one = rock::lava_flows(plain, plain, m, r_km, {u}, 1, 300, 6e4, rng);
+            double area = 0, far = 0, near = 9, rim = 0;
+            each_texel(m, [&](std::size_t t, const Vec3 &d, double) {
+                if (one[t] >= rock::NO_FLOW)
+                    return;
+                const FacePoint q = cube_face_point(d);
+                const int i = int((q.a * 0.5 + 0.5) * m), j = int((q.b * 0.5 + 0.5) * m);
+                const double away = std::acos(std::clamp(dot(d, top), -1.0, 1.0));
+                area += cube_texel_solid_angle(i, j, m), far = std::max(far, away), near = std::min(near, away);
+                bool inside = true;
+                for (int s = 0; s < 4; s++) {
+                    const int x = i + (s == 0) - (s == 1), y = j + (s == 2) - (s == 3);
+                    inside = inside && x >= 0 && y >= 0 && x < m && y < m && one[(std::size_t(q.face) * m + std::size_t(y)) * m + std::size_t(x)] < rock::NO_FLOW;
+                }
+                rim += inside ? 0 : cube_texel_solid_angle(i, j, m);
+            });
+            reach += far / std::sqrt(area / std::acos(-1.0)) / 12, edge += rim / area / 12, from = std::max(from, near);
+        }
+        std::fprintf(stderr, "lava: a flow reaches %.2f times its own even disc's radius, %.2f of it lies at an edge, and it starts within %.3f of its vent\n",
+                     reach, edge, from);
+        CHECK(reach > 2);
+        CHECK(from < 0.03);
+    }
     // edges_smooth: read off its coarse grid, a flow's straight edge is no staircase.
     std::vector<float> coarse(std::size_t(6) * 32 * 32, 5.0f);
     each_texel(32, [&](std::size_t t, const Vec3 &d, double) {
@@ -1052,6 +1108,8 @@ int main(int argc, char **argv)
         dust(*device, worlds);
     if (on("slopes"))
         slopes(*device, worlds);
+    if (on("small_seas"))
+        small_seas(*device, worlds);
     if (on("materials"))
         materials(*device, worlds);
     return test_result("look");

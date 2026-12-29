@@ -45,6 +45,12 @@ photographs: real ones for real bodies, Nano Banana's for invented ones. Researc
       terraces, peak rings, streaked blankets; a floor of worn-out craters under the counted ones (`rock_worn.comp`),
       its slopes set by LOLA's map of the Moon's (4.5 degrees in the far side's highlands; ours were nine times too smooth)
 - [ ] The maria are too flat (0.02 degrees; LOLA 0.3 to 0.6), and Mercury's lava plains still end on round shores
+- [x] Lava flows were round puddles: now fingers running downhill from their vents, busy vents building fields
+- [x] Clear air was 1.6 times too bright (it now sends back what Rayleigh scattering does: Earth's 7%), and a dry
+      world's sea half transparent
+- [x] The lava world's cracks: rafts of crust, great and small, some gaps skinned over and dark
+- [ ] From Gemini's second pictures (`out/lineup-2026-12-28/gemini/v2/`): relief on the lava world's crust and pale ash
+      round its vents; low light picking out hills at the terminator; crisper clouds; deserts' land less pale
 - [x] A straight-edged corner in Mars's dark ground: its canyon, which now tapers, its walls bitten by landslides
 - [ ] Lava world: lines of even width, blank crust between
 - [ ] The rest of the real bodies measured against photographs

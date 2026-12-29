@@ -186,10 +186,10 @@ class Structure(unittest.TestCase):
             c[:, :32, 3] = 255     # half the globe under whole cover
             Image.fromarray(c, 'RGBA').save(f'{d}/{name}_clouds_equirect.png')
             g, f = sheet.structure((d, name), 64)
-            # 0.21 with the clouds at a fixed sun; ~0.02 left is the ambient
-            # term, which globe.py gives the ground and not the clouds
-            self.assertLess(f['contrast'], 0.04)
-            self.assertLess(f['banding'], 0.05)
+            # 0.21 with the clouds at a fixed sun; ~0.013 left is the ambient
+            # term, which globe.py gives the ground and not the clouds (too
+            # little for its banding, a share of the contrast, to mean anything)
+            self.assertLess(f['contrast'], 0.02)
 
     def test_bright_flat_world_has_no_structure(self):
         """A bright world (a giant's white clouds) must not saturate the

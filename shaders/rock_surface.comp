@@ -9,6 +9,7 @@
 #include "face.glsl"
 #include "glow.glsl"
 #include "grid.glsl"
+#include "hash.glsl"
 #include "rock_cap.glsl"
 #include "rock_noise.glsl"
 #include "rock_polar.glsl"
@@ -291,7 +292,7 @@ vec3 climate_colour(vec3 d, uint i, float grain, float steep)
     soil = mix(soil, sands, blown.x);
     desert_rock *= 1.0 - blown.x;
     vec3 tundra_bare = vec3(0.168, 0.162, 0.132);   // cold rocky lichen/peat tundra, not tan desert
-    vec3 bare = mix(tundra_bare, soil, smooth01((T - 270.0) / 14.0)) * uSoilTone;
+    vec3 bare = mix(tundra_bare, soil, smooth01((T - 270.0) / 14.0)) * mix(uSoilTone, min(uSoilTone, 1.0), desert_rock);   // a bright world's soils are pale; its lava is as dark as any
     if (uMethane > 0.5) {
         // The bedrock is water ice, dirty, under organics fallen from the haze:
         // Titan's dark dunes and paler uplands (~0.1 and ~0.25).
@@ -435,9 +436,50 @@ vec3 climate_colour(vec3 d, uint i, float grain, float steep)
     return mix(land, ocean, sea);
 }
 
+float g_wet = 0.0;   // the climate layer's weight here (albedo sets it)
+float lying() { return smooth01(uClimate / 0.2); }   // a sea is a sea however dry the world; snow and plants are as thin as its water is scarce
 float g_iron_rough = 0.45, g_metal = 0.0;   // bare metal's share of a texel (albedo sets it)
 float melt(vec3 d, uint i);
 vec3 glow(vec3 d, uint i);
+// Rafts of crust on a melt: broken plates `f` to a radian, their edges bent by
+// `bend`. x: how far to the nearest edge, radians; y: the raft's own number, 0 to 1.
+vec2 rafts(vec3 d, float f, vec3 bend, uint kind)
+{
+    vec3 p = (d + bend) * f;
+    ivec3 cell = ivec3(floor(p));
+    vec3 seat[27];
+    float least = 1e9;
+    int own = 0, k = 0;
+    uint name = 0u;
+    for (int z = -1; z <= 1; z++)
+        for (int y = -1; y <= 1; y++)
+            for (int x = -1; x <= 1; x++, k++) {
+                ivec3 q = cell + ivec3(x, y, z);
+                uvec3 h = pcg3d(uvec3(q + 65536) + uvec3(kind * 7919u, kind, 17u));
+                seat[k] = vec3(q) + 0.1 + 0.8 * vec3(h & 0xffffu) / 65536.0 - p;
+                float far = dot(seat[k], seat[k]);
+                if (far < least)
+                    least = far, own = k, name = h.x >> 16;
+            }
+    float edge = 1e9;
+    for (k = 0; k < 27; k++)
+        if (k != own) {   // along the ground, not straight to the edge's plane: one that lies nearly flat would show as a pool
+            vec3 to = normalize(seat[k] - seat[own]);
+            edge = min(edge, dot(0.5 * (seat[k] + seat[own]), to) / max(length(to - dot(to, d) * d), 0.02));
+        }
+    return vec2(edge / f, float(name & 0xffffu) / 65535.0);
+}
+// The share of a texel that a crack `half_width` radians wide covers, `away` from its middle.
+float crack(float away, float half_width)
+{
+    float px = 1.5707963 / float(size);
+    return clamp((half_width - away) / px + 0.5, 0.0, 1.0) * min(1.0, 2.0 * half_width / px);
+}
+vec3 raft_bend(vec3 d)
+{
+    vec3 b = 0.032 * vec3(fbm(d + vec3(1.7), 5.0, 6, 0.44), fbm(d + vec3(5.2), 5.0, 6, 0.44), fbm(d + vec3(9.1), 5.0, 6, 0.44));
+    return b - dot(b, d) * d;   // along the ground alone: up and down would tilt an edge into a pool
+}
 float g_open = 0.0;   // how much of a texel is open melt (glow sets it): glassy and flat
 
 float h_at(ivec3 c, ivec2 o) { return height[grid_index(grid_offset(c, o, size), size)]; }
@@ -686,20 +728,27 @@ vec3 albedo(vec3 d, uint i, float steep)
         c = mix(c, vec3(0.945, 0.945, 0.96) * uIceTone, cap);
         g_ice = max(g_ice, cap);
     }
-    if (uClimate > 0.0)
-        c = mix(c, climate_colour(d, i, grain, steep), uClimate);
+    if (uClimate > 0.0) {
+        vec3 there = climate_colour(d, i, grain, steep);
+        g_wet = mix(uClimate, max(uClimate, lying()), g_sea * (1.0 - min(1.6 * uDust, 1.0) * g_sea_ice));   // a frozen one is soon under what dust there is
+        c = mix(c, there, g_wet);
+    }
     // Heat: rock baked dark and fresh above ~500 K, then a crust of lava
     // over a melt from ~1150 K, broken by bright cracks, open where hottest.
     float heat = smooth01((temperature(d, height[i]) - 500.0) / 500.0) * uHeatOn;
     c *= 1.0 - 0.6 * heat;
-    c = mix(c, vec3(1.0, 0.9, 0.8) * uCrust * (0.8 + 0.4 * grain), melt(d, i) * uHeatOn);
+    float molten = melt(d, i) * uHeatOn;
+    if (molten > 0.0) {   // each raft of crust its own age: older ones paler and browner
+        float raft = 0.6 * rafts(d, 4.5, raft_bend(d), 1u).y + 0.4 * rafts(d, 13.0, raft_bend(d), 2u).y;
+        c = mix(c, mix(vec3(0.72, 0.70, 0.70), vec3(1.30, 1.12, 0.94), raft) * uCrust * (0.55 + 0.9 * grain), molten);
+    }
     if (uMetal > 0.0) {
         // Bare iron-nickel between drifts of its own dust: scoured clean where
         // steep or freshly struck. Its colour is its reflectance (iron 0.56,
         // 0.57, 0.58), duller where worn; ice, seas, plants and melt cover it.
         float q = 0.5 + 0.5 * tanh(1.5 * fbm(d + vec3(6.1), 3.5, 8, 0.62)) - 0.25 * steep - 0.25 * min(fresh, 1.0);
         g_metal = smooth01((1.2 * uMetal - 0.1 - q) / 0.12 + 0.5) * (1.0 - melt(d, i) * uHeatOn) * (1.0 - clamp(g_ice, 0.0, 1.0)) *
-                  (1.0 - uClimate * max(max(g_sea, g_snow), max(max(g_grass, g_forest), g_sand)));
+                  (1.0 - g_wet * max(max(g_sea, g_snow), max(max(g_grass, g_forest), g_sand)));
         float worn_iron = 0.5 + 0.5 * tanh(1.2 * fbm(d + vec3(1.3), 9.0, 7, 0.65));
         c = mix(c, vec3(0.56, 0.57, 0.58) * mix(1.0, 0.72, worn_iron) * mix(vec3(1.0), vec3(1.0, 0.82, 0.66), 0.5 * uRust), g_metal);
         g_iron_rough = mix(0.30, 0.62, worn_iron) - 0.08 * min(fresh, 1.0);
@@ -750,19 +799,27 @@ vec3 glow(vec3 d, uint i)
     float young = smooth01(0.5 + 1.2 * fbm(d + vec3(2.9), 3.0, 5, 0.55));
     // (from the ground's own temperature as the melt begins: no step in the glow).
     float T_crust = mix(Tg + 40.0 * warm, mix(0.42, 0.68, young) * Tm + 40.0 * warm, smooth01(2.0 * m));
-    // Cracks, wide rifts and fine fractures, near the melt's temperature.
-    float rift = smooth01((1.0 - abs(fbm(d, 6.0, 4, 0.5)) - (0.9 - 0.1 * m)) / 0.08);
-    float fine = smooth01((1.0 - abs(fbm(d + vec3(4.4), 22.0, 3, 0.5)) - 0.9) / 0.06);
-    float f_crack = clamp(0.5 * rift + 0.15 * fine * young, 0.0, 0.6);
-    float T_crack = Tm - 120.0 + 80.0 * rift;
-    // Open lava in the lows and over the hot spots: plates of cooling skin
-    // between seams of fresh melt, fountaining where hottest.
+    // Cracks between the rafts, great and small: each wide in one place, a
+    // hair in the next, and where nothing has moved lately skinned over and dark.
+    vec3 bend = raft_bend(d);
+    float moved = smooth01(0.62 + 1.1 * fbm(d + vec3(3.3), 4.0, 5, 0.6) + 0.4 * (hot - 0.5));
+    float uneven = exp(1.3 * fbm(d + vec3(7.7), 14.0, 4, 0.65));
+    float rift = crack(rafts(d, 4.5, bend, 1u).x, 0.0032 * uneven * (0.15 + moved));
+    float broken = moved * smooth01(0.45 + 1.6 * fbm(d + vec3(6.6), 7.0, 5, 0.6));   // some rafts are whole, some in pieces
+    float fine = crack(rafts(d, 13.0, bend, 2u).x, 0.0008 * uneven * broken);
+    float drawn = smooth01(1.0 / (45.0 * 8.0 * 1.5707963 / float(size)) - 1.0);   // where the bake can hold such small rafts
+    float hair = drawn > 0.0 ? drawn * crack(rafts(d, 45.0, bend, 3u).x, 0.0003 * uneven * broken * young) : 0.0;
+    float f_crack = min(rift + fine + hair, 1.0);
+    float T_crack = mix(0.55 * Tm, Tm - 60.0, smooth01(1.4 * moved));
+    // Open lava in the lows and over the hot spots: a lake's skin cools and
+    // darkens within hours, torn into plates, bright only at the tears and
+    // where it fountains.
     float low = (uSurfaceKm - height[i]) / 30.0;
-    float flow = 0.25 * fbm(d, 4.0, 5, 0.6);
-    float open = smooth01((m - 0.5) / 0.5) * smooth01((low + 1.6 * hot + flow - 1.4) / 0.25);
-    float seam = smooth01((1.0 - abs(fbm(d, 16.0, 3, 0.5)) - 0.8) / 0.08);
-    float plate_age = 0.5 + 0.5 * fbm(d + vec3(8.3), 9.0, 3, 0.5);
-    float T_skin = Tm - mix(150.0, 450.0, plate_age);
+    float flow = 0.45 * fbm(d, 4.0, 7, 0.65);
+    float open = smooth01((m - 0.5) / 0.5) * smooth01((low + 1.6 * hot + flow - 1.95) / 0.2);
+    vec2 plate = rafts(d, 34.0, 0.6 * bend, 4u);
+    float seam = crack(plate.x, 0.0011 * uneven);
+    float T_skin = Tm * mix(0.42, 0.62, plate.y * (0.5 + 0.5 * young));
     float fountain = smooth01((hot - 0.8) / 0.15) * seam;
     float T_seam = Tm + 60.0 + 120.0 * fountain;
     g_open = open * (0.4 + 0.6 * seam);
@@ -812,12 +869,12 @@ void main()
     // Under the sea: a flat, glossy surface at sea level (the sea floor's
     // depth is in the albedo's colour). On wet worlds, accentuate macro land
     // slopes slightly so mountain chains catch raking sunlight at 10 km/texel.
-    float wet = uClimate * smooth01((g_water - height[i]) / 0.02);
+    float wet = max(uClimate, lying()) * smooth01((g_water - height[i]) / 0.02);
     vec3 light = glow(d, i);   // sets g_open
     if (uClimate > 0.0)
         tangent = normalize(vec3(tangent.xy * (1.0 + 1.5 * uClimate * (1.0 - wet)), tangent.z));
     tangent = normalize(mix(tangent, vec3(0.0, 0.0, 1.0), max(wet, g_open)));   // seas and open lava lie flat; crust keeps its relief
-    float h_out = mix(height[i], max(height[i], g_water), uClimate);
+    float h_out = mix(height[i], max(height[i], g_water), max(uClimate, lying()));
     vec3 surface_albedo = albedo(d, i, steep);   // sets g_rough where there is a climate
     tangent = normalize(mix(tangent, vec3(0.0, 0.0, 1.0), 0.6 * g_sand));   // sand lies smooth over what it buries
     imageStore(uAlbedo, t.xy, vec4(surface_albedo, 1.0));
@@ -834,7 +891,7 @@ void main()
     dry_rough = mix(dry_rough, 0.96, steep);   // blocky crater walls & scarps
     dry_rough = mix(dry_rough, 0.35, g_smooth_ice);   // smooth bare ice shell
     dry_rough = mix(dry_rough, 0.38, marks[i].w * uSulfur);   // glassy basaltic patera lava lakes
-    float rough = mix(mix(mix(dry_rough, g_rough, uClimate), 0.3, g_open * uHeatOn), g_iron_rough, g_metal);
+    float rough = mix(mix(mix(dry_rough, g_rough, g_wet), 0.3, g_open * uHeatOn), g_iron_rough, g_metal);
     imageStore(uOrm, t.xy, vec4(1.0, rough, g_metal, 0.0));
     imageStore(uEmission, t.xy, vec4(light, 0.0));   // occlusion (set on the CPU), roughness, metal
 
@@ -842,17 +899,17 @@ void main()
     // Mask 1: rock, soil (desert/regolith), ice/snow, grass (steppe/savanna/tundra).
     // Mask 2: forest, water, clearcoat, strata (a share of the rock). Open melt takes none (the masks sum to less than 1 there).
     float crust = uHeatOn * melt(d, i);
-    float ice = clamp(max(g_ice * (1.0 - uClimate), uClimate * g_snow), 0.0, 1.0);
-    float rocky_patch = (1.0 - uClimate) * (1.0 - marks[i].x) * (1.0 - 0.6 * uDust) * smooth01((reg - 0.35) / 0.35);
-    float rock_raw = max(max(max(steep, crust), uClimate * g_desert_rock), rocky_patch);
+    float ice = clamp(max(g_ice * (1.0 - g_wet), g_wet * g_snow), 0.0, 1.0);
+    float rocky_patch = (1.0 - g_wet) * (1.0 - marks[i].x) * (1.0 - 0.6 * uDust) * smooth01((reg - 0.35) / 0.35);
+    float rock_raw = max(max(max(steep, crust), g_wet * g_desert_rock), rocky_patch);
     float rock = rock_raw * (1.0 - ice) * (1.0 - g_sand);
     float veg_hold = (1.0 - ice) * (1.0 - rock);
-    float grass = uClimate * g_grass * veg_hold;
-    float forest = uClimate * g_forest * veg_hold;
+    float grass = g_wet * g_grass * veg_hold;
+    float forest = g_wet * g_forest * veg_hold;
     float soil = max(1.0 - rock - ice - grass - forest, 0.0);
-    float open_sea = uClimate * g_sea * (1.0 - g_sea_ice);
-    float sea_ice_w = uClimate * g_sea * g_sea_ice;
-    float dry_land = (1.0 - uClimate * g_sea) * (1.0 - g_open * uHeatOn);
+    float open_sea = g_wet * g_sea * (1.0 - g_sea_ice);
+    float sea_ice_w = g_wet * g_sea * g_sea_ice;
+    float dry_land = (1.0 - g_wet * g_sea) * (1.0 - g_open * uHeatOn);
     float land_sum = max(rock + soil + ice + grass + forest, 1e-6);
     vec4 mask1 = vec4(rock, soil, ice, grass) / land_sum * dry_land;
     float forest_w = forest / land_sum * dry_land;
@@ -860,18 +917,18 @@ void main()
     float water_w = open_sea * (1.0 - g_open * uHeatOn);
     // Physical clear coat: smooth bare ice (Europa shells, Pluto N2 glaciers),
     // wind-scoured sea ice, liquid water, and fresh glassy lava skin; matte snow stays 0.
-    float coat = clamp(max(max(max(max(0.60 * g_smooth_ice * (1.0 - uClimate), 0.55 * open_sea),
+    float coat = clamp(max(max(max(max(0.60 * g_smooth_ice * (1.0 - g_wet), 0.55 * open_sea),
                                    0.22 * sea_ice_w), 0.65 * marks[i].w * uSulfur), 0.85 * g_open * uHeatOn),
                        0.0, 1.0);
     imageStore(uDetail, t.xy, mask1);
     // The coat map: a smooth clear layer over a rougher body, each of its
     // kinds with its own polish. A sea has none: its surface is its own, already
     // in the roughness. The film lies on whatever is smooth.
-    vec2 coats[5] = vec2[5](vec2(0.60 * g_smooth_ice * (1.0 - uClimate), 0.18),   // clear ice over cracked, bubbly ice
+    vec2 coats[5] = vec2[5](vec2(0.60 * g_smooth_ice * (1.0 - g_wet), 0.18),   // clear ice over cracked, bubbly ice
                             vec2(0.22 * sea_ice_w, 0.35),
                             vec2(0.65 * marks[i].w * uSulfur, 0.22),              // glassy skins of lava
                             vec2(0.85 * g_open * uHeatOn, 0.15),
-                            vec2(uClimate * g_damp, 0.15));                       // standing water in marsh and rivers
+                            vec2(g_wet * g_damp, 0.15));                       // standing water in marsh and rivers
     vec2 worn_coat = vec2(0.0);
     float most = 0.0;
     for (int k = 0; k < 5; k++) {

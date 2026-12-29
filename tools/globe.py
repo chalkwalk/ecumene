@@ -114,7 +114,7 @@ def globe(bake_dir, name, n=480, lon0=0.0, relief=1.0, night=False, glow_exposur
     if orm is not None:
         o = sample(orm, lat, lon)
         occ = o[..., 0:1]
-    col = a * lit * occ * gain + a * 0.015
+    col = a * lit * occ * gain + a * 0.003
     if orm is not None:
         col = col + specular(N, L, o[..., 1:2]) * np.clip(geo * 8, 0, 1) * gain
     if night:
@@ -138,16 +138,17 @@ def globe(bake_dir, name, n=480, lon0=0.0, relief=1.0, night=False, glow_exposur
         # The air as its own layer over the surface and its clouds (the
         # bake's layers): seen by its cover, lit by its own normal.
         q = lambda m: f'{bake_dir}/{name}_air_{m}_equirect.png'
-        # Seen along a slant the path is 1/mu as long: the air's cover
-        # 1 - visible^(1/mu), thin at the disc's centre, whole at the limb.
+        # Seen along a slant the path is 1/mu as long: thin at the disc's
+        # centre, whole at the limb. The bake's cover is the whole disc's, whose
+        # mean path is 2 (the mean of 1/mu over it), so half that at the centre.
         mu_v = np.clip(up[..., 2:3], 0.03, 1)
-        ca = 1 - (1 - min(air['cover'], 0.999999)) ** (1 / mu_v)
+        ca = 1 - (1 - min(air['cover'], 0.999999)) ** (0.5 / mu_v)
         aa = sample(load(q('albedo'), True), lat, lon)[..., :3]
         an = sample(load(q('normal'), False), lat, lon)[..., :3] * 2 - 1
         AN = an[..., 0:1] * east + an[..., 1:2] * north + an[..., 2:3] * up
         AN /= np.linalg.norm(AN, axis=-1, keepdims=True) + 1e-9
         alit = np.clip((AN * L).sum(-1), 0, 1)[..., None] * np.clip(geo * 8, 0, 1)
-        acol = aa * alit * gain + aa * 0.015
+        acol = aa * alit * gain + aa * 0.003
         if 'clouds' in air['maps']:
             ac = sample(load(q('clouds'), False), lat, lon)
             acol = acol * (1 - ac[..., 3:4]) + ac[..., :3] * geo * gain * ac[..., 3:4]

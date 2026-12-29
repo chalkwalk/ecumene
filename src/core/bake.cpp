@@ -542,14 +542,17 @@ BakedWorld bake_world(Device &device, const World &given, int size, const BakeOp
             std::array<double, 3> veil;
             double veil_albedo = VEIL_ALBEDO_GAS;
             std::copy(gas_of(world).veil, gas_of(world).veil + 3, veil.begin());
-            // The gases that only scatter pale with their depth; the table's colour is a shallow sky's.
+            // The gases that only scatter: what they send back (deep_clear_sky), over the cover it is
+            // seen by, for about half of what thin air scatters goes on down to the ground.
             const std::string gas = gas_of(world).name;
             if (gas.empty() || gas == "n2" || gas == "o2" || gas == "co2") {
-                const double clear_tau = tau * (1 - vis.haze_share), deep = smooth01((clear_tau - 0.5) / 2.5);
-                const auto sky = deep_clear_sky(clear_tau);
-                for (std::size_t c = 0; c < 3; c++)
-                    veil[c] += (sky[c] - veil[c]) * deep;
-                veil_albedo += (0.2126 * sky[0] + 0.7152 * sky[1] + 0.0722 * sky[2] - veil_albedo) * deep;
+                const double clear_tau = tau * (1 - vis.haze_share);
+                if (clear_tau > 1e-6) {
+                    veil = deep_clear_sky(clear_tau);
+                    for (double &c : veil)
+                        c /= 1 - std::exp(-2 * clear_tau);
+                    veil_albedo = 0.2126 * veil[0] + 0.7152 * veil[1] + 0.0722 * veil[2];
+                }
             }
             if (const double vapour = vapour_share(world); vapour > 0) {
                 flow::SpectrumWorld sky{mean_surface_k(physical(world, "star.insolation"), 0), surface_gravity(world),

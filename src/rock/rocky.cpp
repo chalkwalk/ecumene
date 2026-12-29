@@ -1580,9 +1580,9 @@ BakedWorld bake_rocky(Device &device, const RockyDescription &desc, int size, Ro
         // Past FLOWS_MAX the older ones lie buried under the rest.
         const double span = sulfurous ? 1 : std::min({FLOWS_SHOW_MYR, 1000 * age_gyr, FLOWS_MAX / std::max(rate, 1e-6)});
         const int count = sulfurous ? int(0.8 * double(paterae.size())) : int(std::lround(rate * span));
-        // Run on a grid of 256 a face whatever the bake's size (a flow field
+        // Run on a grid of 512 a face whatever the bake's size (a flow field
         // is tens of km wide), over its broad ground; its edges roughened after.
-        constexpr int FLOWS_N = 256;
+        constexpr int FLOWS_N = 512;
         const std::vector<float> h = box_faces(height.read<float>(), n, std::max(1, n / 64) | 1), fl = noise.read<float>();
         std::vector<float> ground_h, rough;
         for (int f = 0; f < 6; f++)
