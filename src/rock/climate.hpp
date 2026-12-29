@@ -6,6 +6,7 @@
 // through the year more than oceans.
 #pragma once
 
+#include <functional>
 #include <vector>
 
 namespace ecumene::rock {
@@ -30,11 +31,14 @@ double evaporative_demand(double t_k);
 // mean, levelling at half as much again: O'Gorman and Schneider 2008).
 double total_rain(double dT);
 
+constexpr double SNOWY_SEA = 0.3;   // with less of the world sea than this, too little snow falls to whiten the land
+
 struct ClimateInput {
     double insolation = 1, obliquity_deg = 23.44, rotation_h = 24, atmosphere_bar = 1;
     double gravity = 9.81, mean_k = 288;   // mean_k: mean_surface_k(insolation, bar)
     double hadley_deg = 30, water_km = 3.7, daily_swing_k = 10;
     double year_days = 365.25;
+    bool from_ice = false;                 // begin frozen: near the edge a world stays as it began
     std::vector<double> land;              // CLIMATE_BANDS land shares, 0..1 (empty: all sea)
 };
 
@@ -59,6 +63,24 @@ double land_ice_water_km(const ClimateBands &c, const std::vector<double> &land,
 // The land's share of each band: the texels at or over `level`, each in its `band`.
 std::vector<double> land_by_band(const std::vector<float> &h, const std::vector<double> &area,
                                  const std::vector<int> &band, double level);
+// How much of a world's water its land ice holds. More ice is a lower sea,
+// brighter land and more ice again, so it is grown from `start` up (or down) to
+// where the climate it leaves wants no more: `at` answers for a trial, `same`
+// says when two are near enough. Where that would freeze the sea it stops just
+// short: ice over the land stills the weathering that takes carbon dioxide from
+// the air, and that holds a world off the edge. Where the sea freezes at its
+// fullest it answers `frozen`, with none locked up: a snowball stays one
+// whatever its sheets do, and what they hold is the caller's to say.
+struct IceWanted {
+    double km = 0;         // the ice this climate would keep
+    bool frozen = false;   // its sea is frozen over
+};
+struct GrownIce {
+    double locked_km = 0;
+    bool frozen = false;
+};
+GrownIce grow_ice(double water_km, double start_km, const std::function<IceWanted(double locked_km)> &at,
+                  const std::function<bool(double, double)> &same);
 int climate_band(double sin_lat);   // the band a latitude lies in
 double band_lat_deg(int b);   // the band's centre, degrees
 
@@ -80,6 +102,7 @@ struct ClimateMap {
 };
 ClimateMap run_climate_map(const ClimateInput &in, const ClimateBands &bands, const std::vector<float> &land, int n,
                            double radius_km);
+bool sea_frozen(const ClimateMap &map, const std::vector<float> &land);   // or past stopping: under a third of its sea is open for half the year
 // The bands with the map's own snow on their land: a band's one land column
 // can't tell a mild coast from Siberia, and keeps ice where summers melt it.
 ClimateBands with_map_snow(ClimateBands bands, const ClimateMap &map, const std::vector<float> &land);

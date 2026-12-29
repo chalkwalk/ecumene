@@ -29,6 +29,7 @@
 namespace ecumene::rock {
 
 constexpr double SALT_SEA_KM = 0.08;   // the old sea at rock.salt = 1, km over the world
+constexpr double SAME_COASTS = 0.005;     // of the world: two seas whose cover differs by less make one climate
 constexpr double WAVE_M_S = 50;            // the tropics' gravity waves, which spread a locked world's heat
 constexpr double SALT_BURIED_KM = 0.05;    // ground dug or raised by this much shows no salt (a crust is metres thick)
 constexpr double SEA_LAVA_SINK = (2.9 - 1.03) / (3.3 - 1.03);   // of its thickness (densities, t/m3)
@@ -1673,32 +1674,94 @@ BakedWorld bake_rocky(Device &device, const RockyDescription &desc, int size, Ro
         }
         double gyre = 0;   // the gyres' strength (rock_moisture.comp): the model's alone
         if (model_on) {
-            // The climate: run on the coasts the water makes, the sea drawn
-            // down by the water locked in land ice, then run on the new coasts.
+            // The climate and the coasts make each other: ice on land draws the
+            // sea down, and land where sea was is brighter and grows more ice
+            // (grow_ice). The bands find where that ends, being quick; the map,
+            // whose summers are better, goes on from there. Two amounts of ice
+            // are the same where the coasts they leave are.
+            const double water = d("water_km"), g_m_s2 = d("gravity");
             std::vector<int> band(texels);
             for (int f = 0, t = 0; f < 6; f++)
                 for (int j = 0; j < n; j++)
                     for (int i = 0; i < n; i++, t++)
                         band[std::size_t(t)] = climate_band(cube_texel_direction(f, i, j, n).y);
             ClimateInput ci = climate_input();
-            ci.land = land_by_band(h, area, band, sea);
-            ClimateBands model = run_climate(ci);
-            // The bands' guess at the ice places the coasts for the map, whose
-            // own summers then say how much ice there is.
-            double locked = std::min(land_ice_water_km(model, ci.land, R, d("gravity")), d("water_km"));
-            for (int pass = 0; pass < 2; pass++) {
-                if (locked > 0 || pass > 0) {
-                    sea = detail::level_holding(h, area, d("water_km") - locked);
-                    ci.land = land_by_band(h, area, band, sea);
-                    model = run_climate(ci);
+            struct Coasts {
+                double sea = 0, share = 0;   // the sea's level, and how much of the world it covers
+                std::vector<double> land;
+            };
+            std::map<double, Coasts> tried;
+            auto coasts = [&](double ice) -> const Coasts & {
+                auto [it, fresh] = tried.try_emplace(ice);
+                Coasts &c = it->second;
+                if (fresh) {
+                    c.sea = ice > 0 ? detail::level_holding(h, area, water - ice) : sea;
+                    c.land = land_by_band(h, area, band, c.sea);
+                    double all = 0;
+                    for (int b = 0; b < CLIMATE_BANDS; b++) {
+                        const double w = std::cos(band_lat_deg(b) * PI / 180);
+                        c.share += w * (1 - c.land[std::size_t(b)]), all += w;
+                    }
+                    c.share /= all;
                 }
-                if (pass > 0)
-                    break;
-                const std::vector<float> land = map_land(h, n, sea);
-                heat = run_climate_map(ci, model, land, CLIMATE_MAP_N, R);
-                locked = std::min(land_ice_water_km(with_map_snow(model, heat, land), ci.land, R, d("gravity")), d("water_km"));
+                return c;
+            };
+            auto same = [&](double a, double b) { return std::abs(coasts(a).share - coasts(b).share) < SAME_COASTS; };
+            auto by_bands = [&](double ice) {
+                ci.land = coasts(ice).land;
+                return run_climate(ci);
+            };
+            const GrownIce guess = grow_ice(water, 0, [&](double ice) {
+                const ClimateBands c = by_bands(ice);
+                return IceWanted{land_ice_water_km(c, ci.land, R, g_m_s2), c.snowball};
+            }, same);
+            struct Settled {
+                double ice = 0, wants = 0;
+                ClimateBands bands;
+                ClimateMap map;
+            } at;
+            const GrownIce ice = grow_ice(water, guess.locked_km, [&](double l) {
+                ClimateBands c = by_bands(l);
+                const std::vector<float> land = map_land(h, n, coasts(l).sea);
+                ClimateMap m = run_climate_map(ci, c, land, CLIMATE_MAP_N, R);
+                const double mean_k = m.global_mean_k;
+                const IceWanted w{std::min(land_ice_water_km(with_map_snow(c, m, land), ci.land, R, g_m_s2), water), sea_frozen(m, land)};
+                if (!w.frozen || l <= 0)
+                    at = {l, w.km, std::move(c), std::move(m)};
+                if (std::getenv("ECUMENE_ROCK_DEBUG"))
+                    std::fprintf(stderr, "rock: with %.3f km of water in land ice, %.1f K%s, and ice for %.3f km\n", l, mean_k, w.frozen ? ", frozen over" : "", w.km);
+                return w;
+            }, same);
+            double locked = ice.locked_km;
+            // Where they are the same, what the map wants is the better figure.
+            if (!ice.frozen && at.wants != locked && same(locked, at.wants)) {
+                ClimateBands c = by_bands(at.wants);
+                if (!c.snowball)
+                    locked = at.wants, at.bands = std::move(c);
             }
-            st.climate_mean_k = heat.global_mean_k;
+            if (ice.frozen) {
+                // A snowball's sea ice still turns to vapour, and over ages feeds
+                // sheets that drew Earth's sea down hundreds of metres: as far as
+                // they want, while there is sea enough to feed them. Both models
+                // begin frozen: the bands may have said thawed, but only just, and
+                // the map may be on its way.
+                locked = std::min(at.wants, water);
+                if (coasts(locked).share < SNOWY_SEA) {
+                    double lo = 0, hi = locked;
+                    for (int k = 0; k < 8; k++) {
+                        const double mid = 0.5 * (lo + hi);
+                        (coasts(mid).share < SNOWY_SEA ? hi : lo) = mid;
+                    }
+                    locked = lo;
+                }
+                ci.from_ice = true;
+                at.bands = by_bands(locked);
+                at.map = run_climate_map(ci, at.bands, map_land(h, n, coasts(locked).sea), CLIMATE_MAP_N, R);
+            }
+            sea = coasts(locked).sea, ci.land = coasts(locked).land;
+            ClimateBands model = std::move(at.bands);
+            heat = std::move(at.map);
+            st.climate_mean_k = heat.global_mean_k, st.climate_bands_k = model.global_mean_k;
             if (!std::isfinite(heat.global_mean_k) || !std::isfinite(model.global_mean_k))
                 throw std::runtime_error("the climate did not settle: its temperatures are not numbers");
             // The gyres run on the equator-to-pole contrast (Earth's ~57 K).

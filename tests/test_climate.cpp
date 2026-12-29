@@ -530,6 +530,37 @@ void ice_age_stops_short()
     CHECK(run_climate(ball).snowball && ice_age_climate(ball, run_climate(ball)).snowball);
 }
 
+// ice_grows_to_its_climate: from a full sea the sheets grow to what the climate
+// on the coasts they leave can feed; short of freezing the sea if that would;
+// not at all where the full sea freezes.
+void ice_grows_to_its_climate()
+{
+    int asked = 0;
+    auto grow = [&](double water, double start, auto want, double tips) {
+        asked = 0;
+        return grow_ice(water, start, [&](double l) { return asked++, IceWanted{want(l), l >= tips}; },
+                        [](double a, double b) { return std::abs(a - b) < 0.002; });
+    };
+    const GrownIce mild = grow(2.7, 0, [](double l) { return 0.05 + 0.2 * l; }, 1);   // settles at 0.0625
+    CHECK(!mild.frozen);
+    CHECK_NEAR(mild.locked_km, 0.0625, 0.005);
+    CHECK(asked <= 4);
+    const GrownIce less = grow(2.7, 0.3, [](double l) { return 0.05 + 0.2 * l; }, 1);   // the same from over it
+    CHECK(!less.frozen);
+    CHECK_NEAR(less.locked_km, 0.0625, 0.005);
+    // Past 0.3 it freezes; with no sea at all it is warm and has no ice, which is no answer.
+    for (double start : {0.0, 0.2, 0.4}) {
+        const GrownIce edge = grow(0.45, start, [](double l) { return l >= 0.44 ? 0 : 0.42 + 2 * l; }, 0.3);
+        CHECK(!edge.frozen && edge.locked_km < 0.3 && edge.locked_km > 0.3 - 0.45 / 16);
+    }
+    for (double start : {0.0, 0.1}) {
+        const GrownIce ball = grow(0.55, start, [](double) { return 2.0; }, 0);
+        CHECK(ball.frozen && ball.locked_km == 0);
+    }
+    const GrownIce none = grow(3, 0, [](double) { return 0.0; }, 9);
+    CHECK(!none.frozen && none.locked_km == 0 && asked == 1);
+}
+
 // thick_air_settles: under thick air the wind carries far more heat than mixing
 // does, and the map still settles, near the bands' answer (it once ran away to no
 // number at all, on a small, dim world with a long year).
@@ -576,6 +607,7 @@ int main(int argc, char **argv)
     sheet_nye();
     ice_locks_water();
     ice_age_stops_short();
+    ice_grows_to_its_climate();
     {
         // dry_worlds_resist_freezing: the same light and air; with little sea there is no snow to whiten the
         // land, so it stays near its air's own temperature where a wetter world freezes over

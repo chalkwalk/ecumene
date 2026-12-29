@@ -554,6 +554,25 @@ void clouds(Device &device, const std::string &worlds)
 
 // ice_ages_leave_lakes: hollows their glaciers dug hold water, mostly in the
 // cold, and too little of the world for any but the largest to show at this size.
+World cool_world(double sun, double tilt, double water, uint32_t seed, double radius_km, double hours)
+{
+    World w;
+    w.look = 1, w.seed = seed, w.name = "cool";
+    w.numbers = {{"star.insolation", sun}, {"body.radius_km", radius_km}, {"body.rotation_hours", hours}, {"body.obliquity_deg", tilt},
+                 {"composition.water", water}, {"composition.atmosphere_bar", 1}};
+    return w;
+}
+
+// one_climate: the climate a cool world is drawn with is that of the sea it is
+// drawn with. Counting all its water as ice once gave it a dry world's, 289 K
+// under a sea that would freeze; sheets that froze it once left its map thawed.
+void one_climate(const char *name, const rock::RockyStats &st, double least_k, double most_k)
+{
+    std::fprintf(stderr, "cool seas: %s, %.1f K on the map, %.1f K by latitude, %.3f km of water in land ice\n", name, st.climate_mean_k, st.climate_bands_k, st.land_ice_km);
+    CHECK(st.climate_mean_k > least_k && st.climate_mean_k < most_k);
+    CHECK_NEAR(st.climate_bands_k, st.climate_mean_k, 5);
+}
+
 void ice_lakes(Device &device, const std::string &worlds)
 {
     rock::RockyStats st;
@@ -564,16 +583,25 @@ void ice_lakes(Device &device, const std::string &worlds)
 
     // no_mountains_of_drift: a cool world whose ice ages lock up all its thin
     // sea. Its drift once piled into one peak 120 km high.
-    World w;
-    w.look = 1, w.seed = 57, w.name = "cool";
-    w.numbers = {{"star.insolation", 0.93}, {"body.radius_km", 6100}, {"body.rotation_hours", 21}, {"body.obliquity_deg", 22},
-                 {"composition.water", 0.55}, {"composition.atmosphere_bar", 1}};
-    const BakedWorld cool = rock::bake_rocky(device, rocky_description(w), 64);
+    rock::RockyStats cs;
+    const BakedWorld cool = rock::bake_rocky(device, rocky_description(cool_world(0.93, 22, 0.55, 57, 6100, 21)), 64, &cs);
+    one_climate("nearly frozen, thin sea", cs, 200, 262);   // its sea freezes over at its fullest
+    CHECK(cs.land_ice_km > 0.1 && cs.land_ice_km < 0.5);     // its sheets draw the sea down, and leave some
     double top = -1e9;
     for (std::size_t t = 0; t < cool.height.size(); t += 4)
         top = std::max(top, double(cool.height[t]));
     std::fprintf(stderr, "ice: a cool world's highest ground %.1f km\n", top / 1000);
     CHECK(top < 15000);
+}
+
+// cool_seas: sheets as large as the climate they make can feed, on worlds they would freeze over.
+void cool_seas(Device &device, bool thin)
+{
+    const double water = thin ? 0.45 : 1.5;
+    rock::RockyStats st;
+    rock::bake_rocky(device, rocky_description(thin ? cool_world(0.97, 22, water, 412, 5800, 21) : cool_world(0.93, 22, water, 57, 6100, 21)), 64, &st);
+    one_climate(thin ? "thin" : "deeper", st, 262, 281);
+    CHECK(st.land_ice_km > 0.1 && st.land_ice_km < 0.8 * water);
 }
 
 // sand_on_the_wind: a dry world's sand lies in seas and shows in its maps;
@@ -817,6 +845,10 @@ int main(int argc, char **argv)
         polar(*device, worlds);
     if (on("ice_lakes"))
         ice_lakes(*device, worlds);
+    if (on("cool_thin_seas"))
+        cool_seas(*device, true);
+    if (on("cool_seas"))
+        cool_seas(*device, false);
     if (on("sand"))
         sand(*device, worlds, false);
     if (on("no_sand"))
