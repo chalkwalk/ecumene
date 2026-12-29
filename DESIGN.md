@@ -207,7 +207,8 @@ sets it, else derived, and `ecumene derive` says which:
 - **The surface's conditions**: the mean temperature and its fall with latitude, the solar
   day (the year folded in; retrograde past 90 degrees of tilt), the day-to-night swing
   (the airless subsolar heat, less for a short day, damped by air), the seasons' swing
-  (tilt, latitude, the year's length, softened by a sea), a typical wind, and where water
+  (tilt, latitude, the year's length, softened by a sea), a typical wind (no more than the
+  sunlight can keep blowing: Titan 1.5 m/s), and where water
   is liquid or ice (none liquid below its triple point). Earth swings 8 K a day and 20 K
   through the year at 60 degrees; Mars 50 K a day with 13 m/s winds; Mercury 475 K.
 

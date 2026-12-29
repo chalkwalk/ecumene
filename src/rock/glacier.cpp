@@ -30,7 +30,7 @@ double glacier_width_km(double flux_km3) { return 2.4 * std::pow(std::max(flux_k
 double glacier_thick_km(double flux_km3) { return 0.2 * glacier_width_km(flux_km3); }
 
 Glaciers glaciate(const Grid &g, std::vector<float> &h, std::vector<float> &sediment, const IceAge &age, double sea_km,
-                  const std::vector<float> &soft)
+                  const std::vector<float> &soft, double most_km3)
 {
     const std::size_t T = h.size();
     Glaciers out;
@@ -38,14 +38,15 @@ Glaciers glaciate(const Grid &g, std::vector<float> &h, std::vector<float> &sedi
     if (!age.any() || sea_km < -1e8)
         return out;
     // What each place gains or loses, m of ice a year, and how freely its ice slides.
-    std::vector<double> gain(T), slides(T);
+    std::vector<double> gain(T), over(T), snows(T), slides(T);   // over: how far it stands over the snow line, km
     bool any = false;
     for (std::size_t t = 0; t < T; t++) {
         const double x = std::clamp((std::asin(std::clamp(g.dir[t].y, -1.0, 1.0)) * 180 / 3.14159265358979 + 90) / 180 * CLIMATE_BANDS - 0.5, 0.0, CLIMATE_BANDS - 1.001);
         const std::size_t b = std::size_t(x);
         auto here = [&](const std::vector<double> &v) { return v[b] + (v[b + 1] - v[b]) * (x - double(b)); };
         const double up = std::max(double(h[t]) - sea_km, 0.0);
-        gain[t] = std::min((up - here(age.line_km)) * BALANCE, here(age.snow_m));
+        over[t] = up - here(age.line_km), snows[t] = here(age.snow_m);
+        gain[t] = std::min(over[t] * BALANCE, snows[t]);
         slides[t] = smooth01((here(age.mean_k) - age.lapse_k_km * up - FROZEN_K) / (THAWED_K - FROZEN_K));
         any |= gain[t] > 0 && double(h[t]) > sea_km;
     }
@@ -57,6 +58,36 @@ Glaciers glaciate(const Grid &g, std::vector<float> &h, std::vector<float> &sedi
     const Routing r = route(g, h, std::vector<float>(T, 1.0f), sea_km);
     std::vector<double> ice(T, 0.0), load(T, 0.0), laid(T, 0.0);   // km3 a year; km3; km
     const double texel_km = std::sqrt(g.area_km2[T / 2]);
+    // The ice that stands with the snow line `higher` km up. Where that is more
+    // than the world has, the air dries and the line climbs until it isn't.
+    auto stands = [&](double higher) {
+        std::fill(ice.begin(), ice.end(), 0.0);
+        double km3 = 0;
+        for (std::size_t k = T; k-- > 0;) {
+            const uint32_t t = r.order[k], to = r.receiver[t];
+            if (double(h[t]) <= sea_km)
+                continue;
+            const double falls = std::min((over[t] - higher) * BALANCE, snows[t]) * 1e-3 * g.area_km2[t];
+            const double left = std::max(ice[t] + falls, 0.0), flux = 0.5 * (ice[t] + left);
+            if (flux > 0)
+                km3 += glacier_thick_km(flux) * g.area_km2[t] * std::min(1.0, glacier_width_km(flux) / texel_km);
+            if (to != t)
+                ice[to] += left;
+        }
+        std::fill(ice.begin(), ice.end(), 0.0);
+        return km3;
+    };
+    out.ice_km3 = stands(0);
+    if (out.ice_km3 > most_km3) {
+        double fits = *std::max_element(over.begin(), over.end()), more = 0;
+        for (int k = 0; k < 12; k++) {
+            const double mid = 0.5 * (fits + more);
+            (stands(mid) > most_km3 ? more : fits) = mid;
+        }
+        out.ice_km3 = stands(fits);
+        for (std::size_t t = 0; t < T; t++)
+            gain[t] = std::min((over[t] - fits) * BALANCE, snows[t]);
+    }
     double land = 0, under = 0;
     for (std::size_t k = T; k-- > 0;) {
         const uint32_t t = r.order[k], to = r.receiver[t];
@@ -102,8 +133,8 @@ Glaciers glaciate(const Grid &g, std::vector<float> &h, std::vector<float> &sedi
                 const int m = neighbours(g, t, nb);
                 for (int k = 0; k < m; k++)
                     if (nb[k] > t && double(h[nb[k]]) > sea_km && v[t] != v[nb[k]]) {
-                        const double over = 0.11 * (v[t] - v[nb[k]]) * std::min(g.area_km2[t], g.area_km2[nb[k]]);
-                        moved[t] -= over / g.area_km2[t], moved[nb[k]] += over / g.area_km2[nb[k]];
+                        const double runs = 0.11 * (v[t] - v[nb[k]]) * std::min(g.area_km2[t], g.area_km2[nb[k]]);
+                        moved[t] -= runs / g.area_km2[t], moved[nb[k]] += runs / g.area_km2[nb[k]];
                     }
             }
             for (std::size_t t = 0; t < T; t++)

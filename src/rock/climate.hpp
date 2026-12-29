@@ -33,11 +33,17 @@ double total_rain(double dT);
 
 constexpr double SNOWY_SEA = 0.3;   // with less of the world sea than this, too little snow falls to whiten the land
 
+// How free the rain belt is to follow the sun: not at all up to a day twice
+// Earth's, wholly past eight (Faulk, Mitchell and Bordoni 2017). What holds it
+// is the ground's speed, so a small world counts as turning slower.
+double rain_freedom(double rotation_h, double radius_km);
+
 struct ClimateInput {
     double insolation = 1, obliquity_deg = 23.44, rotation_h = 24, atmosphere_bar = 1;
     double gravity = 9.81, mean_k = 288;   // mean_k: mean_surface_k(insolation, bar)
     double hadley_deg = 30, water_km = 3.7, daily_swing_k = 10;
     double year_days = 365.25;
+    double slow = 0;                       // 0: the ground's turning holds the rain belt, as Earth's does; 1: it follows the sun to the summer pole (rain_freedom)
     bool from_ice = false;                 // begin frozen: near the edge a world stays as it began
     std::vector<double> land;              // CLIMATE_BANDS land shares, 0..1 (empty: all sea)
 };
@@ -49,6 +55,7 @@ struct ClimateBands {
     std::vector<float> rain, demand, snow_net;  // per band
     std::vector<float> snow_line_km, snow_m;    // per band: how high over the sea a year of snow just outlasts its melt, and what snow falls at most, m of water
     std::vector<double> cloud;                  // per band: cloudiness over the usual (1)
+    std::vector<float> sunlight;                // per band: the year's, over the world's mean
     double global_mean_k = 0;
     bool snowball = false;                      // ice over half of every band
 };

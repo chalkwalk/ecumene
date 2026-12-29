@@ -34,7 +34,8 @@ constexpr double ALBEDO_CLOUD = 0.44, CLOUD_SLOPE = -0.67;
 constexpr double CLOUD_LAND = 0.55, CLOUD_SEA = 0.72, CLOUD_ICE = 0.56;   // the share under cloud (King et al. 2013)
 constexpr double ICE_RUNS_AWAY = 1 / 3.0; // of the sea still open: ice nearer the equator than ~20 degrees never rests there but runs on (North et al. 1981), and a map may stop on its way
 constexpr int MAX_YEARS = 60;
-constexpr double EARTH_K = 288;
+constexpr double EARTH_K = 288, EARTH_RADIUS_KM = 6371;
+constexpr double DRAWS_RAIN = 0.85;       // of the day's strongest sunlight anywhere: what draws the rain to it where nothing holds the belt (ours)
 constexpr double RAIN_MM_YR = 2000;       // rain's unit: the equator's, about 2 m a year on Earth
 constexpr double DEGREE_DAY_MM = 8;       // snow melted a day per K above freezing
 constexpr double TAU0_PA = 50e3;          // a plastic ice sheet's yield stress (Nye 1951; Paterson 1994)
@@ -148,6 +149,12 @@ double rain_shape(double lat, double hadley, double dT)
 }
 
 }   // namespace
+
+double rain_freedom(double rotation_h, double radius_km)
+{
+    const double days = std::abs(rotation_h) / 24 * EARTH_RADIUS_KM / std::max(radius_km, 1.0);
+    return smooth01(std::log2(std::max(days, 1e-3) / 2) / 2);
+}
 
 double evaporative_demand(double t_k)
 {
@@ -418,6 +425,13 @@ ClimateBands run_climate(const ClimateInput &in)
     }
     out.global_mean_k = sum / wsum;
     out.cloud = cloud;
+    out.sunlight.assign(N, 0.0f);
+    double lit = 0;
+    for (int b = 0; b < N; b++)
+        for (int s = 0; s < S; s++)
+            out.sunlight[b] += float(sun[std::size_t(b) * S + s] / S), lit += cosb[b] * sun[std::size_t(b) * S + s] / S / wsum;
+    for (float &x : out.sunlight)
+        x = float(x / std::max(lit, 1e-9));
     // Rain: its pattern times the world's total. The demand on it: evaporation's.
     const double dT = out.global_mean_k - EARTH_K;
     // Warming's sharpening and widening move the rain about; they add none of
@@ -431,9 +445,30 @@ ClimateBands run_climate(const ClimateInput &in)
         }
         total *= earths / warm;
     }
+    std::vector<double> falls(N);
+    double held = 0;
+    for (int b = 0; b < N; b++)
+        falls[b] = total * rain_shape(band_lat_deg(b), in.hadley_deg, dT), held += cosb[b] * falls[b];
+    if (in.slow > 0) {
+        // Where the ground turns slowly each season's rain falls under its
+        // strongest sun, the summer pole's too; as much over the year.
+        std::vector<double> sunny(N, 0.0);
+        for (int s = 0; s < S; s++) {
+            double most = 0, sum = 0;
+            for (int b = 0; b < N; b++)
+                most = std::max(most, sun[std::size_t(b) * S + s]);
+            auto drawn = [&](int b) { return std::max(sun[std::size_t(b) * S + s] / most - DRAWS_RAIN, 0.0); };
+            for (int b = 0; b < N; b++)
+                sum += cosb[b] * drawn(b);
+            for (int b = 0; b < N; b++)
+                sunny[b] += held * drawn(b) / sum / S;
+        }
+        for (int b = 0; b < N; b++)
+            falls[b] += std::min(in.slow, 1.0) * (sunny[b] - falls[b]);
+    }
     const double days = std::max(in.year_days, 1.0) / S, up_k = colder_up_k(in);
     for (int b = 0; b < N; b++) {
-        out.rain[b] = float(total * rain_shape(band_lat_deg(b), in.hadley_deg, dT));
+        out.rain[b] = float(falls[b]);
         out.demand[b] = float(evaporative_demand(annual[b]));
         // Snow on a sheet there: what falls below freezing, less what melts above it.
         double net = 0;

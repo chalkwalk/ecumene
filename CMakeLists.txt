@@ -101,6 +101,7 @@ add_library(ecumene_core STATIC
   src/rock/climate.cpp
   src/rock/sand.cpp
   src/rock/glacier.cpp
+  src/rock/pools.cpp
   src/rock/weather.cpp
   src/rock/impacts.cpp
   "${ECUMENE_SHADER_CPP}")
@@ -144,6 +145,11 @@ if(BUILD_TESTING)
   target_include_directories(test_glacier PRIVATE tests)
   target_link_libraries(test_glacier PRIVATE ecumene_core ecumene_warnings)
   add_test(NAME glacier COMMAND test_glacier)
+
+  add_executable(test_pools tests/test_pools.cpp)
+  target_include_directories(test_pools PRIVATE tests)
+  target_link_libraries(test_pools PRIVATE ecumene_core ecumene_warnings)
+  add_test(NAME pools COMMAND test_pools)
   add_executable(test_impacts tests/test_impacts.cpp)
   target_include_directories(test_impacts PRIVATE tests)
   target_link_libraries(test_impacts PRIVATE ecumene_core ecumene_warnings)
@@ -201,7 +207,7 @@ if(BUILD_TESTING)
   add_executable(test_look tests/test_look.cpp)
   target_include_directories(test_look PRIVATE tests)
   target_link_libraries(test_look PRIVATE ecumene_core ecumene_warnings)
-  foreach(part monsoon locked deep_sea salt sand no_sand ice_lakes cool_thin_seas cool_seas dust lava clouds islands mare cracks icy_craters polar weather)   # each quick and apart, so ctest -j runs them side by side
+  foreach(part monsoon locked deep_sea salt sand no_sand ice_lakes cool_thin_seas cool_seas cold_hazy dust lava clouds islands mare cracks icy_craters polar weather)   # each quick and apart, so ctest -j runs them side by side
     add_test(NAME look_${part} COMMAND test_look "${CMAKE_SOURCE_DIR}/worlds" ${part})
     set_tests_properties(look_${part} PROPERTIES SKIP_RETURN_CODE 77)
   endforeach()

@@ -813,6 +813,14 @@ void conditions_test(const std::string &dir)
     CHECK(conditions(earth).daily_swing_k < 25 && conditions(venus).daily_swing_k < 5);
     CHECK(conditions(mars).wind_ms >= conditions(earth).wind_ms && conditions(earth).wind_ms > conditions(venus).wind_ms);
     CHECK(conditions(mercury).wind_ms == 0 && conditions(moon).wind_ms == 0);   // airless
+    {   // winds_the_sun_can_drive: thick air under a faint sun hardly stirs (sand on Titan moves at ~1.4 m/s, and seldom does)
+        World titan = earth;
+        titan.numbers["star.insolation"] = 0.011, titan.numbers["body.radius_km"] = 2575, titan.numbers["body.gravity"] = 1.35;
+        titan.numbers["body.rotation_hours"] = 382.7, titan.numbers["composition.atmosphere_bar"] = 1.5;
+        std::fprintf(stderr, "conditions: Titan's wind %.2f m/s, Earth's %.2f\n", conditions(titan).wind_ms, conditions(earth).wind_ms);
+        CHECK(conditions(titan).wind_ms > 0.5 && conditions(titan).wind_ms < 2);
+        CHECK(conditions(earth).wind_ms > 9 && conditions(earth).wind_ms < 11);
+    }
     const Conditions ce = conditions(earth), cm = conditions(mars), cv = conditions(venus);
     CHECK(liquid_water(ce, surface_k(earth, ce, 0)));                       // Earth's equator
     CHECK(!liquid_water(cm, surface_k(mars, cm, 0)) && cm.boiling_k == 0);   // below the triple point

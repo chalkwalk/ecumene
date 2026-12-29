@@ -23,6 +23,7 @@ struct Glaciers {
     std::vector<float> laid_km;    // what it dropped there
     std::vector<float> flux_km3;   // the ice through each texel, km3 a year at its fullest
     double dug_km3 = 0, laid_km3 = 0, to_sea_km3 = 0;
+    double ice_km3 = 0;            // how much of it stood at its fullest
     double ice_share = 0;          // the share of the land under it
 };
 
@@ -32,8 +33,8 @@ double glacier_thick_km(double flux_km3);
 
 // Lowers and raises `h` (and `sediment`, the loose cover) as the ice ages do.
 // `sea_km`: the ice age's sea; -1e9 with none, and then no snow, nor glaciers. `soft`: how easily each texel's
-// rock wears, about 1 (empty: all alike).
+// rock wears, about 1 (empty: all alike). `most_km3`: the world's water; where its ice would be more, less land has any.
 Glaciers glaciate(const Grid &g, std::vector<float> &h, std::vector<float> &sediment, const IceAge &age, double sea_km,
-                  const std::vector<float> &soft = {});
+                  const std::vector<float> &soft = {}, double most_km3 = 1e30);
 
 }   // namespace ecumene::rock

@@ -16,6 +16,7 @@ struct SandInput {
     double grain_kg_m3 = 2650;
     double hadley_deg = 30, contrast = 1, obliquity_deg = 23.44;
     bool locked = false;                    // the wind blows in toward noon, +x
+    bool fallout = false;                   // it fell from the air as haze: sand, and dunes, only where the wind has worked it
     double myr = 1;                         // how long the ground has been as it is
     // Per cell. Empty: a flat, dry, bare world, wearing a metre.
     std::vector<float> height_km;

@@ -85,6 +85,7 @@ struct RockyStats {
     // The climate model (src/rock/climate.*), with water: its global mean, the
     // share of the world under ice, the water layer locked in land ice, and the
     // shares of the land that are desert (soil) and plants (grass and forest).
+    double pool_share = 0, pool_polar = 0;   // under the lakes of a world with too little water for a sea, and how much of them past 50 degrees
     double climate_bands_k = 0;   // the same climate's mean by the latitude bands alone, near climate_mean_k where both are of one world
     double climate_mean_k = 0, ice_share = 0, land_ice_km = 0, desert_share = 0, plant_share = 0;
     // Tropical cyclones: how many, the largest eye's radius, and their latitudes (degrees).
@@ -123,7 +124,8 @@ struct RockyStats {
     double flow_share = 0;   // the share of the surface under lava flows of the last few hundred Myr
     // Sand on the wind (src/rock/sand.*): the shares of the world, and of its open dry
     // ground, under it; its mean depth, m; and the share of it poleward of 60 degrees.
-    double sand_share = 0, sand_dry_share = 0, sand_m = 0, sand_polar = 0;
+    double glacier_share = 0;   // of the land, in its ice ages
+    double sand_share = 0, sand_dry_share = 0, sand_m = 0, sand_polar = 0, sand_tropic = 0;
     double wind_ms = 0, eddy_ms = 0;   // the weather's rms wind, and its eddies' share of it, m/s
     double flow_fresh = 0;   // how fresh the lava on the ground looks, its mean over the surface: 1 new to 0 weathered or none
     double salt_share = 0;   // the share of the surface still showing an old sea's salt

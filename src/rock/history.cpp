@@ -11,6 +11,7 @@
 
 #include "rock/basement.hpp"
 #include "rock/climate.hpp"
+#include "rock/pools.hpp"
 #include "rock/lid.hpp"
 #include "rock/plates.hpp"
 #include "rock/rocky.hpp"
@@ -789,10 +790,26 @@ History run_history(const HistoryInput &in)
         const std::vector<float> hard = erodibility(in.out_n, in.seed, in.erodibility_contrast);
         // Ice that holds all the water still ends in the sea's basins.
         const double shore = seas.low > NO_SEA ? seas.low : seas.full;
+        // The climate's heights are over the ground's usual level: the sea's, but
+        // not the floor of the one pit that a few lakes' worth of water lies in.
+        double wet_km2 = 0, all_km2 = 0, level = 0;
+        for (std::size_t t = 0; t < h.size(); t++) {
+            all_km2 += og.area_km2[t], wet_km2 += double(h[t]) < seas.full ? og.area_km2[t] : 0;
+            level += og.area_km2[t] * std::max(double(h[t]), shore);
+        }
+        if (wet_km2 < POOLS_UNDER * all_km2) {
+            const double over = level / all_km2 - shore;
+            for (double &line : seas.age.line_km)
+                line += over;
+            for (double &k : seas.age.mean_k)
+                k += seas.age.lapse_k_km * over;
+        }
         Glaciers ice = glaciate(og, h, sediment, seas.age, shore,
-                                erodibility_from_state(state, sediment, hard, SPAN_MYR, erodibility_norm(state, sediment, hard, h, shore, SPAN_MYR)));
+                                erodibility_from_state(state, sediment, hard, SPAN_MYR, erodibility_norm(state, sediment, hard, h, shore, SPAN_MYR)),
+                                in.water_km * 4 * M_PI * in.radius_km * in.radius_km);
         if (std::getenv("ECUMENE_ROCK_DEBUG"))
             std::fprintf(stderr, "rock: glaciers over %.3f of the land, %.0f thousand km3 dug, %.0f laid down\n", ice.ice_share, ice.dug_km3 / 1000, ice.laid_km3 / 1000);
+        out.ice_share = ice.ice_share;
         if (ice.dug_km3 > 0) {
             for (std::size_t t = 0; t < h.size(); t++)
                 wear(state, t, std::max(ice.dug_km[t] - sediment[t], 0.0f));

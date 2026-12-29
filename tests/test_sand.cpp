@@ -171,6 +171,27 @@ void same_at_any_grid()
     CHECK(sa > 0.01 && std::abs(sa - sb) < 0.1 * sb);
 }
 
+// fallout_is_not_dunes: what falls from a haze lies as plain ground where no
+// wind is strong enough to work it; sand worn from rock is sand all the same.
+void fallout_is_not_dunes()
+{
+    SandInput in;
+    in.n = 32, in.radius_km = 2575, in.gravity = 1.35, in.air_kg_m3 = 5.39, in.grain_kg_m3 = 1000, in.hadley_deg = 50, in.obliquity_deg = 26.7;
+    in.made_m.assign(std::size_t(6) * 32 * 32, 3.5f), in.myr = 100;
+    auto cover = [&](double wind, bool fallout) {
+        in.wind_ms = wind, in.fallout = fallout;
+        const SandMap m = run_sand(in);
+        double sum = 0;
+        for (float x : m.cover)
+            sum += x / double(m.cover.size());
+        return sum;
+    };
+    const double still = cover(0.9, true), still_sand = cover(0.9, false), windy = cover(2.5, true), windy_sand = cover(2.5, false);
+    std::fprintf(stderr, "sand: a haze's, under dunes: %.3f in still air (sand would be %.3f), %.3f in wind (%.3f)\n", still, still_sand, windy, windy_sand);
+    CHECK(still < 0.02 && still_sand > 0.2);
+    CHECK(windy > 0.8 * windy_sand && windy_sand > 0.03);
+}
+
 }   // namespace
 
 int main()
@@ -183,5 +204,6 @@ int main()
     basins_fill();
     none();
     same_at_any_grid();
+    fallout_is_not_dunes();
     return test_result("sand");
 }

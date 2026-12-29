@@ -85,6 +85,22 @@ void digs()
     CHECK(books / double(h.size()) < 1e-5);
 }
 
+// no_more_than_the_water: ice can't outweigh the world's water: a nearly dry
+// world's stands on its coldest ground alone.
+void bounded()
+{
+    const Grid g = make_grid(N, 6371);
+    auto run = [&](double most) {
+        std::vector<float> h = continent(g), loose(h.size(), 0.0f);
+        return glaciate(g, h, loose, earth(), 0, {}, most);
+    };
+    const Glaciers all = run(1e30), some = run(0.25 * all.ice_km3), plenty = run(2 * all.ice_km3), none = run(0);
+    std::fprintf(stderr, "glacier: %.0f km3 of ice over %.2f of the land; held to a quarter, %.0f over %.2f\n", all.ice_km3, all.ice_share, some.ice_km3, some.ice_share);
+    CHECK(all.ice_km3 > 0 && plenty.dug_km == all.dug_km);
+    CHECK(some.ice_km3 <= 0.25 * all.ice_km3 && some.ice_km3 > 0.1 * all.ice_km3 && some.ice_share < all.ice_share);
+    CHECK(none.dug_km3 == 0);
+}
+
 // Between valley walls ice cuts a trough; over a plain it spreads and scours
 // broadly, and deeper where the rock is soft.
 void plains()
@@ -158,6 +174,7 @@ int main()
 {
     sizes();
     digs();
+    bounded();
     plains();
     none();
     lines();

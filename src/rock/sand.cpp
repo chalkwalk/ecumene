@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <iterator>
 
 #include "rock/cells.hpp"
 #include "rock/weather.hpp"
@@ -21,6 +22,7 @@ constexpr double EARTH_WIND_MS = 10;        // what Conditions gives Earth
 // half of it is under it; how the ground's shape checks the wind.
 constexpr double GUSTS = 0.3, TRADES_MS = 2.5, BEYOND_MS = 1.0, HALF_COVER_M = 2;
 constexpr double DUNES_M = 8;               // sand gathers itself into fields about this deep (ours), and leaves the ground between bare
+constexpr double WORKED_KM = 100;          // fallout blown this far, dune field and all, is sand (ours)
 constexpr double STEEP_KM = 1.5;            // a rise in 100 km that lets a third of the sand up it
 constexpr double WANDER_KM = 60;            // how far winds that shift through the year scatter it
 constexpr double FELT_KM = 100, ROUND_KM = 500, SHELTER_KM = 1.0;
@@ -88,7 +90,8 @@ SandMap run_sand(const SandInput &in)
     const double prevailing = in.wind_ms / EARTH_WIND_MS, gust = GUSTS * in.wind_ms;
     const double H = in.hadley_deg, reach_deg = std::min(std::abs(in.obliquity_deg), 180 - std::abs(in.obliquity_deg));
     const double shift = std::clamp(0.35 * reach_deg, 0.0, 0.6 * H);   // the rain belt's, at midsummer
-    constexpr double PART[] = {0.1, 0.3, 0.5, 0.7, 0.86, 0.96}, SHARE[] = {0.2, 0.2, 0.2, 0.2, 0.12, 0.08};   // of the gusts' spread (Rayleigh)
+    // Of the gusts' spread (Rayleigh), to the storm in a thousand hours: on Titan those alone move sand.
+    constexpr double PART[] = {0.1, 0.3, 0.5, 0.7, 0.86, 0.955, 0.994, 0.9995}, SHARE[] = {0.2, 0.2, 0.2, 0.2, 0.12, 0.07, 0.009, 0.001};
     std::vector<std::array<double, 4>> carries(cells);
     std::vector<double> blows(cells, 0.0);
     double any = 0;
@@ -114,7 +117,7 @@ SandMap run_sand(const SandInput &in)
                 v = -(std::abs(x) < 1 ? TRADES_MS : BEYOND_MS) * std::sin(PI * x) * std::clamp((90 - std::abs(lat)) / 15, 0.0, 1.0);
             }
             u *= prevailing, v *= prevailing;
-            for (int p = 0; p < 6; p++)
+            for (int p = 0; p < int(std::size(PART)); p++)
                 for (int k = 0; k < 8; k++) {
                     const double g = gust * std::sqrt(-std::log(1 - PART[p])), b = (k + 0.5) * PI / 4;
                     const double e = open * (u + g * std::cos(b)), m = open * (v + g * std::sin(b)), wind = std::hypot(e, m), shear = SHEAR * wind;
@@ -204,7 +207,8 @@ SandMap run_sand(const SandInput &in)
         blown += area[t] * blows[t], loose_area += area[t] * std::clamp(at(in.loose, t, 1), 0.0, 1.0);
     blown /= std::max(loose_area, 1e-9);
     for (t = 0; t < cells; t++) {
-        const double loose = std::clamp(at(in.loose, t, 1), 0.0, 1.0), cover = 1 - std::exp(-sand[t] / DUNES_M);
+        const double loose = std::clamp(at(in.loose, t, 1), 0.0, 1.0), worked = in.fallout ? 1 - std::exp(-blows[t] * in.myr * 1e6 / (DUNES_M * WORKED_KM * 1000)) : 1,
+                     cover = worked * (1 - std::exp(-sand[t] / DUNES_M));
         out.sand_m[t] = float(sand[t]);
         out.cover[t] = float(loose * cover);
         out.swept[t] = float(loose * (1 - cover) * blows[t] / (blows[t] + blown));

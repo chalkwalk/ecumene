@@ -101,6 +101,7 @@ Spin spin(const World &world)
 namespace {
 
 constexpr double FREEZE_K = 273.15;
+constexpr double SUN_WIND_MS = 11;   // Earth's wind at that bound, m/s, a little over the 10 it has (ours)
 constexpr double TRIPLE_PA = 611, TRIPLE_K = 273.16;
 constexpr double CRITICAL_PA = 220.6e5, CRITICAL_K = 647.1;
 
@@ -134,6 +135,12 @@ Conditions conditions(const World &world)
     }
     const double drive = sp.locked ? c.daily_swing_k : equator_to_pole_k(world, c.mean_k);
     c.wind_ms = bar > 0 ? 12 * std::sqrt(std::max(drive, 0.0) / 50) / std::sqrt(1 + bar / 3) : 0;
+    // No more than sunlight can keep blowing: dragging air of density rho over
+    // the ground at u spends rho u^3, and Earth's winds spend about what they get.
+    if (bar > 0) {
+        const double rho = bar * 1e5 * gas_of(world).molar_mass * 1e-3 / (8.314 * std::max(c.mean_k, 1.0));
+        c.wind_ms = std::min(c.wind_ms, SUN_WIND_MS * std::cbrt(std::max(S, 0.0) * 1.2 / rho));
+    }
     const double pa = bar * 1e5;
     // Clausius-Clapeyron from 1 atm, held between the triple point (just above
     // it, water boils as it melts) and the critical point (past it, no liquid).

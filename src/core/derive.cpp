@@ -351,7 +351,7 @@ std::map<std::string, double> derive_rock_knobs(const World &world)
     k["valleys"] = VALLEYS_MAX * ran;
     k["salt"] = ran;
     k["dried_gyr"] = age - std::min(DRIED_BY_GYR, 0.5 * age);   // its water went early, with its air
-    k["erosion"] = smooth01(water / EROSION_WET_KM) * smooth01(bar / EROSION_AIR_BAR);
+    k["erosion"] = smooth01(weather_km(water, methane.km > 0) / EROSION_WET_KM) * smooth01(bar / EROSION_AIR_BAR);
     return k;
 }
 
@@ -547,6 +547,8 @@ double hadley_edge_deg(double rotation_h, double insolation)
 {
     return std::clamp(30.0 * std::pow(rotation_h / 24.0, 0.35) * std::pow(insolation, 0.1), 10.0, 85.0);
 }
+
+double weather_km(double sea_km, bool methane) { return methane ? std::max(sea_km, CLIMATE_WATER_KM) : sea_km; }
 
 double climate_weight(double water_km, double mean_k)
 {
@@ -770,7 +772,7 @@ std::string derive_report(const World &given)
         if (shift > 0)
             add("%-26s %.0f%%: freezes at %.0f K", "ammonia in the sea", 100 * number(world, "composition.ammonia", 0), 273.15 - shift);
         if (const MethaneSea m = methane_sea(world); m.km > 0)
-            add("%-26s %.2f (methane %.3g km)", "climate weight", climate_weight(m.km, mean_k * m.to_water), m.km);
+            add("%-26s %.2f (methane %.3g km)", "climate weight", climate_weight(weather_km(m.km, true), mean_k * m.to_water), m.km);
         else
             add("%-26s %.2f (water %.3g km)", "climate weight", climate_weight(water, mean_k + shift), water);
         add("%-26s %.2f", "heat darkening", smooth01((mean_k - 500) / 500));

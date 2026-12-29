@@ -416,8 +416,10 @@ plan, ending with the twins' and the drawn sheet's renders and a blind round.
 - [ ] Dwarf planets: Pluto (nitrogen-ice convection cells, tholins), Ceres (salt
       spots), Eris, Makemake, Haumea as an ellipsoid
 - [ ] Giants by Sudarsky class; sub-Neptunes; hot Jupiters with day-to-night flow
-- [ ] Lava worlds, with emission
-- [ ] Veiled worlds with something showing through: Titan's surface
+- [x] Lava worlds, with emission (`worlds/catalogue/lava.toml`, `lava_eyeball.toml`)
+- [x] Veiled worlds with something showing through: Titan's surface, with lakes toward its poles and dark dunes
+      about its equator (2026-12-28; docs/superpowers/specs/2026-12-28-cold-hazy-worlds-design.md). Left: only
+      half of seed 1's lakes are past 50 degrees; dunes reach the middle latitudes and lack lines; no lopsided poles.
 
 ### Rings
 

@@ -604,6 +604,26 @@ void cool_seas(Device &device, bool thin)
     CHECK(st.land_ice_km > 0.1 && st.land_ice_km < 0.8 * water);
 }
 
+// cold_hazy: a world like Titan (another seed: its terrain is not the point)
+// has lakes by its poles, where its slow turning lets the summer rain fall and
+// its rain has eaten hollows, and dunes of its haze's sand about its equator.
+void cold_hazy(Device &device, const std::string &worlds)
+{
+    World w = load_world(worlds + "/veiled/titan.toml");
+    w.seed = 3;
+    rock::RockyStats st;
+    rock::bake_rocky(device, rocky_description(w), 128, &st);
+    std::fprintf(stderr, "cold and hazy: lakes over %.4f of it, %.0f%% of them past 50 degrees; dunes over %.3f, %.0f%% within 30 and %.0f%% past 60\n", st.pool_share,
+                 100 * st.pool_polar, st.sand_share, 100 * st.sand_tropic, 100 * st.sand_polar);
+    CHECK(st.pool_share > 0.004 && st.pool_share < 0.05 && st.pool_polar > 0.5);   // 0.23 of it is past 50 degrees
+    CHECK(st.sand_share > 0.05 && st.sand_share < 0.3 && st.sand_tropic > 0.55 && st.sand_polar < 0.13);   // 0.5 of it is within 30
+    // Titan's own seed has a pit 5 km deep: the climate's heights once counted from its floor, and froze the plains.
+    w.seed = 1;
+    rock::bake_rocky(device, rocky_description(w), 64, &st);
+    std::fprintf(stderr, "cold and hazy: with a deep pit, glaciers over %.3f of the land\n", st.glacier_share);
+    CHECK(st.glacier_share < 0.05);
+}
+
 // sand_on_the_wind: a dry world's sand lies in seas and shows in its maps;
 // a wet world's plants hold it, and with no wind none moves.
 void sand(Device &device, const std::string &worlds, bool none)
@@ -847,6 +867,8 @@ int main(int argc, char **argv)
         ice_lakes(*device, worlds);
     if (on("cool_thin_seas"))
         cool_seas(*device, true);
+    if (on("cold_hazy"))
+        cold_hazy(*device, worlds);
     if (on("cool_seas"))
         cool_seas(*device, false);
     if (on("sand"))

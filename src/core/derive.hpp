@@ -34,6 +34,9 @@ double surface_k_at(double mean_k, double hadley, double sin_lat);
 double hadley_edge_deg(double rotation_h, double insolation);
 // The weight of the water-and-climate layer: grows with water over the first
 // 0.2 km, falls as seas boil away from ~340 to ~380 K mean.
+// What counts toward that weight: the seas, but no less than a full climate's
+// where they are methane, metres of which stay in the air to rain (Titan's).
+double weather_km(double sea_km, bool methane);
 double climate_weight(double water_km, double mean_k);
 // Colder with height, K a km about the mean surface: Earth's 6.5 from
 // ~0.3 bar of air, none airless.

@@ -530,6 +530,34 @@ void ice_age_stops_short()
     CHECK(run_climate(ball).snowball && ice_age_climate(ball, run_climate(ball)).snowball);
 }
 
+// rain_follows_the_sun: turning holds the rain near the equator; a world
+// turning slowly, and tilted, has its rain at the summer pole, an upright one not.
+void rain_follows_the_sun()
+{
+    CHECK(rain_freedom(24, 6371) == 0 && rain_freedom(48, 6371) == 0);
+    CHECK(rain_freedom(8 * 24, 6371) == 1 && rain_freedom(-5832, 6052) == 1);
+    CHECK(rain_freedom(96, 6371) > 0.3 && rain_freedom(96, 6371) < 0.7);
+    CHECK(rain_freedom(96, 2575) == 1);   // smaller, so slower ground
+    auto at = [](const ClimateBands &c, double lat) { return double(c.rain[std::size_t((lat + 90) / 180 * CLIMATE_BANDS)]); };
+    auto total = [](const ClimateBands &c) {
+        double sum = 0, w = 0;
+        for (int b = 0; b < CLIMATE_BANDS; b++)
+            sum += c.rain[std::size_t(b)] * std::cos(band_lat_deg(b) * M_PI / 180), w += std::cos(band_lat_deg(b) * M_PI / 180);
+        return sum / w;
+    };
+    ClimateInput in = earth(), slow = in;
+    in.rotation_h = slow.rotation_h = 383, in.hadley_deg = slow.hadley_deg = 50, in.obliquity_deg = slow.obliquity_deg = 26.7;
+    slow.slow = 1;
+    const ClimateBands held = run_climate(in), free = run_climate(slow);
+    std::fprintf(stderr, "climate: slow world's rain at 0, 30, 45, 80 deg: %.2f %.2f %.2f %.2f (held: %.2f %.2f %.2f %.2f)\n", at(free, 1), at(free, 30), at(free, 45),
+                 at(free, 80), at(held, 1), at(held, 30), at(held, 45), at(held, 80));
+    CHECK(at(free, 80) > 2 * at(free, 1) && at(free, -80) > 2 * at(free, 1) && at(held, 80) < at(held, 1));
+    CHECK_NEAR(total(free) / total(held), 1, 0.01);
+    slow.obliquity_deg = 3;
+    const ClimateBands upright = run_climate(slow);
+    CHECK(at(upright, 1) > 1 && at(upright, 80) < 0.1 * at(upright, 1));
+}
+
 // ice_grows_to_its_climate: from a full sea the sheets grow to what the climate
 // on the coasts they leave can feed; short of freezing the sea if that would;
 // not at all where the full sea freezes.
@@ -608,6 +636,7 @@ int main(int argc, char **argv)
     ice_locks_water();
     ice_age_stops_short();
     ice_grows_to_its_climate();
+    rain_follows_the_sun();
     {
         // dry_worlds_resist_freezing: the same light and air; with little sea there is no snow to whiten the
         // land, so it stays near its air's own temperature where a wetter world freezes over

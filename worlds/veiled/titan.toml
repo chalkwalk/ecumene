@@ -17,6 +17,7 @@ tidally_locked = false   # to the Sun, no
 [composition]
 atmosphere_bar = 1.5
 haze = 4.0
+methane = 0.0008   # its seas and lakes hold ~70,000 km3; the rest of its methane is in the air
 
 [rock]
 albedo = 0.2

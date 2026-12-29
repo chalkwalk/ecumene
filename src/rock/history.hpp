@@ -120,6 +120,7 @@ struct History {
     std::vector<float> height;     // km, at out_n
     std::vector<float> sediment;   // km of loose cover
     std::vector<float> river;      // 0 to 1
+    double ice_share = 0;          // of the land, under the ice ages' glaciers
     std::vector<float> ice_dug_km; // how far the ice ages' glaciers lowered each texel (empty: no ice)
     double sea_km = -1e9;          // the level holding the water; -1e9 with none
     RockState state;               // at out_n; its formed_myr is each kind's age before the present, Myr
