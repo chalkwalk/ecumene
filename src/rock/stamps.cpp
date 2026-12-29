@@ -206,7 +206,7 @@ std::vector<Vent> fissure_vents(const std::vector<float> &height, int n, const s
     while (int(out.size()) < count) {
         Vent v;
         v.radius_rad = 0.03;
-        v.activity = std::exp(1.3 * rng.normal());   // a few build whole fields, most erupt once or twice
+        v.activity = std::exp(1.3 * (1 - anywhere) * rng.normal());   // a few build whole fields, most erupt once or twice; through a thin lid, all alike
         bool opened = false;
         for (int tries = 0; tries < 200 && !opened; tries++) {
             v.c = random_direction(rng);
@@ -243,6 +243,8 @@ std::vector<float> lava_flows(std::vector<float> height, const std::vector<float
         ages.push_back(span_myr * rng.uniform());
     std::sort(ages.begin(), ages.end(), std::greater<>());   // the oldest first
     std::vector<int> taken(height.size(), -1);
+    std::vector<int> queued(height.size(), 0);
+    int ponds = 0;
     std::vector<double> upto;   // the vents' activity, summed
     for (const Vent &v : vents)
         upto.push_back((upto.empty() ? 0.0 : upto.back()) + v.activity);
@@ -272,9 +274,34 @@ std::vector<float> lava_flows(std::vector<float> height, const std::vector<float
         };
         auto level = [&](const Vec3 &d) { return double(height[texel_of(d, n)]); };   // not its unevenness: a flow tens of m thick drowns that
         auto along = [](const Vec3 &q, const Vec3 &h) { return normalized(sub(h, scale(q, dot(h, q)))); };
+        // Lava with nowhere to run spreads, lowest ground first, till it covers `full` km2.
+        auto pond = [&](const Vec3 &from, double full, float when) {
+            using Entry = std::pair<double, uint32_t>;
+            std::priority_queue<Entry, std::vector<Entry>, std::greater<Entry>> front;
+            ponds++;
+            auto push = [&](std::size_t t, const Vec3 &d) {
+                if (queued[t] == ponds)
+                    return;
+                queued[t] = ponds;
+                front.push({double(height[t]) + rough[t] + SPREAD_SLOPE * radius_km * angle_between(d, from), uint32_t(t)});
+            };
+            push(texel_of(from, n), from);
+            while (!front.empty() && covered < full) {
+                const uint32_t t = front.top().second;
+                front.pop();
+                lay(t, when);
+                const int f = int(t / uint32_t(n * n)), j = int(t / uint32_t(n)) % n, i = int(t % uint32_t(n));
+                for (int q = 0; q < 9; q++)   // the diagonals too, or its channels follow the grid
+                    if (q != 4) {
+                        const Vec3 d = cube_texel_direction(f, i + q % 3 - 1, j + q / 3 - 1, n);
+                        push(texel_of(d, n), d);
+                    }
+            }
+        };
         const double lobe_km2 = km2 / FINGERS, wide = std::max(std::sqrt(lobe_km2 / LONG_BY_WIDE), 1.1 * cell_km);
         const double first_turn = 2 * PI * rng.uniform();
         std::vector<Finger> forks;
+        Vec3 end = v.c;
         for (int lobe = 0; lobe < 4 * FINGERS && covered < km2; lobe++) {
             Finger g;
             if (!forks.empty()) {
@@ -322,34 +349,16 @@ std::vector<float> lava_flows(std::vector<float> height, const std::vector<float
                 g.at = normalized(add(g.at, scale(g.heading, step / radius_km)));
                 const double here = level(g.at);
                 if (here > lowest + 2 * THICK_KM) {   // it can't climb: the rest of it ponds, lowest ground first
-                    using Entry = std::pair<double, uint32_t>;
-                    std::priority_queue<Entry, std::vector<Entry>, std::greater<Entry>> front;
-                    std::vector<uint32_t> seen;
-                    auto push = [&](std::size_t t, const Vec3 &d) {
-                        if (std::find(seen.begin(), seen.end(), uint32_t(t)) != seen.end())
-                            return;
-                        seen.push_back(uint32_t(t));
-                        front.push({double(height[t]) + rough[t] + SPREAD_SLOPE * radius_km * angle_between(d, g.at), uint32_t(t)});
-                    };
                     const Vec3 back = normalized(sub(g.at, scale(g.heading, step / radius_km)));
-                    push(texel_of(back, n), back);
-                    const double full = std::min(km2, covered + 1.5 * g.width * g.width);
-                    for (int cells = 0; !front.empty() && covered < full && cells < 400; cells++) {
-                        const uint32_t t = front.top().second;
-                        front.pop();
-                        lay(t, when);
-                        const int f = int(t / uint32_t(n * n)), j = int(t / uint32_t(n)) % n, i = int(t % uint32_t(n));
-                        for (int q = 0; q < 9; q++)   // the diagonals too, or its channels follow the grid
-                            if (q != 4) {
-                                const Vec3 d = cube_texel_direction(f, i + q % 3 - 1, j + q / 3 - 1, n);
-                                push(texel_of(d, n), d);
-                            }
-                    }
+                    pond(back, std::min(km2, covered + 1.5 * g.width * g.width), when);
                     break;
                 }
                 lowest = std::min(lowest, here);
             }
+            end = g.at;
         }
+        if (covered < km2)   // crowded vents: what its fingers could not carry spreads from the last one's end
+            pond(end, km2, float(age * (1 - 0.002 * 4 * FINGERS)));
         for (uint32_t t : touched)
             height[t] += THICK_KM;
     }
