@@ -39,22 +39,28 @@ template <class F> void each_texel(int n, F &&f)
 }
 
 // small_seas_are_seas: a dry world's one sea is as dark and smooth as any
-// other, not half its bed's; and dark rock stays dark on a bright world.
+// other, not half its bed's; dark rock stays dark on a bright world; and its
+// land is the colour of soil.
 void small_seas(Device &device, const std::string &worlds)
 {
     const int n = 64;
     const BakedWorld arid = bake_world(device, load_world(worlds + "/catalogue/desert.toml"), n);
     double small_sea = 0, small_rough = 0, sea_light = 0, all = 0;
-    std::vector<double> land;
+    std::vector<double> land, redness;
     each_texel(n, [&](std::size_t t, const Vec3 &, double w) {
         const double lum = 0.2126 * arid.albedo[t * 4] + 0.7152 * arid.albedo[t * 4 + 1] + 0.0722 * arid.albedo[t * 4 + 2];
         all += w;
         if (arid.detail2[t * 4 + 1] > 0.95)
             small_sea += w, small_rough += w * arid.orm[t * 4 + 1], sea_light += w * lum;
         else if (arid.detail2[t * 4 + 1] < 0.05)
-            land.push_back(lum);
+            land.push_back(lum), redness.push_back(arid.albedo[t * 4] / arid.albedo[t * 4 + 2]);
     });
     std::sort(land.begin(), land.end());
+    std::sort(redness.begin(), redness.end());
+    // Under air its ground is soil, however little water there is: sand and red
+    // earth (2.2 and 4.4 times as red as blue), not a moon's grey rock.
+    std::fprintf(stderr, "materials: a desert's land is %.2f times as red as blue\n", redness[redness.size() / 2]);
+    CHECK(redness[redness.size() / 2] > 1.8);
     std::fprintf(stderr, "materials: a desert's sea over %.3f of it (%.3f by its level), roughness %.2f, albedo %.3f; its land from %.3f to %.3f\n",
                  small_sea / all, arid.sea_share, small_rough / small_sea, sea_light / small_sea, land[land.size() / 20], land[land.size() * 19 / 20]);
     CHECK(small_sea / all > 0.6 * arid.sea_share);

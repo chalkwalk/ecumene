@@ -49,8 +49,11 @@ photographs: real ones for real bodies, Nano Banana's for invented ones. Researc
 - [x] Clear air was 1.6 times too bright (it now sends back what Rayleigh scattering does: Earth's 7%), and a dry
       world's sea half transparent
 - [x] The lava world's cracks: rafts of crust, great and small, some gaps skinned over and dark
+- [x] Low light picks out hills at the terminator: `tools/globe.py` shades the ground behind them by the height map
+- [x] Dry worlds' land the colour of soil: it was laid on by the world's water, over an airless world's grey rock
 - [ ] From Gemini's second pictures (`out/lineup-2026-12-28/gemini/v2/`): relief on the lava world's crust and pale ash
-      round its vents; low light picking out hills at the terminator; crisper clouds; deserts' land less pale
+      round its vents; crisper clouds; the desert's relief; the dusty world's greys
+- [ ] 8-bit normals step by 0.45 degrees, more than half the slopes of a gentle world: 16 bits, or dither
 - [x] A straight-edged corner in Mars's dark ground: its canyon, which now tapers, its walls bitten by landslides
 - [ ] Lava world: lines of even width, blank crust between
 - [ ] The rest of the real bodies measured against photographs
