@@ -29,6 +29,21 @@ Next:
 
 ---
 
+## The line-up against photographs (2026-12-28)
+
+The user's question: how do we know it is done? Twenty worlds (`out/lineup-2026-12-28/`), judged by eye and against
+photographs: real ones for real bodies, Nano Banana's for invented ones. Research that shows in no picture waits.
+
+- [x] Io, by Galileo's mosaic and the published counts: 425 paterae of three kinds, flows, ash, red and white fallout
+      (`out/lineup-2026-12-28/io_match.py` measures tones and contrast against the photograph)
+- [x] Lava margins from crisp to broken; ground between flows of every age; only the youngest fifth of craters bright
+- [x] A giant's stripes keep one hue; Neptune's bands fainter
+- [ ] Neptune's white methane clouds: its cirrus covers next to none of it
+- [ ] Craters on airless worlds: outlined rings, flat round dark floors (Moon, Mercury, Mars)
+- [ ] A straight-edged corner in Mars's dark ground
+- [ ] Lava world: lines of even width, blank crust between
+- [ ] The rest of the real bodies measured against photographs
+
 ## Breadth (the review of 2026-12-24)
 
 An outside review baked 113 worlds and asked what keeps different descriptions from

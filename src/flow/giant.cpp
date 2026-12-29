@@ -592,8 +592,15 @@ std::string Derivation::palette(const Palette &fam, const std::vector<double> &b
         // physical one, so a hazy world's bands are not washed out twice.
         if (compat_)
             c = mix(c, veil, d("haze") * 0.8);
-        for (double &x : c)
-            x = std::min(1.0, x * (1 + 0.04 * rng(PALETTE).uniform(-1, 1)));
+        double vary[3];
+        for (double &x : vary)
+            x = rng(PALETTE).uniform(-1, 1);
+        // new_planet.py varied each colour alone, which striped a methane world lilac and cyan. A little
+        // more or less cloud is lighter or darker, and a shade nearer the gas's own colour.
+        if (!compat_)
+            vary[2] = 0.7 * vary[1], vary[0] = 1.15 * vary[1];
+        for (int k = 0; k < 3; k++)
+            c[std::size_t(k)] = std::min(1.0, c[std::size_t(k)] * (1 + 0.04 * vary[k]));
         if (!out.empty())
             out += ",";
         out += std::to_string(la) + ":" + hex(c);

@@ -55,8 +55,18 @@ std::vector<Vent> fissure_vents(const std::vector<float> &height, int n, const s
 // The flow over a direction, on lava_flows' grid of n a face: its age (or
 // NO_FLOW), with the edge between two flows drawn smoothly through the grid.
 float flow_at(const std::vector<float> &age, int n, const Vec3 &dir);
+// The same as the eye has it from far off: how much of the ground there is
+// covered, for a flow's margin is lobes and fingers too fine to draw. Some
+// end crisply (thick and blocky), others thin out over a score of km (sheets):
+// each flow has its own. `fine_km`: a texel of what is drawn.
+struct FlowPart {
+    float covered = 0;        // 0 to 1
+    float age = NO_FLOW;      // the covered part's youngest flow's
+    float others = NO_FLOW;   // the flow in the rest of it, if one is there
+};
+FlowPart flow_part(const std::vector<float> &age, int n, const Vec3 &dir, double radius_km, double fine_km);
 void valleys(Fields &f, double strength, StampRandom &rng);
-void calderas(Fields &f, int count, StampRandom &rng);
+std::vector<Vent> calderas(Fields &f, int count, StampRandom &rng);   // returns them
 // How far a crack in an ice shell stands open, 0..1, `way` along it: widest in
 // the middle and shut at its tips (an ellipse, as a crack in an elastic sheet
 // opens), or a wedge, hinged at its start and widest near its end.

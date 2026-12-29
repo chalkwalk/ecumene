@@ -39,6 +39,7 @@ constexpr double FLOWS_SHOW_MYR = 300, FLOWS_FADE_MYR = 100;   // lava shows thi
 constexpr double FLOWS_DUST_MYR = 25;   // and by this one where the air is full of dust: it settles on lava and its sand scours it (Tharsis's young flows are among the brightest, dustiest ground on Mars; the time itself is ours)
 constexpr double FLOWS_PER_MYR = 2, FLOW_KM2 = 3e4;   // flow fields a Myr on a world of Mars's size with Earth's heat now (as its cube: more melt, a thinner lid; Earth itself repaves its area in ~0.2 Gyr), and their size
 constexpr double FLOWS_MAX = 3000;
+constexpr double IO_FLOW_KM2 = 1.2e4, IO_FADE_MYR = 0.4;   // a volcanic moon's: ~8 % of it under flows that still show (Io: 28 % under flows, most old and undivided); how soon sulfur covers them is ours
 constexpr double SALT_COVERED_GYR = 0.5;   // dust and gardening cover the salt by this e-fold (Mars's chlorides, ~3.5 Gyr old: ~640 of ~24 km2, 1e-4 of it, unseen from afar)
 
 namespace detail {
@@ -151,7 +152,7 @@ const std::vector<RockParam> PARAMS = {
     {"clouds", 0, 0, 0, 0, 1, false, false, true, "Thin ice cloud: streaks, polar hoods, and plumes behind tall volcanoes."},
     {"dust_storms", 0, 0, 0, 0, 4, false, true, true, "Regional dust storms, a tan cloud deck over part of the world."},
     {"sulfur", 0, 0, 0, 0, 1, false, false, true, "A tidally heated volcanic surface: yellow, white and orange sulfur compounds."},
-    {"paterae", 0, 0, 0, 0, 200, false, true, true, "Dark volcanic calderas; some ringed by red plume fall."},
+    {"paterae", 0, 0, 0, 0, 600, false, true, true, "Dark volcanic calderas; some ringed by red plume fall."},
     {"lineae", 0, 0, 0, 0, 600, false, true, true, "Broad cracks in an ice shell over an ocean, along the tides' stress; about a hundred finer ones follow each."},
     {"chaos", 0, 0, 0, 0, 1, false, false, true, "Mottled regions where the shell broke up."},
     // Ecumene's own, beyond rocky_planet.py: the ices of the outer worlds.
@@ -1065,6 +1066,9 @@ BakedWorld bake_rocky(Device &device, const RockyDescription &desc, int size, Ro
     const double flood_myr = d("tessera") > 0 ? 0.98 * 1000 * surface_gyr
                                               : sample_age_myr(1 - d("flood_time"), exposure_eff, cin.system_gyr),
                  rays_myr = d("rays") * 4500;
+    // How long a crater shows bright: a small one's thin blanket is stirred into the soil sooner. And on young
+    // ground the youngest fifth alone, for the rest is hardly older than they are. (The fifth and the 10 km: ours.)
+    auto bright_myr = [&](const Crater &cr) { return std::min(rays_myr * std::min(1.0, cr.radius / 10), 0.2 * 1000 * d("age_gyr")); };
     const double degrade = d("degradation");
     // An old sea's salt is laid when it dried, over the ground of that time.
     const bool salted = d("salt") > 0 && climate < 1;
@@ -1192,7 +1196,7 @@ BakedWorld bake_rocky(Device &device, const RockyDescription &desc, int size, Ro
         if (cr.age_myr > 2000)
             for (double v : {cr.c.x, cr.c.y, cr.c.z, cr.radius})
                 st.drawn_old.push_back(v);
-        if (cr.age_myr < rays_myr && cr.radius < 0.1 * R)
+        if (cr.age_myr < bright_myr(cr) && cr.radius < 0.1 * R)
             bright.push_back(int(k));
     }
     for (; next_event < events.size(); next_event++)
@@ -1410,7 +1414,7 @@ BakedWorld bake_rocky(Device &device, const RockyDescription &desc, int size, Ro
             float *v = &data[k * 64];
             double a = cr.radius / R, reach = (cr.radius > 8 ? 11 : 2.5) * a;
             v[0] = float(cr.c.x), v[1] = float(cr.c.y), v[2] = float(cr.c.z), v[3] = float(cr.radius);
-            v[4] = float(1 - cr.age_myr / std::max(rays_myr, 1e-6) * 0.8);
+            v[4] = float(1 - cr.age_myr / std::max(bright_myr(cr), 1e-6) * 0.95);
             v[5] = float(a);
             v[6] = float(std::cos(std::min(reach, PI)));
             Rng rng(stream(desc.crater_seed.value_or(desc.seed), RAY_STREAM, cr.id));
@@ -1440,6 +1444,7 @@ BakedWorld bake_rocky(Device &device, const RockyDescription &desc, int size, Ro
 
     // 5. Valleys, calderas and lineae, on the CPU. The volcanoes are the
     // history's (lid worlds' plumes), their tops for the cloud plumes.
+    std::vector<Vent> paterae;
     std::vector<Top> tops;
     for (const Vent &v : vents)
         tops.push_back({v.c, v.radius_rad});
@@ -1455,7 +1460,7 @@ BakedWorld bake_rocky(Device &device, const RockyDescription &desc, int size, Ro
         };
         StampRandom r_valleys = random(VALLEYS), r_calderas = random(CALDERAS), r_lineae = random(LINEAE);
         valleys(fl, d("valleys"), r_valleys);
-        calderas(fl, int(d("paterae")), r_calderas);
+        paterae = calderas(fl, int(d("paterae")), r_calderas);
         lineae(fl, d("radius_km"), int(d("lineae")), r_lineae);
         height.upload(fl.height);
         marks.upload(fl.marks);
@@ -1532,12 +1537,13 @@ BakedWorld bake_rocky(Device &device, const RockyDescription &desc, int size, Ro
     // the world's heat now makes; weather and dust fade them (rock_surface.comp).
     std::vector<float> fresh_lava, lava_tone;
     double fresh_mean = 0;
-    if (!vents.empty() && d("sulfur") < 0.5 && d("ice") < 0.5) {
+    const bool sulfurous = d("sulfur") >= 0.5 && !paterae.empty();   // its flows come from its paterae, and its frosts and fallout soon cover them
+    if (sulfurous || (!vents.empty() && d("sulfur") < 0.5 && d("ice") < 0.5)) {
         const double world = R / 3390, warm = d("heat");
         const double rate = FLOWS_PER_MYR * warm * warm * warm * world * world;
         // Past FLOWS_MAX the older ones lie buried under the rest.
-        const double span = std::min({FLOWS_SHOW_MYR, 1000 * age_gyr, FLOWS_MAX / std::max(rate, 1e-6)});
-        const int count = int(std::lround(rate * span));
+        const double span = sulfurous ? 1 : std::min({FLOWS_SHOW_MYR, 1000 * age_gyr, FLOWS_MAX / std::max(rate, 1e-6)});
+        const int count = sulfurous ? int(0.8 * double(paterae.size())) : int(std::lround(rate * span));
         // Run on a grid of 256 a face whatever the bake's size (a flow field
         // is tens of km wide), over its broad ground; its edges roughened after.
         constexpr int FLOWS_N = 256;
@@ -1554,17 +1560,23 @@ BakedWorld bake_rocky(Device &device, const RockyDescription &desc, int size, Ro
         // through the lid: one for every few flows.
         auto rng = std::make_shared<Rng>(stream(desc.seed, LAVA_FLOWS));
         StampRandom random{[rng] { return rng->uniform(); }, [rng] { return rng->normal(); }};
-        std::vector<Vent> sources = vents;
+        std::vector<Vent> sources = sulfurous ? paterae : vents;
         for (Vent &v : sources)
-            v.activity = std::exp(1.2 * rng->normal());
-        const std::vector<Vent> fissures = fissure_vents(ground_h, FLOWS_N, sources, count / 6,
+            v.activity *= std::exp(1.2 * rng->normal());
+        const std::vector<Vent> fissures = fissure_vents(ground_h, FLOWS_N, sources, sulfurous ? 0 : count / 6,
                                                          smooth01((warm - 1) / 2), random);
         sources.insert(sources.end(), fissures.begin(), fissures.end());
         const std::vector<float> age = lava_flows(ground_h, rough, FLOWS_N, R, sources, count, span,
-                                                  FLOW_KM2 * std::max(warm, 1.0), random);
-        const double fade = 1 / (1 / FLOWS_FADE_MYR + d("dust") / FLOWS_DUST_MYR);   // both wear it away
+                                                  sulfurous ? IO_FLOW_KM2 : FLOW_KM2 * std::max(warm, 1.0), random);
+        const double fade = sulfurous ? IO_FADE_MYR : 1 / (1 / FLOWS_FADE_MYR + d("dust") / FLOWS_DUST_MYR);   // both wear it away
         fresh_lava.assign(texels, 0.0f);
         lava_tone.assign(texels, 0.0f);
+        // The flows this many Myr back are drawn; older ones lie between them, of every age, not all as old as
+        // the crust. At the rate the drawn ones came, ground waits `wait` for its next flow.
+        double met = 0;
+        for (const float a : age)
+            met += a < NO_FLOW ? 1.0 / double(age.size()) : 0;
+        const double wait = span / -std::log(1 - std::clamp(met, 1e-4, 0.999));
         double fresh_sum = 0;
         double covered = 0, sphere = 0;
         for (int f = 0, t = 0; f < 6; f++)
@@ -1572,21 +1584,30 @@ BakedWorld bake_rocky(Device &device, const RockyDescription &desc, int size, Ro
                 for (int i = 0; i < n; i++, t++) {
                     const Vec3 c = cube_texel_direction(f, i, j, n);
                     const double jx = fl[std::size_t(t) * 4 + 1], jy = fl[(std::size_t(t) * 4 + 5) % (texels * 4)], w = 1.5 / FLOWS_N;
-                    const float a = flow_at(age, FLOWS_N, normalized({c.x + w * jx, c.y + w * jy, c.z - w * jx}));
-                    fresh_lava[std::size_t(t)] = a < NO_FLOW ? float(std::exp(-double(a) / fade)) : 0.0f;
+                    const FlowPart p = flow_part(age, FLOWS_N, normalized({c.x + w * jx, c.y + w * jy, c.z - w * jx}), R, PI / 2 * R / n);
                     // Ground no flow reached is lava too on a young lid, as old as its crust.
-                    if (lid && a >= NO_FLOW) {
-                        fresh_lava[std::size_t(t)] = float(std::exp(-std::min(double(surface_myr[std::size_t(t)]), 1000 * surface_gyr) / fade));
-                        lava_tone[std::size_t(t)] = float(std::clamp(0.6 + 0.25 * fl[std::size_t(t) * 4], 0.0, 1.0));
-                    }
-                    const double solid = cube_texel_solid_angle(i, j, n);
-                    sphere += solid, covered += solid * (a < NO_FLOW), fresh_sum += solid * fresh_lava[std::size_t(t)];
                     // Each flow's own make and crust (ropy, blocky, glassy): a tone, by its age's digits.
-                    if (a < NO_FLOW)
-                        lava_tone[std::size_t(t)] = float(std::fmod(double(a) * 7919.0, 1.0));
+                    auto look = [&](float a) -> std::pair<double, double> {
+                        if (a < NO_FLOW)
+                            return {std::exp(-double(a) / fade), std::fmod(double(a) * 7919.0, 1.0)};
+                        if (lid && !sulfurous)
+                            {
+                            const double old = std::min(double(surface_myr[std::size_t(t)]), 1000 * surface_gyr);
+                            const double since = span - wait * std::log(std::clamp(0.5 + 0.5 * std::tanh(1.5 * fl[std::size_t(t) * 4]), 0.02, 1.0));
+                            return {std::exp(-std::min(old, since) / fade), std::clamp(0.6 + 0.25 * fl[std::size_t(t) * 4], 0.0, 1.0)};
+                        }
+                        return {0.0, -1.0};
+                    };
+                    const auto top = look(p.age), under = look(p.others);
+                    const double part = p.covered;
+                    fresh_lava[std::size_t(t)] = float(part * top.first + (1 - part) * under.first);
+                    lava_tone[std::size_t(t)] = float(std::clamp(top.second < 0 ? 0.0 : under.second < 0 ? top.second : part * top.second + (1 - part) * under.second, 0.0, 1.0));
+                    const double solid = cube_texel_solid_angle(i, j, n);
+                    sphere += solid, covered += solid * (p.age >= NO_FLOW ? 0 : p.others < NO_FLOW ? 1 : part), fresh_sum += solid * fresh_lava[std::size_t(t)];
                 }
         st.flow_share = covered / sphere;
-        st.flow_fresh = fresh_mean = fresh_sum / sphere;
+        st.flow_fresh = fresh_sum / sphere;
+        fresh_mean = sulfurous ? 0 : st.flow_fresh;
         report("lava flows");
     }
     // Each climate band's water balance: rain against open water's

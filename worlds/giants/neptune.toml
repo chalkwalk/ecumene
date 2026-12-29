@@ -17,7 +17,7 @@ tidally_locked = false   # pinned: the value before the seed drew it
 # Pinned: the values before the seed drew a giant's weather.
 asymmetry = 0.2
 band_variety = 0.4
-detail = 0.6
+detail = 0.35
 eddy_size = 1
 haze = 0.3839
 jet_jitter = 0.25
@@ -35,7 +35,7 @@ temperature = 72.0
 jet_speed = 250.0
 equator = -1.6
 equator_width = 25.0
-band_contrast = 0.3
+band_contrast = 0.15
 # hue = 12.0 and saturation = 1.4 (fluid_advect) gave Voyager's enhanced blue; the measured
 # spectrum (Karkoschka 1994) is a pale cyan only a little bluer than Uranus.
 activity = 0.8

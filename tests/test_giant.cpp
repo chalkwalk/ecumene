@@ -171,6 +171,18 @@ int main(int argc, char **argv)
             CHECK(native.options != got.options);
             SimParams q;
             apply_options(native.options, q);
+            // stripes_keep_the_hue: neighbouring latitudes differ in lightness as the draw has it, but
+            // not each in a colour of its own: one gas and one haze colour them all.
+            double hue = 0;
+            const auto &ps = q.flow.paletteStops;
+            for (std::size_t k = 1; k < ps.size(); k++) {
+                const auto &x = ps[k - 1], &y = ps[k];   // latitude, red, green, blue
+                hue = std::max(hue, double(std::abs((x[1] / x[3]) / (y[1] / y[3]) - 1)));
+            }
+            if (name == "neptune" || name == "uranus") {
+                std::fprintf(stderr, "%s: red over blue steps by at most %.3f from a degree to the next\n", name.c_str(), hue);
+                CHECK(hue < 0.04);
+            }
             continue;
         }
         std::size_t eq = line.find('=');
@@ -242,7 +254,7 @@ int main(int argc, char **argv)
                       {"storm_tone", 0.0},
                       {"wave_trains", 0.0},
                       {"outbreaks", 0.0}}},
-                    {"neptune", {{"hue", 12.0}, {"saturation", 1.4}}}};
+                    {"neptune", {{"hue", 12.0}, {"saturation", 1.4}, {"detail", 0.6}, {"band_contrast", 0.3}}}};
                 GiantDescription d = giant_description(w, false);   // the model, not derived defaults
                 if (auto dep = departures.find(w.name); dep != departures.end())
                     for (const auto &[key, was] : dep->second)

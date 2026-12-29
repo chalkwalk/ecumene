@@ -20,5 +20,5 @@ craters = 0.0
 volcanism = 0.0
 rays = 0.0
 sulfur = 1.0
-paterae = 150
+paterae = 425   # Williams et al. 2011
 roughness = 0.3

@@ -123,7 +123,7 @@ constexpr double EROSION_WET_KM = 0.2, EROSION_AIR_BAR = 0.3;
 // Conditioned processes (step 4): what was one hand-written world each.
 // Tides: a dry crust erupts sulfur (Io) through calderas.
 constexpr double SULFUR_TIDES = 0.3, SULFUR_SPAN = 0.4, SULFUR_ICE = 0.2;
-constexpr double PATERAE_IO = 150, IO_KM = 1822, PATERAE_SPAN = 0.5, SULFUR_HIDES_LAVA = 0.8;
+constexpr double PATERAE_IO = 425, IO_KM = 1822, PATERAE_SPAN = 0.5, SULFUR_HIDES_LAVA = 0.8;
 // An ice shell flexed by tides over an ocean cracks (Europa 400, Enceladus ~140).
 constexpr double SHELL_ICE = 0.1, SHELL_ICE_SPAN = 0.2, SHELL_TIDES = 0.15, SHELL_MELTS_K = 170, SHELL_MELT_SPAN = 30;
 constexpr double LINEAE_EUROPA = 400, EUROPA_KM = 1561, CHAOS_MAX = 0.5, CHAOS_TIDES = 0.4;
@@ -254,11 +254,11 @@ std::map<std::string, double> derive_rock_knobs(const World &world)
     const double no_lava_ice = 1 - smooth01(ice / LAVA_ICE);
     k["degradation"] = std::clamp(DEGRADE_MOON * std::pow(age / HEAT_AGE_GYR, 0.3) + 0.2 * ice +
                                       0.2 * smooth01(bar / 0.01), 0.0, 1.0);
-    k["rays"] = std::min(0.5, RAYS_MOON * std::sqrt(HEAT_AGE_GYR / age) * (1 + ice) * (1 - smooth01(bar / RAYS_AIR_BAR)));
+    k["rays"] = std::min(0.5, RAYS_MOON * (1 + ice) * (1 - smooth01(bar / RAYS_AIR_BAR)));
     const double radius = physical(world, "body.radius_km");
     const double sulfur = smooth01((tidal - SULFUR_TIDES) / SULFUR_SPAN) * (1 - smooth01(ice / SULFUR_ICE));
     k["sulfur"] = sulfur;
-    k["paterae"] = std::round(std::min(200.0, PATERAE_IO * radius / IO_KM * smooth01((tidal - SULFUR_TIDES) / PATERAE_SPAN)));
+    k["paterae"] = std::round(std::min(600.0, PATERAE_IO * radius / IO_KM * smooth01((tidal - SULFUR_TIDES) / PATERAE_SPAN)));
     k["volcanism"] = LAVA_MAX * erupted * (1 - plates) * no_lava_ice * (1 - SULFUR_HIDES_LAVA * sulfur);
     const double shell = smooth01((ice - SHELL_ICE) / SHELL_ICE_SPAN) * smooth01(tidal / SHELL_TIDES) *
                          (1 - smooth01((t0 - SHELL_MELTS_K) / SHELL_MELT_SPAN));

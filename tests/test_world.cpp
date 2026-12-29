@@ -612,7 +612,7 @@ void processes(const std::string &dir)
     // Tides: sulfur and calderas (io_like, europa_no_sulfur)
     const std::string EUROPA = "[body]\nradius_km = 1561\ngravity = 1.31\ntidal_heating = 0.3\n[star]\ninsolation = 0.0369\n";
     auto io = K(IO), europa = K(EUROPA), moon = K(MOON);
-    CHECK(io.at("sulfur") > 0.9 && io.at("paterae") >= 100 && io.at("paterae") <= 200 && io.at("volcanism") < 0.2);
+    CHECK(io.at("sulfur") > 0.9 && io.at("paterae") >= 350 && io.at("paterae") <= 500 && io.at("volcanism") < 0.2);
     CHECK(europa.at("sulfur") < 0.05 && moon.at("paterae") == 0);
     // An ice shell: lineae and chaos (europa_like, enceladus_like, io_not_shelled)
     CHECK(europa.at("lineae") >= 300 && europa.at("lineae") <= 500 && europa.at("chaos") > 0.3);

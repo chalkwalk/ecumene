@@ -435,6 +435,21 @@ void lava(Device &device, const std::string &worlds)
     const double stray = wrong / 20000 * 1.8 * 32 / 2 * 0.93;   // the mean distance astray, cells
     std::fprintf(stderr, "lava: a straight edge strays %.3f cells on average\n", stray);
     CHECK(stray < 0.2);   // the nearest cell: 0.24
+    // margins_differ: some flows end in a crisp edge, others thin out over a score of km.
+    double narrow = 1e9, wide = 0;
+    for (int k = 0; k < 12; k++) {
+        std::vector<float> one(std::size_t(6) * 128 * 128, rock::NO_FLOW);
+        each_texel(128, [&](std::size_t t, const Vec3 &d, double) { one[t] = d.x < 0 ? float(3 + 7.37 * k) : rock::NO_FLOW; });
+        double across = 0;
+        for (int s = -200; s < 200; s++) {
+            const double x = s * 0.5 / 3000;   // half a km a step, on a world 3,000 km in radius
+            const double part = rock::flow_part(one, 128, cube_direction(cube_face_point({x, 0.1, 1})), 3000, 2).covered;
+            across += part > 0.1 && part < 0.9 ? 0.5 : 0;
+        }
+        narrow = std::min(narrow, across), wide = std::max(wide, across);
+    }
+    std::fprintf(stderr, "lava: margins from %.0f to %.0f km wide\n", narrow, wide);
+    CHECK(narrow < 10 && wide > 12 && wide < 50);
     World w = load_world(worlds + "/twins/mars_twin.toml");
     rock::RockyStats old_, hot;
     rock::bake_rocky(device, rocky_description(w), 128, &old_);
@@ -443,6 +458,15 @@ void lava(Device &device, const std::string &worlds)
     std::fprintf(stderr, "lava: flows of the last 300 Myr on %.3f of Mars, %.3f of it at 150 Myr old\n", old_.flow_share, hot.flow_share);
     CHECK(old_.flow_share < 0.1);   // Amazonian flows a few percent
     CHECK(hot.flow_share > 0.5);
+    // few_craters_are_bright: on a young airless world too, for its ground is no older than they are.
+    {
+        const World y = parse_world("look = 1\nseed = 18\n[star]\ninsolation = 1.21\n[body]\nradius_km = 4570\ngravity = 7.25\nage_gyr = 0.79\nrotation_hours = 1283\n[composition]\natmosphere_bar = 0\n", "y");
+        rock::RockyStats s;
+        rock::bake_rocky(device, rocky_description(y), 256, &s);
+        std::fprintf(stderr, "lava: %d of a young world's %d craters are bright\n", s.bright, s.craters);
+        CHECK(s.bright > 0 && s.bright < 0.25 * s.craters);   // the youngest fifth; once all of them
+        CHECK(s.flow_fresh > 0.05 && s.flow_fresh < 0.95);
+    }
     // dust_covers_flows: the same flows lie dark for longer where no dust falls on them.
     auto fresh_under = [&](double dust) {
         w.numbers["rock.dust"] = dust;
@@ -453,6 +477,39 @@ void lava(Device &device, const std::string &worlds)
     const double clean = fresh_under(0), dusty = fresh_under(1);
     std::fprintf(stderr, "lava: mean freshness %.3f without dust, %.3f under it\n", clean, dusty);
     CHECK(dusty < 0.5 * clean && dusty > 0);
+}
+
+// paterae_differ: Io's calderas are not one kind: few floors are black, most
+// olive or yellow, and fallout lies about some (Galileo's colour mosaic).
+void paterae()
+{
+    rock::Fields f;
+    f.n = 256;
+    const std::size_t T = std::size_t(6) * 256 * 256;
+    f.height.assign(T, 0.0f), f.marks.assign(T * 4, 0.0f), f.more.assign(T * 4, 0.0f);
+    unsigned state = 7;
+    rock::StampRandom rng;
+    rng.uniform = [&] { return ((state = state * 1103515245u + 12345u) >> 8 & 0xffff) / 65536.0; };
+    rng.normal = [&] { double s = -6; for (int k = 0; k < 12; k++) s += rng.uniform(); return s; };
+    const std::vector<rock::Vent> v = rock::calderas(f, 425, rng);
+    int black = 0, middling = 0, pale = 0;
+    for (const rock::Vent &p : v) {
+        const FacePoint q = cube_face_point(p.c);
+        const std::size_t t = (std::size_t(q.face) * 256 + std::size_t(std::min(255.0, (q.b * 0.5 + 0.5) * 256))) * 256 + std::size_t(std::min(255.0, (q.a * 0.5 + 0.5) * 256));
+        const float pit = f.marks[t * 4 + 3];
+        (pit > 0.8f ? black : pit > 0.45f ? middling : pale)++;
+    }
+    double floors = 0, smudged = 0, red = 0, white = 0, sphere = 0;
+    each_texel(256, [&](std::size_t t, const Vec3 &, double w) {
+        sphere += w, floors += f.marks[t * 4 + 3] > 0.15f ? w : 0, smudged += f.marks[t * 4 + 2] > 0.2f ? w : 0;
+        red += f.more[t * 4] > 0.3f ? w : 0, white += f.more[t * 4] < -0.3f ? w : 0;
+    });
+    std::fprintf(stderr, "paterae: %d black, %d middling, %d pale; floors over %.3f, dark fallout %.3f, red %.3f, white %.3f\n", black, middling, pale,
+                 floors / sphere, smudged / sphere, red / sphere, white / sphere);
+    CHECK(black > 25 && middling > 120 && pale > 90);
+    CHECK(floors / sphere > 0.012 && floors / sphere < 0.035);   // Io's: 0.025 (Williams et al. 2011)
+    CHECK(smudged / sphere > 0.002 && smudged / sphere < 0.03);   // 0.006
+    CHECK(red / sphere > 0.02 && red / sphere < 0.12 && white / sphere > 0.02 && white / sphere < 0.12);   // 0.086, 0.069
 }
 
 double correlation(const std::vector<double> &x, const std::vector<double> &y)
@@ -853,6 +910,8 @@ int main(int argc, char **argv)
         deep_sea(*device, worlds);
     if (on("salt"))
         salt(*device, worlds);
+    if (on("lava"))
+        paterae();
     if (on("lava"))
         lava(*device, worlds);
     if (on("weather"))

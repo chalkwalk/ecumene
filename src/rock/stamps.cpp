@@ -296,6 +296,52 @@ float flow_at(const std::vector<float> &age, int n, const Vec3 &dir)
     return best;
 }
 
+FlowPart flow_part(const std::vector<float> &age, int n, const Vec3 &dir, double radius_km, double fine_km)
+{
+    constexpr double CRISP_KM = 4, SHEET_KM = 24;   // the margins' widths (ours)
+    constexpr int RINGS = 4, SPOKES = 8;
+    const double cell = PI / 2 / n, most = std::min(0.5 * SHEET_KM / radius_km, 2.5 * cell);
+    const Vec3 e = normalized(cross(std::abs(dir.y) < 0.9 ? Vec3{0, 1, 0} : Vec3{1, 0, 0}, dir)), nn = cross(dir, e);
+    auto at = [&](double r, int s, int ring) {
+        const double turn = 2 * PI * (s + 0.5 * (ring & 1)) / SPOKES;
+        return flow_at(age, n, normalized(add(dir, add(scale(e, r * std::cos(turn)), scale(nn, r * std::sin(turn))))));
+    };
+    auto reach = [&](float a) {   // half its margin's width, radians
+        const double u = std::fmod(double(a) * 3571.0, 1.0);
+        return std::clamp(0.5 * CRISP_KM * std::pow(SHEET_KM / CRISP_KM, u) / radius_km, 0.5 * fine_km / radius_km, most);
+    };
+    FlowPart p;
+    const float here = flow_at(age, n, dir);
+    float youngest = here;
+    bool alone = true;
+    for (int ring = 1; ring <= RINGS; ring++)
+        for (int s = 0; s < SPOKES; s++) {
+            const double r = most * ring / RINGS;
+            const float a = at(r, s, ring);
+            alone = alone && a == here;
+            if (a < youngest && r <= reach(a))
+                youngest = a;
+        }
+    if (alone || youngest >= NO_FLOW) {
+        p.covered = here < NO_FLOW ? 1.0f : 0.0f, p.age = here;
+        return p;
+    }
+    // Its share of a disc as wide as its margin, equal areas to a sample.
+    const double wide = reach(youngest);
+    int in = here == youngest, all = 1;
+    if (here != youngest)
+        p.others = here;
+    for (int ring = 0; ring < RINGS; ring++)
+        for (int s = 0; s < SPOKES; s++, all++) {
+            const float a = at(wide * std::sqrt((ring + 0.5) / RINGS), s, ring);
+            in += a == youngest;
+            if (a != youngest && a < p.others)
+                p.others = a;
+        }
+    p.covered = float(in) / float(all), p.age = youngest;
+    return p;
+}
+
 // Water that once ran downhill, cutting as it went, where it has not been buried.
 void valleys(Fields &f, double s, StampRandom &rng)
 {
@@ -329,40 +375,68 @@ void valleys(Fields &f, double s, StampRandom &rng)
     }
 }
 
-// Dark volcanic calderas (Io paterae): steep-walled sunken floors flanked by
-// raised volcanic rims; some ringed by mottled red pyroclastic plume fall.
-void calderas(Fields &f, int count, StampRandom &rng)
+// Volcanic calderas (Io's paterae): sunken floors with raised rims. A few hold
+// fresh lava, black and sharp; most have crusted over, olive, or yellow under
+// sulfur, some on one side alone. Round some lies what they threw out: dark
+// ash close in, a ring of red sulfur, or a sheet of white frost.
+std::vector<Vent> calderas(Fields &f, int count, StampRandom &rng)
 {
+    std::vector<Vent> all;
     for (int k = 0; k < count; k++) {
-        Vec3 c = random_direction(rng);
-        double a = 0.005 * std::exp(uniform(rng, 0, 1.9));
-        double depth = uniform(rng, 1.4, 2.8);
+        const Vec3 c = random_direction(rng);
+        const double a = std::clamp(0.012 * std::exp(0.5 * rng.normal()), 0.004, 0.04);   // Io's: 41 km across on average (Radebaugh et al. 2001)
+        const double depth = uniform(rng, 1.4, 2.8), kind = rng.uniform(), tone = rng.uniform();
+        const double dark = kind < 0.12 ? 0.9 + 0.1 * tone : kind < 0.6 ? 0.45 + 0.25 * tone : 0.2 + 0.2 * tone;
+        const double edge = kind < 0.12 ? 0.15 : uniform(rng, 0.15, 0.4);
+        const double half = kind < 0.6 && rng.uniform() < 0.4 ? 1 : 0;   // crusted over on one side
+        const Vec3 side = random_direction(rng);
         stamp(
             f, c, a,
             [&](std::size_t t, double x) {
-                double wb = wobble(f, t);
-                double xr = x * (1.0 + 0.45 * wb);
-                double floor_w = smooth01((1.0 - xr) / 0.25);
+                const double wb = wobble(f, t), xr = x * (1.0 + 0.45 * wb);
+                const double floor_w = smooth01((1.0 - xr) / 0.25);
                 // The rim, faded out before the stamp's reach: where the wobble
                 // stretches the caldera it would otherwise stop there in a step.
-                double rim = std::exp(-std::pow((xr - 1.05) / 0.28, 2.0)) * smooth01((2.4 - x) / 0.8);
-                f.height[t] = float(f.height[t] - depth * floor_w + 0.34 * depth * rim);
-                f.marks[t * 4 + 3] = float(std::max(double(f.marks[t * 4 + 3]), floor_w));
+                const double rim = std::exp(-std::pow((xr - 1.05) / 0.28, 2.0)) * smooth01((2.4 - x) / 0.8);
+                f.height[t] = float(f.height[t] - depth * floor_w + 0.2 * depth * rim);
+                const int fc = int(t / (std::size_t(f.n) * f.n)), i = int(t % f.n), j = int(t / f.n) % f.n;
+                const double across = dot(sub(cube_texel_direction(fc, i, j, f.n), c), side) / a + 0.5 * wb;
+                const double lit = dark * (1 - half * 0.6 * smooth01(across / 0.4 + 0.3));
+                const double shade = lit * smooth01((1.0 - xr) / edge);
+                f.marks[t * 4 + 3] = float(std::max(double(f.marks[t * 4 + 3]), shade));
             },
             2.4 * a);
-        if (rng.uniform() < 0.10) {
-            double r = uniform(rng, 0.08, 0.22), width = r * uniform(rng, 0.18, 0.42);
+        if (kind < 0.6 && rng.uniform() < 0.14) {   // ash, thinning outward
+            const double r = a * uniform(rng, 1.4, 3.4), much = uniform(rng, 0.4, 1.0);
             stamp(
                 f, c, a,
                 [&](std::size_t t, double x) {
-                    double wb = wobble(f, t);
-                    double y = x * a * (1.0 + 0.18 * wb);
-                    double v = std::exp(-((y - r) / width) * ((y - r) / width)) * std::clamp(0.75 + 0.45 * wb, 0.25, 1.0);
-                    f.more[t * 4] = float(std::max(double(f.more[t * 4]), v));
+                    const double y = x * a * (1.0 + 0.25 * wobble(f, t)) / r;
+                    f.marks[t * 4 + 2] = float(std::max(double(f.marks[t * 4 + 2]), much * std::exp(-y * y)));
                 },
-                1.6 * r);
+                3.2 * r);
         }
+        const double thrown = rng.uniform();
+        if (thrown < 0.075) {
+            const bool red = thrown < 0.035;
+            const double r = red ? uniform(rng, 0.08, 0.22) : uniform(rng, 0.05, 0.16);
+            const double width = r * (red ? uniform(rng, 0.18, 0.42) : uniform(rng, 0.5, 0.9)), much = uniform(rng, 0.35, 1.0);
+            stamp(
+                f, c, a,
+                [&](std::size_t t, double x) {
+                    const double wb = wobble(f, t), y = x * a * (1.0 + 0.18 * wb);
+                    const double v = much * std::exp(-((y - r) / width) * ((y - r) / width)) * std::clamp(0.75 + 0.45 * wb, 0.25, 1.0);
+                    float &was = f.more[t * 4];
+                    if (v > std::abs(was))
+                        was = float(red ? v : -v);
+                },
+                red ? 1.9 * r : 2.6 * r);
+        }
+        Vent v;
+        v.c = c, v.radius_rad = a, v.activity = kind < 0.12 ? 3 : 1;
+        all.push_back(v);
     }
+    return all;
 }
 
 // Which way an ice shell cracks at p: along `along`, across its greatest
