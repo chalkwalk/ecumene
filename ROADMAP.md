@@ -44,7 +44,8 @@ photographs: real ones for real bodies, Nano Banana's for invented ones. Researc
 - [x] Craters on airless worlds: lava keeps to the great basins (a lone deep crater stays dry); scalloped rims,
       terraces, peak rings, streaked blankets; a floor of worn-out craters under the counted ones (`rock_worn.comp`),
       its slopes set by LOLA's map of the Moon's (4.5 degrees in the far side's highlands; ours were nine times too smooth)
-- [ ] The maria are too flat (0.02 degrees; LOLA 0.3 to 0.6), and Mercury's lava plains still end on round shores
+- [x] The maria were too flat (0.02 degrees; LOLA 0.3 to 0.6): swells and wrinkle ridges, 0.32 now
+- [ ] Mercury's lava plains still end on round shores
 - [x] Lava flows were round puddles: now fingers running downhill from their vents, busy vents building fields
 - [x] Clear air was 1.6 times too bright (it now sends back what Rayleigh scattering does: Earth's 7%), and a dry
       world's sea half transparent

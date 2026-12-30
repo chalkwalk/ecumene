@@ -153,7 +153,7 @@ void slopes(Device &device, const std::string &worlds)
     const double young = median(rock::bake_rocky(device, d, n, &st), -1);
     std::fprintf(stderr, "slopes: the Moon's highlands %.2f degrees, its maria %.2f; at 50 Myr old %.2f\n", high, mare, young);
     CHECK(high > 3 && high < 5.2);
-    CHECK(mare < 0.9);
+    CHECK(mare > 0.25 && mare < 0.7);   // LOLA's maria: 0.3 to 0.6 at a few km
     CHECK(young < 0.35 * high);
 }
 

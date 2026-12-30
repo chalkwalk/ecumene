@@ -15,7 +15,7 @@ layout(local_size_x = 8, local_size_y = 8) in;
 layout(std430, set = 1, binding = 0) writeonly buffer Height { float height[]; };   // km
 layout(std430, set = 1, binding = 1) writeonly buffer Marks { vec4 marks[]; };     // mare, fresh, dark, pit
 layout(std430, set = 1, binding = 2) writeonly buffer More { vec4 more[]; };       // plume, lines, low, wobble
-layout(std430, set = 1, binding = 3) writeonly buffer Flood { vec4 flood[]; };     // fbm(3, 3), at(30)
+layout(std430, set = 1, binding = 3) writeonly buffer Flood { vec4 flood[]; };     // fbm(3, 3), a lava plain's relief, km
 layout(set = 2, binding = 1) uniform Crust {
     vec4 uPole;          // xyz: the lowlands' pole
     float uRoughness;    // km
@@ -40,5 +40,12 @@ void main()
     height[i] = h;
     marks[i] = vec4(0.0);
     more[i] = vec4(0.0, 0.0, low, fbm(d, 14.0, 3, 0.5));
-    flood[i] = vec4(fbm(d, 3.0, 3, 0.5), noise_at(d, 30.0, 0.0), 0.0, 0.0);
+    // A lava plain is not a pond: it froze in sheets that ended here and there,
+    // and sank as it cooled, buckling into wrinkle ridges some 150 m high and
+    // ten km wide that wander for hundreds (LOLA: its slopes are 0.3 to 0.6
+    // degrees over a few km).
+    float buckle = fbm(d, 9.0, 3, 0.4);
+    float ridge = exp(-buckle * buckle / (0.05 * 0.05)) * smooth01((noise_at(d, 4.0, 3.1) + 0.1) / 0.4);
+    float plain = 0.11 * fbm(d, 30.0, 7, 0.6) + 0.15 * ridge;
+    flood[i] = vec4(fbm(d, 3.0, 3, 0.5), plain, 0.0, 0.0);
 }

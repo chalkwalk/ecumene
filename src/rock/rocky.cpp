@@ -718,7 +718,7 @@ void flood(std::vector<float> &h, std::vector<float> &marks, const std::vector<f
         double in = inside[t];
         const double shore = smooth01((in - 0.15) / 0.5);
         double lava = shore * smooth01((low - 1.2 * (1 - in) - h[t]) / 0.25 + 0.5);
-        h[t] = float(h[t] * (1 - lava) + (low + 0.02 * noise[t * 4 + 1]) * lava);
+        h[t] = float(h[t] * (1 - lava) + (low + noise[t * 4 + 1]) * lava);
         marks[t * 4] = float(std::max(double(marks[t * 4]), lava));
         if (buried)
             (*buried)[t] = float(lava);
