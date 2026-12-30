@@ -497,6 +497,8 @@ std::map<std::string, double> derive_giant_knobs(const World &world)
     // in air hotter than ~400 K, and a clear or alkali giant is cloudless.
     const double icy = 1 - smooth01((top - 300) / 150);
     k["cirrus"] = 0.3 * icy;
+    // Past the methane's own frost point (Neptune, 72 K), as white as the world is stirred from inside: Uranus hardly is.
+    k["cirrus"] += 0.6 * (1 - smooth01((top - 75) / 20)) * smooth01((act - 0.4) / 0.4);
     k["plume_bright"] = 0.7 * icy;   // so its plumes bring up no white ice either
     k["oval_white"] = 0.4 * icy;     // nor its storms
     if (deck > 0) {   // a thin deck is nearly a plain veil, so it fades in

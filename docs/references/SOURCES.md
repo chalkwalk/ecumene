@@ -88,6 +88,10 @@ and summaries, not in full, except where a figure is given.
 - Cahalan, R. F. and Snider, J. B. (1989). Marine stratocumulus structure. *Remote Sensing of
   Environment* 28, 95-107. Liquid water's spectrum falls as k^-5/3, unbroken to 100 km; Landsat's
   brightness likewise down to ~200 m, then as k^-3. Read as a summary (ntrs.nasa.gov/citations/19900028054).
+- Smith, B. A. et al. (1989). Voyager 2 at Neptune: imaging science results. *Science* 246,
+  1422-1449. White methane clouds over a deeper deck; JPL's caption to PIA00058 gives their streaks
+  50 to 200 km wide, along the latitudes, some 50 km up. Read as captions and a summary: the
+  share they cover and their belts in look.cpp are ours.
 - Turbet, M. et al. (2021). Day-night cloud asymmetry prevents early oceans on Venus but not
   on Earth. *Nature* 598, 276-280 (arXiv:2110.08801). Under steam, cloud gathers on the
   night side and the day side clears. Read as a summary.

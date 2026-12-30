@@ -40,7 +40,7 @@ photographs: real ones for real bodies, Nano Banana's for invented ones. Researc
 - [x] A giant's stripes keep one hue; Neptune's bands fainter
 - [x] Game-ready maps: clear coat, its roughness and film (`coat`), bare metal, the sea as rough as its waves; the planet
       as one `.glb` file, and `tools/glb_preview.py` to see it as a game would
-- [ ] Neptune's white methane clouds: its cirrus covers next to none of it
+- [x] Neptune's white methane clouds: threads along its latitudes, in a few belts; hardly any on Uranus
 - [x] Craters on airless worlds: lava keeps to the great basins (a lone deep crater stays dry); scalloped rims,
       terraces, peak rings, streaked blankets; a floor of worn-out craters under the counted ones (`rock_worn.comp`),
       its slopes set by LOLA's map of the Moon's (4.5 degrees in the far side's highlands; ours were nine times too smooth)
@@ -51,11 +51,13 @@ photographs: real ones for real bodies, Nano Banana's for invented ones. Researc
 - [x] The lava world's cracks: rafts of crust, great and small, some gaps skinned over and dark
 - [x] Low light picks out hills at the terminator: `tools/globe.py` shades the ground behind them by the height map
 - [x] Dry worlds' land the colour of soil: it was laid on by the world's water, over an airless world's grey rock
-- [ ] From Gemini's second pictures (`out/lineup-2026-12-28/gemini/v2/`): relief on the lava world's crust and pale ash
-      round its vents; crisper clouds; the desert's relief; the dusty world's greys
-- [ ] 8-bit normals step by 0.45 degrees, more than half the slopes of a gentle world: 16 bits, or dither
+- [x] From Gemini's second pictures: relief, volcanoes, ash and old pale ground on the lava world's crust;
+      crisper clouds (detail falling as k^-5/3, drawn out along the weather); the dusty world's greys (an
+      even film of snow: scarce ice now gathers where it is coldest)
+- [ ] The desert's relief (Gemini's has more; Earth's deserts hardly do at this scale: measure first)
+- [x] 8-bit normals step by 0.45 degrees, more than half the slopes of a gentle world: dithered
 - [x] A straight-edged corner in Mars's dark ground: its canyon, which now tapers, its walls bitten by landslides
-- [ ] Lava world: lines of even width, blank crust between
+- [x] Lava world: lines of even width, blank crust between
 - [ ] The rest of the real bodies measured against photographs
 
 ## Breadth (the review of 2026-12-24)

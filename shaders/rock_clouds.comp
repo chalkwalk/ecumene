@@ -68,13 +68,14 @@ float billows(vec3 d, float f)
 // (thin sheets are many, thick towers few); what it turns back goes as
 // tau / (tau + 13) for water cloud (two-stream, forward-scattering g ~0.85).
 // Its lumps are finer than its shape: cells, streets, billows.
+vec3 g_drawn = vec3(0.0);   // how far the wind has drawn the fine cloud out along the weather's own lines (weather() sets it)
 float cloud_cover(vec3 d, float x)
 {
-    if (x < -0.4)
-        return 0.0;
-    float fine = billows(d + vec3(9.1), 19.0);
+    if (x < -0.05)
+        return 0.0;   // dry air stays clear
+    float fine = billows(d + g_drawn + vec3(9.1), 19.0);
     float lumps = exp(0.35 * fine);
-    x += 0.16 * fine;   // its edges are ragged at every scale too
+    x += 0.15 * fine * smooth01((x + 0.05) / 0.2);   // its edges are ragged at every scale too
     float tau = 64.0 * pow(max(x, 0.0), 1.8) * lumps;
     return tau / (tau + 13.0);
 }
@@ -142,6 +143,7 @@ float weather(vec3 d, uint i)
         now = clamp(air_at(normalize(d + 0.006 * vec3(fbm(d, 40.0, 3, 0.6), fbm(d + vec3(4.1), 40.0, 3, 0.6), fbm(d - vec3(3.7), 40.0, 3, 0.6))), uAirN), -2.5, 3.0);
         body = mix(0.66, 0.8, tracks) * now.x + 0.2 * body;   // fronts are sharp
         q = d;
+        g_drawn = 0.09 * vec3(now.x, 0.6 * now.y, -now.x);   // a tracer stirred by the wind lies along the lines of what else it stirs
     }
     float out_c = cloud_cover(d, share - 0.42 + 0.45 * body + 0.12 * tufts);
     if (uAirN > 0) {

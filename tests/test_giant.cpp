@@ -17,6 +17,8 @@
 #include <string>
 
 #include "check.hpp"
+#include "core/cube.hpp"
+#include "flow/look.hpp"
 #include "core/bake.hpp"
 #include "core/world.hpp"
 #include "flow/giant.hpp"
@@ -116,8 +118,54 @@ int seam_report(std::string *worst_key)
 
 }   // namespace
 
+// methane_streaks: a cold giant's white clouds are thin streaks along its
+// latitudes, over a few hundredths of it, in belts and not everywhere; each seed its own.
+void methane_streaks()
+{
+    const int n = 192;
+    auto baked = [&](uint32_t seed) {
+        BakedWorld b;
+        b.size = n;
+        b.albedo.assign(std::size_t(6 * n * n) * 4, 0.3f), b.normal.assign(b.albedo.size(), 0.0f), b.orm.assign(b.albedo.size(), 1.0f);
+        flow::GiantLook look;
+        look.streaks = 0.7, look.seed = seed;
+        flow::apply_look(b, look);
+        return b;
+    };
+    const BakedWorld b = baked(1), other = baked(2);
+    CHECK(b.clouds.size() == b.albedo.size());
+    if (b.clouds.empty())
+        return;
+    double sphere = 0, white = 0, along = 0, across = 0, both = 0;
+    std::vector<double> row(36), row_w(36);
+    for (int f = 0; f < 6; f++)
+        for (int j = 0; j < n; j++)
+            for (int i = 0; i < n; i++) {
+                const Vec3 d = cube_texel_direction(f, i, j, n);
+                const double w = cube_texel_solid_angle(i, j, n), c = b.clouds[std::size_t((f * n + j) * n + i) * 4 + 3];
+                const int k = std::min(35, int((std::asin(std::clamp(d.y, -1.0, 1.0)) / 3.14159265 + 0.5) * 36));
+                sphere += w, white += w * c, row[std::size_t(k)] += w * c, row_w[std::size_t(k)] += w;
+                both += w * c * other.clouds[std::size_t((f * n + j) * n + i) * 4 + 3];
+                if (f != 2 && f != 3 && std::abs(j - n / 2) < n / 3 && std::abs(i - n / 2) < n / 3) {   // a side face's rows run nearly east
+                    const std::size_t t = std::size_t((f * n + j) * n + i) * 4 + 3;
+                    along += std::pow(b.clouds[t + 16] - c, 2), across += std::pow(b.clouds[t + std::size_t(n) * 16] - c, 2);
+                }
+            }
+    std::vector<double> share;
+    for (std::size_t k = 0; k < 36; k++)
+        share.push_back(row[k] / row_w[k]);
+    std::sort(share.begin(), share.end());
+    std::fprintf(stderr, "giant: methane streaks over %.3f of the world; changing %.2f times as fast across as along; the clearest third of its latitudes %.4f\n",
+                 white / sphere, across / along, share[12]);
+    CHECK(white / sphere > 0.01 && white / sphere < 0.05);
+    CHECK(across > 2.5 * along);
+    CHECK(share[12] < 0.3 * white / sphere);
+    CHECK(both < 0.5 * white);
+}
+
 int main(int argc, char **argv)
 {
+    methane_streaks();
     if (argc < 2) {
         std::fprintf(stderr, "usage: test_giant REFERENCE.txt\n");
         return 2;

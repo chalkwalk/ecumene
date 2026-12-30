@@ -57,6 +57,8 @@ struct GiantLook {
     double y_wave = 0;           // strength of a planetary Y of dark absorber (0: none)
     double occlusion = 0.25;     // how much of the cavity term the occlusion map keeps
     double cirrus = 0;           // cirrus threshold, in mean deviations above the latitude (0: none)
+    double streaks = 0;          // white methane clouds in threads along the latitudes, 0 to 1 (a cold, stirred giant's)
+    uint32_t seed = 0;           // where those lie
 };
 
 struct GiantOptions {

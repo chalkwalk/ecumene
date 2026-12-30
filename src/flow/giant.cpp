@@ -915,6 +915,8 @@ GiantOptions Derivation::run()
     out.look.veiled = fam->veiled;
     out.look.y_wave = d("y_wave");
     out.look.cirrus = d("cirrus") > 0.02 ? 4 - 2 * d("cirrus") : 0.0;
+    if (!compat_)   // methane freezes to cloud where the tops are colder than ~90 K
+        out.look.streaks = d("cirrus") * d("cirrus") * std::clamp((95 - d("temperature")) / 20, 0.0, 1.0), out.look.seed = seed_;
     return out;
 }
 
