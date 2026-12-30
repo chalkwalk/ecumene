@@ -46,8 +46,8 @@ std::array<double, 9> lattice_turn(uint32_t seed, int octave);
 Vec3 field_normal(const Grid &g, uint32_t t, const std::function<double(uint32_t)> &f, const Vec3 &fallback);
 
 // Seeded value-noise fBm at unit directions, about -1 to 1: `octaves` octaves
-// from `base_freq` (lattice cells per unit length) up, each twice as fine.
-std::vector<float> value_fbm(const std::vector<Vec3> &dir, uint32_t seed, double base_freq, int octaves);
+// from `base_freq` (lattice cells per unit length) up, each twice as fine and `gain` as strong.
+std::vector<float> value_fbm(const std::vector<Vec3> &dir, uint32_t seed, double base_freq, int octaves, double gain = 0.5);
 
 // Value noise on the sphere, seeded, about -1 to 1, with features about `scale_rad` across.
 std::vector<float> warp_noise(const Grid &g, uint32_t seed, double scale_rad);

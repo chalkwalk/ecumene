@@ -23,8 +23,8 @@ using namespace ecumene;
 using namespace ecumene::rock;
 
 // run_history(earthlike(32, 32)) without pass 1 (basement_off); retaken when ocean floors took their age, and when margins took it too, and when rivers stopped cutting below the sea, when hotspots came, and when shelves
-// built past the rivers' mouths.
-constexpr uint64_t BASEMENT_OFF_GOLDEN = 0x461bab366d628a73ull;
+// built past the rivers' mouths, and when plates' edges kinked at every size.
+constexpr uint64_t BASEMENT_OFF_GOLDEN = 0xe6faa571258ceea6ull;
 
 namespace {
 
@@ -2229,12 +2229,41 @@ void fine_relief()
     CHECK(steep > 1.5);
 }
 
+void edges_wander()
+{
+    // A plate's edge breaks along what is weak in its crust: it kinks at every
+    // size, so it is longer by a shorter ruler (a fractal dimension of 1.1 to
+    // 1.25, as rifted coasts have: 1.15 to 1.4 times over a fourfold ruler).
+    // A bisector bent only by broad noise is the same length by both.
+    double mean = 0;
+    for (uint32_t seed : {3u, 5u, 8u, 13u}) {
+        double km[2];
+        for (int i = 0; i < 2; i++) {
+            const int n = i ? 128 : 32;
+            const Grid g = make_grid(n, 6371);
+            const Plates p = make_plates(g, seed, 1);
+            km[i] = 0;
+            for (uint32_t t = 0; t < g.dir.size(); t++) {
+                uint32_t nb[8];
+                for (int k = 0, m = neighbours(g, t, nb); k < m; k++)
+                    if (p.id[nb[k]] != p.id[t]) {
+                        km[i] += std::sqrt(g.area_km2[t]);
+                        break;
+                    }
+            }
+        }
+        std::fprintf(stderr, "plates: seed %u: edges %.2f times as long by a ruler a quarter as long\n", seed, km[1] / km[0]);
+        mean += km[1] / km[0] / 4;
+    }
+    CHECK(mean > 1.15 && mean < 1.4);
+}
+
 int main(int argc, char **argv)
 {
     const std::vector<std::pair<const char *, void (*)()>> all = {
         {"routing", routing}, {"corners", corners}, {"off_axis", off_axis}, {"diagonals", diagonals},
         {"stepping", stepping}, {"rivers_stop_at_the_sea", rivers_stop_at_the_sea}, {"plates_given", plates_given}, {"shelf_builds", shelf_builds}, {"ice_ages_drown_valleys", ice_ages_drown_valleys}, {"plates", plates}, {"broad", broad}, {"continuous", continuous}, {"arcs", arcs},
-        {"lifted", lifted}, {"finite", finite}, {"barely_wet", barely_wet}, {"history", history}, {"fine_relief", fine_relief},
+        {"lifted", lifted}, {"finite", finite}, {"barely_wet", barely_wet}, {"history", history}, {"fine_relief", fine_relief}, {"edges_wander", edges_wander},
         {"rock_layers", rock_layers}, {"rock_start", rock_start}, {"state_history", state_history},
         {"hardness", hardness}, {"boundary_normals", boundary_normals}, {"fbm_isotropy", fbm_isotropy},
         {"review_fixes_grid", review_fixes_grid}, {"basement_off", basement_off}, {"basement_icy", basement_icy},

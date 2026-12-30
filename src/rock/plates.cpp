@@ -87,7 +87,7 @@ std::array<double, 9> lattice_turn(uint32_t seed, int octave)
             2 * (x * z - w * y),     2 * (y * z + w * x),     1 - 2 * (x * x + y * y)};
 }
 
-std::vector<float> value_fbm(const std::vector<Vec3> &dir, uint32_t seed, double base_freq, int octaves)
+std::vector<float> value_fbm(const std::vector<Vec3> &dir, uint32_t seed, double base_freq, int octaves, double gain)
 {
     // Trilinear value noise on a 3D lattice, read on the sphere; each octave
     // its own lattice, twice the last one's frequency at half its amplitude.
@@ -107,7 +107,7 @@ std::vector<float> value_fbm(const std::vector<Vec3> &dir, uint32_t seed, double
     std::vector<float> out(dir.size());
     for (std::size_t t = 0; t < out.size(); t++) {
         double sum = 0, amp = 1, norm = 0, f = base_freq;
-        for (int oct = 0; oct < octaves; oct++, amp *= 0.5, f *= 2) {
+        for (int oct = 0; oct < octaves; oct++, amp *= gain, f *= 2) {
             const std::array<double, 9> &r = turn[std::size_t(oct)];
             const Vec3 &d = dir[t];
             const double rx = r[0] * d.x + r[1] * d.y + r[2] * d.z, ry = r[3] * d.x + r[4] * d.y + r[5] * d.z,
@@ -289,12 +289,23 @@ Plates assign_plates(const Grid &g, std::vector<Plate> plates, double warp_rad, 
         wy = warp_noise(g, seed * 3 + 1, 0.5);
         wz = warp_noise(g, seed * 3 + 2, 0.5);
     }
-    std::vector<Vec3> warped(T);   // the directions the plates are chosen by
+    // The plates are chosen by directions bent at every size, as cracks follow
+    // what is weak in the crust; their closing speeds go by the broad bends alone.
+    constexpr double KINKS_RAD = 0.08, KINKS_ACROSS = 0.16;   // 500 km on Earth, from 1000 km across down
+    std::vector<float> kx, ky, kz;
+    if (warp_rad > 0) {
+        kx = value_fbm(g.dir, seed * 3 + 0x6B696E6Bu, 1 / KINKS_ACROSS, 5, 0.6);   // "kink"
+        ky = value_fbm(g.dir, seed * 3 + 0x6B696E6Cu, 1 / KINKS_ACROSS, 5, 0.6);
+        kz = value_fbm(g.dir, seed * 3 + 0x6B696E6Du, 1 / KINKS_ACROSS, 5, 0.6);
+    }
+    std::vector<Vec3> warped(T);   // the broad bends
     for (std::size_t t = 0; t < T; t++) {
         Vec3 d = g.dir[t];
         if (warp_rad > 0)
             d = normalise({d.x + warp_rad * wx[t], d.y + warp_rad * wy[t], d.z + warp_rad * wz[t]});
         warped[t] = d;
+        if (warp_rad > 0)
+            d = normalise({d.x + KINKS_RAD * kx[t], d.y + KINKS_RAD * ky[t], d.z + KINKS_RAD * kz[t]});
         double best = -2;
         for (std::size_t q = 0; q < p.plate.size(); q++) {
             const double c = dot(d, p.plate[q].centre);
@@ -331,13 +342,39 @@ Plates plates_from(const Grid &g, std::vector<Plate> plates, std::vector<uint16_
     Plates p;
     p.plate = std::move(plates);
     p.id = std::move(id);
-    // No field chose these: the share of the texels around that are B's, less A's.
+    // No field chose these, so one is made: each plate its own direction in a
+    // space of eight, averaged over the ground until only the broad shape of the
+    // edges is left, as assign_plates' closing speeds go by theirs.
+    constexpr int DIM = 8;
+    constexpr double BROAD_KM = 650;
+    std::vector<std::array<float, DIM>> own(p.plate.size());
+    Rng r{mix(0x73696465ull)};   // "side"
+    for (auto &v : own)
+        for (float &x : v)
+            x = float(r.uniform() * 2 - 1);
+    const std::size_t T = p.id.size();
+    std::vector<std::array<float, DIM>> f(T), next(T);
+    for (std::size_t t = 0; t < T; t++)
+        f[t] = own[p.id[t]];
+    const double texel_km = g.radius_km * M_PI / 2 / g.n;
+    const int passes = std::clamp(int(std::lround(std::pow(BROAD_KM / texel_km, 2) / 1.33)), 1, 250);
+    for (int k = 0; k < passes; k++) {
+        for (uint32_t t = 0; t < T; t++) {
+            uint32_t nb[8];
+            const int m = neighbours(g, t, nb);
+            next[t] = f[t];
+            for (int q = 0; q < m; q++)
+                for (int c = 0; c < DIM; c++)
+                    next[t][std::size_t(c)] += f[nb[q]][std::size_t(c)];
+            for (float &x : next[t])
+                x /= float(m + 1);
+        }
+        f.swap(next);
+    }
     find_boundaries(g, p, [&](uint32_t u, uint16_t a, uint16_t b) {
-        uint32_t nb[8];
-        const int k = neighbours(g, u, nb);
-        double s = (p.id[u] == b) - (p.id[u] == a);
-        for (int q = 0; q < k; q++)
-            s += (p.id[nb[q]] == b) - (p.id[nb[q]] == a);
+        double s = 0;
+        for (std::size_t c = 0; c < DIM; c++)
+            s += double(f[u][c]) * (double(own[b][c]) - own[a][c]);
         return s;
     });
     p.land = std::move(land);
