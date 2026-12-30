@@ -28,7 +28,10 @@ float polar_into(vec3 d, float limit, float locked)
         lat = abs(lat);
     if (lat < limit - 16.0 - 14.0 * locked)
         return -16.0;
-    lat += locked * (16.0 * fbm(d, 2.6, 4, 0.5) + 6.0 * fbm(d + vec3(4.4), 13.0, 5, 0.62));
+    // Sunward it soon stops: past the line the sun stands as high as the place
+    // is far, and ten degrees reach into any hollow on an airless world.
+    float wander = locked * (16.0 * fbm(d, 2.6, 4, 0.5) + 6.0 * fbm(d + vec3(4.4), 13.0, 5, 0.62));
+    lat += wander > 0.0 ? 9.0 * wander / (9.0 + wander) : wander;
     return lat - limit + 2.6 * fbm(d, 6.0, 5, 0.55) + 1.1 * fbm(d, 55.0, 4, 0.65);
 }
 

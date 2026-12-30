@@ -1104,6 +1104,43 @@ void cracks()
 
 }   // namespace
 
+// night_frost: an airless world with one face to its star keeps frost on its
+// dark side, ragged at its edge, and a little past the line where the sun stands
+// too low to reach into hollows; none under a sun well up. (Its edge once
+// wandered 30 degrees into the day, and was cut off there in a straight line.)
+void night_frost(Device &device)
+{
+    World w;
+    w.look = 1, w.name = "locked";
+    w.numbers = {{"star.insolation", 2}, {"body.radius_km", 5700}, {"body.gravity", 7.2}, {"composition.atmosphere_bar", 0}};
+    const int n = 128;
+    double noon = 0, day = 0, line = 0, line_all = 0, night = 0, night_all = 0;
+    for (uint32_t seed : {532u, 3u, 5u}) {
+        w.seed = seed;
+        rock::RockyDescription d = rocky_description(w);
+        d.values["tidally_locked"] = 1, d.values["caps"] = 3, d.values["craters"] = 0;
+        const BakedWorld iced = rock::bake_rocky(device, d, n);
+        d.values["caps"] = 0;
+        const BakedWorld bare = rock::bake_rocky(device, d, n);
+        each_texel(n, [&](std::size_t t, const Vec3 &v, double a) {
+            const double sun = std::asin(std::clamp(v.x, -1.0, 1.0)) * 180 / M_PI;   // how high it stands
+            const bool frost = iced.albedo[t * 4] > bare.albedo[t * 4] + 0.05f;
+            noon += sun > 25 ? frost * a : 0;
+            if (sun > 12)
+                day += frost * a;
+            else if (sun > -20)
+                line += frost * a, line_all += a;
+            else if (sun < -50)
+                night += frost * a, night_all += a;
+        });
+    }
+    std::fprintf(stderr, "night frost: %.4f sr under a sun over 12 degrees up; over %.2f of the ground about the line and %.2f of the deep night\n", day / 3, line / line_all, night / night_all);
+    CHECK(noon == 0);
+    CHECK(day / 3 < 0.01);   // a crater's walls shade its floor from a sun up to some 20 degrees high
+    CHECK(line / line_all > 0.1 && line / line_all < 0.8);
+    CHECK(night / night_all > 0.8);
+}
+
 // polar_ice: a dry world's lasting ice is a dome a few km thick that buries the
 // craters under it, with dark troughs cut in it; away from it nothing changes.
 void polar(Device &device, const std::string &worlds)
@@ -1233,6 +1270,8 @@ int main(int argc, char **argv)
         clouds(*device, worlds);
     if (on("icy_craters"))
         icy_craters(*device, worlds);
+    if (on("night_frost"))
+        night_frost(*device);
     if (on("polar"))
         polar(*device, worlds);
     if (on("ice_lakes"))

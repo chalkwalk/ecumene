@@ -47,6 +47,8 @@ photographs: real ones for real bodies, Nano Banana's for invented ones. Researc
 - [x] The maria were too flat (0.02 degrees; LOLA 0.3 to 0.6): swells and wrinkle ridges, 0.32 now
 - [x] Mercury's lava plains ended on round shores: lava rises until it covers the share its world asks for, drowning
       rims into broad plains (it stopped in the craters' bowls, over 0.6 of it), and runs out over the lowest passes
+- [x] A locked airless world's night frost ran 30 degrees into the day and was cut off in straight lines: it stops
+      about the line, but for deep craters' floors (drawn world 532; test look night_frost)
 - [x] Io's vents lie in what their plumes threw: dark ash close in, a ring of pale frost 100 to 300 km out (test look plumes)
 - [x] Lava flows were round puddles: now fingers running downhill from their vents, busy vents building fields
 - [x] Clear air was 1.6 times too bright (it now sends back what Rayleigh scattering does: Earth's 7%), and a dry

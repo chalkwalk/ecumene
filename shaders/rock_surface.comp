@@ -785,7 +785,8 @@ vec3 albedo(vec3 d, uint i, float steep)
         float shift = sw > 0.0 ? 14.0 * sw : 18.0 * sw;
         float year = polar_limit(dp, uCaps, uTidalLock), limit = year + shift;   // the lasting ice's edge, and today's frost's
         float into = polar_into(dp, year, uTidalLock);
-        float up = 0.8 * (height[i] - uSurfaceKm);
+        // (A locked world's frost is told by its sun; height is no colder without air.)
+        float up = uTidalLock > 0.5 && uAirBar <= 0.0 ? 0.0 : 0.8 * (height[i] - uSurfaceKm);
         up = max(up, up * (1.0 - smooth01(into / 1.5)));   // but the lasting ice covers a hollow too
         float edge = into + year + up;
         // Cold air pools in a deep crater and its walls shade it: ice lasts on

@@ -211,7 +211,7 @@ if(BUILD_TESTING)
   add_executable(test_look tests/test_look.cpp)
   target_include_directories(test_look PRIVATE tests)
   target_link_libraries(test_look PRIVATE ecumene_core ecumene_warnings)
-  foreach(part monsoon locked deep_sea salt sand no_sand ice_lakes cool_thin_seas cool_seas cold_hazy dust lava clouds islands mare plumes cracks icy_craters polar weather materials small_seas slopes lava_crust scarce_snow)   # each quick and apart, so ctest -j runs them side by side
+  foreach(part monsoon locked deep_sea salt sand no_sand ice_lakes cool_thin_seas cool_seas cold_hazy dust lava clouds islands mare plumes cracks icy_craters polar night_frost weather materials small_seas slopes lava_crust scarce_snow)   # each quick and apart, so ctest -j runs them side by side
     add_test(NAME look_${part} COMMAND test_look "${CMAKE_SOURCE_DIR}/worlds" ${part})
     set_tests_properties(look_${part} PROPERTIES SKIP_RETURN_CODE 77)
   endforeach()
