@@ -441,6 +441,40 @@ void old_sea()
     CHECK(pit == 0);                          // pits_apart_stay_dry
 }
 
+// Round Io's active vents lies what their plumes threw: dark ash close in, and
+// pale frost in a ring further out, where the gas came down.
+void plumes()
+{
+    rock::Fields f;
+    f.n = 256;
+    const std::size_t T = std::size_t(6) * 256 * 256;
+    f.height.assign(T, 0.0f), f.marks.assign(T * 4, 0.0f), f.more.assign(T * 4, 0.0f);
+    unsigned state = 7;
+    rock::StampRandom rng;
+    rng.uniform = [&] { return ((state = state * 1103515245u + 12345u) >> 8 & 0xffff) / 65536.0; };
+    rng.normal = [&] { double sum = -6; for (int k = 0; k < 12; k++) sum += rng.uniform(); return sum; };
+    const std::vector<rock::Vent> vents = rock::calderas(f, 60, rng);
+    int ashy = 0, ringed = 0;
+    for (const rock::Vent &v : vents) {
+        std::vector<double> frost(40, 0), dark(40, 0), count(40, 0);   // by distance, in hundredths of a radian
+        each_texel(256, [&](std::size_t t, const Vec3 &d, double) {
+            const std::size_t b = std::size_t(100 * std::acos(std::clamp(dot(d, v.c), -1.0, 1.0)));
+            if (b < 40)
+                frost[b] += std::max(0.0f, -f.more[t * 4]), dark[b] += f.marks[t * 4 + 2], count[b]++;
+        });
+        for (std::size_t b = 0; b < 40; b++)
+            frost[b] /= std::max(count[b], 1.0), dark[b] /= std::max(count[b], 1.0);
+        if (dark[1] < 0.3)
+            continue;
+        ashy++;
+        const std::size_t at = std::size_t(std::max_element(frost.begin(), frost.begin() + 25) - frost.begin());
+        ringed += frost[at] > 0.2 && frost[at] > 1.5 * frost[0] && dark[at] < 0.5 * dark[1];
+    }
+    std::fprintf(stderr, "plumes: of %zu vents %d lie in ash, %d of those in a ring of frost\n", vents.size(), ashy, ringed);
+    CHECK(ashy >= 4 && ashy <= 20);
+    CHECK(ringed >= 0.7 * ashy);
+}
+
 // lava_finds_its_level: a basin's lava stands to one level against the ground
 // as it is, so hills higher than it stay islands and it runs up no slope.
 void mare()
@@ -1134,6 +1168,8 @@ int main(int argc, char **argv)
         old_sea();
     if (on("mare"))
         mare();
+    if (on("plumes"))
+        plumes();
     if (on("cracks"))
         cracks();
     std::unique_ptr<Device> device;

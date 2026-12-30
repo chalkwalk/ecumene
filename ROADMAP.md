@@ -46,6 +46,7 @@ photographs: real ones for real bodies, Nano Banana's for invented ones. Researc
       its slopes set by LOLA's map of the Moon's (4.5 degrees in the far side's highlands; ours were nine times too smooth)
 - [x] The maria were too flat (0.02 degrees; LOLA 0.3 to 0.6): swells and wrinkle ridges, 0.32 now
 - [ ] Mercury's lava plains still end on round shores
+- [x] Io's vents lie in what their plumes threw: dark ash close in, a ring of pale frost 100 to 300 km out (test look plumes)
 - [x] Lava flows were round puddles: now fingers running downhill from their vents, busy vents building fields
 - [x] Clear air was 1.6 times too bright (it now sends back what Rayleigh scattering does: Earth's 7%), and a dry
       world's sea half transparent
