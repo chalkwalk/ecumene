@@ -2183,12 +2183,58 @@ void tessera_stands()
 
 }   // namespace
 
+// Slopes over land between texels `lag` apart, km per km, at quantile q.
+double slope_at(const std::vector<float> &h, int n, double radius_km, double sea, int lag, double q)
+{
+    std::vector<float> s;
+    for (int f = 0; f < 6; f++)
+        for (int j = 0; j + lag < n; j++)
+            for (int i = 0; i + lag < n; i++) {
+                const std::size_t t = (std::size_t(f) * n + j) * n + i, u = t + lag, v = t + std::size_t(lag) * n;
+                if (h[t] <= sea || h[u] <= sea || h[v] <= sea)
+                    continue;
+                const Vec3 a = cube_texel_direction(f, i, j, n), b = cube_texel_direction(f, i + lag, j, n), c = cube_texel_direction(f, i, j + lag, n);
+                const double x = std::sqrt((a.x - b.x) * (a.x - b.x) + (a.y - b.y) * (a.y - b.y) + (a.z - b.z) * (a.z - b.z)) * radius_km;
+                const double y = std::sqrt((a.x - c.x) * (a.x - c.x) + (a.y - c.y) * (a.y - c.y) + (a.z - c.z) * (a.z - c.z)) * radius_km;
+                s.push_back(float(std::hypot((h[u] - h[t]) / x, (h[v] - h[t]) / y)));
+            }
+    return quantile(s, q);
+}
+
+void fine_relief()
+{
+    // Land gets steeper the closer it is looked at: on Earth the steepest tenth
+    // of the 20 km slopes is 1.5 times that of the 40 km ones (ETOPO 2022), and
+    // its hundredth 4.5 degrees. The finer levels must add ranges and valleys
+    // of their own, and leave the history's world where it was.
+    double grows = 0, steep = 0;
+    for (uint32_t seed : {3u, 5u, 8u}) {   // Earth's texels, 39 and 20 km, on a smaller world
+        HistoryInput in = earthlike(64, 128);
+        in.radius_km = 1600;
+        in.seed = seed;
+        const History h = run_history(in);
+        in.out_n = 64;
+        const History base = run_history(in);
+        const double p90 = slope_at(h.height, 128, 1600, h.sea_km, 1, 0.9), far = slope_at(h.height, 128, 1600, h.sea_km, 2, 0.9);
+        const double p99 = slope_at(h.height, 128, 1600, h.sea_km, 1, 0.99), was = slope_at(base.height, 64, 1600, base.sea_km, 1, 0.99);
+        const Compare c = compare(downsample_faces(h.height, 128, 16), h.sea_km, downsample_faces(base.height, 64, 16), base.sea_km);
+        const double lo = land_share(make_grid(64, 1600), base.height, base.sea_km), hi = land_share(make_grid(128, 1600), h.height, h.sea_km);
+        std::fprintf(stderr, "fine relief: seed %u: steepest tenth %.2f deg at 20 km, %.2f at 40; hundredth %.2f (the history's %.2f); against the history: corr %.3f, coasts %.3f, land %.3f and %.3f\n",
+                     seed, std::atan(p90) * 180 / M_PI, std::atan(far) * 180 / M_PI, std::atan(p99) * 180 / M_PI, std::atan(was) * 180 / M_PI, c.corr, c.mask, lo, hi);
+        grows += p90 / far / 3, steep += p99 / was / 3;
+        CHECK(c.corr > 0.95 && c.mask > 0.95 && std::abs(hi - lo) < 0.03);
+    }
+    std::fprintf(stderr, "fine relief: slopes %.2f times as steep at 20 km as at 40; the steepest %.2f times the history's\n", grows, steep);
+    CHECK(grows > 1.15);   // 1.07 with every texel's mean put back, 1.19 now: still short of Earth's 1.5
+    CHECK(steep > 1.5);
+}
+
 int main(int argc, char **argv)
 {
     const std::vector<std::pair<const char *, void (*)()>> all = {
         {"routing", routing}, {"corners", corners}, {"off_axis", off_axis}, {"diagonals", diagonals},
         {"stepping", stepping}, {"rivers_stop_at_the_sea", rivers_stop_at_the_sea}, {"plates_given", plates_given}, {"shelf_builds", shelf_builds}, {"ice_ages_drown_valleys", ice_ages_drown_valleys}, {"plates", plates}, {"broad", broad}, {"continuous", continuous}, {"arcs", arcs},
-        {"lifted", lifted}, {"finite", finite}, {"barely_wet", barely_wet}, {"history", history},
+        {"lifted", lifted}, {"finite", finite}, {"barely_wet", barely_wet}, {"history", history}, {"fine_relief", fine_relief},
         {"rock_layers", rock_layers}, {"rock_start", rock_start}, {"state_history", state_history},
         {"hardness", hardness}, {"boundary_normals", boundary_normals}, {"fbm_isotropy", fbm_isotropy},
         {"review_fixes_grid", review_fixes_grid}, {"basement_off", basement_off}, {"basement_icy", basement_icy},

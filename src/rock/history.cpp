@@ -26,6 +26,12 @@ constexpr int DRY_BROAD_EVERY = 8;   // steps between a dry world's broad height
 constexpr int STEPS = 300;
 constexpr int SEA_EVERY = 20;
 constexpr int CASCADE_STEPS = 15;
+// The finer levels: how much longer their steps are than the history's own
+// (over their texel), for valleys to be cut in; their hillslope creep (the
+// history's stands for all the wear under its 39 km texels, theirs for less);
+// and over how many of the history's texels they keep its mean height.
+constexpr double LEVEL_TIME = 6, LEVEL_D_KM2_MYR = 1;
+constexpr int KEEP_TEXELS = 4;
 // The ocean floor, past the continents' slopes, doesn't fill. Plates take
 // it, and what lands on it, down their trenches; without them, the mantle that flows in to lift a
 // worn continent (the support below) leaves from under the floor, which sinks by as much.
@@ -246,7 +252,7 @@ void run(const Grid &g, std::vector<float> &h, std::vector<float> &sediment, std
          uint32_t seed, int steps, double dt, double &sea, Uplift uplift_at, RockState &state, double t0_myr,
          const Tectonics *tec, const std::vector<Carve> *carves = nullptr, std::vector<Carved> *carved = nullptr,
          std::vector<float> *lowered = nullptr, std::vector<float> *buried = nullptr,
-         const std::function<LandIce(const std::vector<double> &)> &land_ice = {})
+         const std::function<LandIce(const std::vector<double> &)> &land_ice = {}, double creep_km2_myr = D_KM2_MYR)
 {
     const std::size_t T = h.size();
     std::vector<float> up(T), arc(T, 0), rain_rel(T, 0);
@@ -256,7 +262,7 @@ void run(const Grid &g, std::vector<float> &h, std::vector<float> &sediment, std
     mean_rain /= double(std::max<std::size_t>(T, 1));
     // Hillslopes creep by what weathers them (rain, frost, roots): a rainless
     // world's slopes stand.
-    const double creep = D_KM2_MYR * smooth01(mean_rain / 0.1);
+    const double creep = creep_km2_myr * smooth01(mean_rain / 0.1);
     std::vector<float> carved_delta;   // a step's carves' change, for their compensation
     if (mean_rain > 0)
         for (std::size_t t = 0; t < T; t++)
@@ -364,6 +370,23 @@ void run(const Grid &g, std::vector<float> &h, std::vector<float> &sediment, std
     }
     if (steps > 0)
         sea = seas.now;
+}
+
+// A belt doesn't rise as one swell: its crust is sliced by thrusts and folded
+// into ranges along it, tens of km apart, each running some hundreds of km
+// before the next takes over. Uplift, where there is any, in ranges as narrow as
+// the level can hold (four texels), its mean over a range unchanged.
+void into_ranges(const Grid &g, std::vector<float> &up, const std::vector<float> &to_boundary_km, uint32_t seed)
+{
+    constexpr double NARROWEST_KM = 25, WIDEST_KM = 80;   // from crest to crest (the Zagros' folds to the Andes' ranges)
+    const double texel_km = g.radius_km * M_PI / 2 / g.n, apart = std::max(4 * texel_km, NARROWEST_KM);
+    if (apart > WIDEST_KM)
+        return;
+    const std::vector<float> bend = value_fbm(g.dir, seed ^ 0x72616E67u, g.radius_km / 400, 3);   // "rang"
+    const std::vector<float> run_out = value_fbm(g.dir, seed ^ 0x73746F70u, g.radius_km / 250, 2);   // "stop"
+    for (std::size_t t = 0; t < up.size(); t++)
+        if (up[t] > 0)
+            up[t] *= float(1 + std::sin(2 * M_PI * (to_boundary_km[t] / apart + 1.5 * bend[t])) * smooth01(0.6 + run_out[t]));
 }
 
 }   // namespace
@@ -742,10 +765,15 @@ History run_history(const HistoryInput &in)
 
     History out;
     if (in.out_n > n) {
-        // Each level adds what lies below the history grid's texel, and keeps
-        // what lies above it: after its steps, its means over the history
-        // grid's texels are put back.
-        const std::vector<float> settled = h;
+        // Each level adds ranges and valleys of its own size, and keeps the
+        // history's world: after its steps, the history's means over
+        // KEEP_TEXELS of its texels are put back. (Over one, they undid every
+        // valley as wide as a texel or two: land as smooth at 20 km as at 80,
+        // where Earth's is 2.5 times as steep.)
+        const int kn = std::max(1, n / KEEP_TEXELS);
+        const std::vector<float> settled = downsample_faces(h, n, kn);
+        // Where nothing wears the ground, time would only heap it up.
+        const double level_dt = dt * (in.rain_strength > 0 ? LEVEL_TIME : 1);
         std::vector<float> last = uplift(SPAN_MYR, nullptr), keep = standing;
         int m = n;
         while (m < in.out_n) {
@@ -761,18 +789,20 @@ History run_history(const HistoryInput &in)
             const Grid lg = make_grid(m, in.radius_km);
             const std::vector<float> lrain = rain_field(lg, in.rain_strength, in.hadley_deg, in.locked);
             const std::vector<float> lerod = erodibility(m, in.seed, in.erodibility_contrast);
-            const std::vector<float> &fixed = last;
-            run(lg, h, sediment, keep, lrain, lerod, in.water_km, highest, in.seed + uint32_t(m), CASCADE_STEPS, dt * n / m, sea,
+            std::vector<float> fixed = last;
+            if (active > 0 && !plates.to_boundary_km.empty())
+                into_ranges(lg, fixed, upsample_faces(plates.to_boundary_km, n, m), in.seed);
+            run(lg, h, sediment, keep, lrain, lerod, in.water_km, highest, in.seed + uint32_t(m), CASCADE_STEPS, level_dt * n / m, sea,
                 [&](double, std::vector<float> *arc) {
                     if (arc)
                         arc->assign(fixed.size(), 0.0f);
                     return fixed;
                 },
-                state, SPAN_MYR - CASCADE_STEPS * dt * n / m, nullptr, nullptr, nullptr, nullptr, nullptr, in.land_ice);   // the recent past, ending at the present   // the last moment's uplift, held: the plates rework nothing more
-            std::vector<float> drift = downsample_faces(h, m, n);
+                state, SPAN_MYR - CASCADE_STEPS * level_dt * n / m, nullptr, nullptr, nullptr, nullptr, nullptr, in.land_ice, LEVEL_D_KM2_MYR);   // the recent past, ending at the present   // the last moment's uplift, held: the plates rework nothing more
+            std::vector<float> drift = downsample_faces(h, m, kn);
             for (std::size_t t = 0; t < drift.size(); t++)
                 drift[t] -= settled[t];
-            drift = upsample_faces(drift, n, m);
+            drift = upsample_faces(drift, kn, m);
             for (std::size_t t = 0; t < h.size(); t++)
                 h[t] -= drift[t];
         }
