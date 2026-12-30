@@ -1184,7 +1184,7 @@ void scarce_snow(Device &device)
     const BakedWorld w = bake_world(device, parse_world("look = 1\nseed = 17\n[star]\nspectral_type = \"K3\"\ninsolation = 0.504\n"
                                                         "[body]\nradius_km = 6101\ngravity = 6.13\nage_gyr = 7.6\nrotation_hours = 12.5\nobliquity_deg = 6.2\n"
                                                         "[composition]\natmosphere_bar = 0.052\natmosphere = \"n2\"\nwater = 0.0742\ncrust_iron = 18\n", "dusty"), n);
-    double all = 0, filmed = 0, icy = 0, low = 0, low_icy = 0;
+    double all = 0, filmed = 0, icy = 0, low = 0, low_icy = 0, edge = 0;
     std::vector<double> redness;
     each_texel(n, [&](std::size_t t, const Vec3 &d, double a) {
         const double ice = w.detail[t * 4 + 2];
@@ -1192,11 +1192,20 @@ void scarce_snow(Device &device)
         if (std::abs(lat_deg(d)) < 25)
             low += a, low_icy += a * ice, redness.push_back(w.albedo[t * 4] / w.albedo[t * 4 + 2]);
     });
+    for (int f = 0; f < 6; f++)   // the length of its edge, for what it covers: few broad fields, or confetti
+        for (int j = 0; j + 1 < n; j++)
+            for (int i = 0; i + 1 < n; i++) {
+                const std::size_t t = std::size_t((f * n + j) * n + i) * 4;
+                const bool here = w.detail[t + 2] > 0.5f;
+                edge += (here != (w.detail[t + 6] > 0.5f)) + (here != (w.detail[t + std::size_t(n) * 4 + 2] > 0.5f));
+            }
+    const double texels = icy / all * 6 * n * n, broken = edge / std::sqrt(texels);
     std::sort(redness.begin(), redness.end());
-    std::fprintf(stderr, "scarce_snow: ice %.2f, under 25 degrees %.2f; %.2f of it a film; red over blue there %.2f\n", icy / all, low_icy / low,
-                 filmed / all, redness[redness.size() / 2]);
+    std::fprintf(stderr, "scarce_snow: ice %.2f, under 25 degrees %.2f; %.2f of it a film, its edge %.1f times as long as its width; red over blue there %.2f\n", icy / all, low_icy / low,
+                 filmed / all, broken, redness[redness.size() / 2]);
     CHECK(filmed / all < 0.25);
-    CHECK(icy / all > 0.03 && low_icy / low < 0.5 * icy / all);
+    CHECK(icy / all > 0.03 && low_icy / low < 0.1 * icy / all);   // bare ice in dry air lasts where it is coldest (Mars's, by its poles)
+    CHECK(broken < 15);
     CHECK(redness[redness.size() / 2] > 1.35);   // its rusty dust, seen
 }
 

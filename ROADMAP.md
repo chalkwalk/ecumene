@@ -49,6 +49,8 @@ photographs: real ones for real bodies, Nano Banana's for invented ones. Researc
       rims into broad plains (it stopped in the craters' bowls, over 0.6 of it), and runs out over the lowest passes
 - [x] A locked airless world's night frost ran 30 degrees into the day and was cut off in straight lines: it stops
       about the line, but for deep craters' floors (drawn world 532; test look night_frost)
+- [x] A dry cold world's snow and bare ice lay in patches everywhere: one ragged cap where it is coldest (Gemini 18)
+- [ ] That world keeps a few specks of open water at 190 K (its deepest pits' lakes)
 - [x] Io's vents lie in what their plumes threw: dark ash close in, a ring of pale frost 100 to 300 km out (test look plumes)
 - [x] Lava flows were round puddles: now fingers running downhill from their vents, busy vents building fields
 - [x] Clear air was 1.6 times too bright (it now sends back what Rayleigh scattering does: Earth's 7%), and a dry
