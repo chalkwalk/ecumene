@@ -273,7 +273,9 @@ erosion, dust and ice.
   - a closed crater holds a lake to its spill point where its band's rain beats
     open water's evaporation.
 - **Volcanism**: shields, calderas and plume deposits (Io); flood lavas.
-- **Lava plains** roll in low swells and buckle into wrinkle ridges some 150 m high, 0.3
+- **Lava plains** rise through the great basins until they cover `volcanism` of the world
+  (Mercury's 0.27): level, and wherever lava can run over passes lower than that, so the
+  ground draws their shores (`rocky.cpp`, `flood`). They roll in low swells and buckle into wrinkle ridges some 150 m high, 0.3
   degrees over a few km, as LOLA measures the maria (`rock_crust.comp`).
 - **Io's plumes** drop dark ash about a vent and pale frost in a ring 100 to 300 km out,
   where the gas comes down (`stamps.cpp`, `calderas`).

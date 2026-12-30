@@ -488,21 +488,18 @@ void mare()
         h[t] = float((r < 0.7 ? -3 * (1 - std::pow(r / 0.7, 2)) : 0) + (d.z > 0 ? 3 * hill : 0));
     });
     const std::vector<float> before = h;
-    rock::detail::flood(h, marks, more, noise, n, 0.06, 0, &buried);
-    double level = 0, sheet = 0, high = 0, high_buried = 0;
-    for (std::size_t t = 0; t < texels; t++)
-        if (buried[t] > 0.99)
-            level += h[t], sheet++;
-    CHECK(sheet > 100);
-    level /= sheet;
+    rock::detail::flood(h, marks, more, noise, n, 0.032, 0, &buried);
+    // Its hill stands out of it as an island, and nowhere does it cut the ground down.
+    double sheet = 0, top = 0, top_n = 0, cut = 0;
     each_texel(n, [&](std::size_t t, const Vec3 &d, double) {
-        if (d.z > 0.8 && before[t] > level + 0.3)
-            high++, high_buried += buried[t];
+        sheet += buried[t] > 0.99, cut = std::max(cut, double(before[t] - h[t]));
+        if (d.z > 0 && std::hypot(d.x - 0.2, d.y) < 0.03)
+            top += buried[t], top_n++;
     });
-    std::fprintf(stderr, "mare: lava at %.2f km over %.0f texels; of the basin's ground above it, %.3f buried\n", level,
-                 sheet, high_buried / high);
-    CHECK(high > 100);
-    CHECK(high_buried / high < 0.01);
+    std::fprintf(stderr, "mare: lava over %.0f texels; %.3f of the hilltop in it buried; the ground cut by %.2f km at most\n", sheet, top / top_n, cut);
+    CHECK(sheet > 100);
+    CHECK(top_n > 5 && top / top_n < 0.01);
+    CHECK(cut < 0.1);
 
     // lone_craters_stay_dry: lava rose where a great basin had thinned the crust
     // (Wieczorek et al. 2013); a deep crater on thick crust, as most of the Moon's
@@ -517,7 +514,7 @@ void mare()
             if (std::acos(std::clamp(dot(d, c), -1.0, 1.0)) < 0.07)
                 g[t] = -4.5f;
     });
-    rock::detail::flood(g, m2, more, noise, n, 0.06, 0, &out);
+    rock::detail::flood(g, m2, more, noise, n, 0.045, 0, &out);
     double dry = 0, dry_n = 0, full = 0, full_n = 0;
     each_texel(n, [&](std::size_t t, const Vec3 &d, double) {
         if (dot(d, lone) > std::cos(0.05))
@@ -527,6 +524,36 @@ void mare()
     });
     std::fprintf(stderr, "mare: a lone deep crater's floor %.2f lava, one inside the basin %.2f\n", dry / dry_n, full / full_n);
     CHECK(dry / dry_n < 0.02 && full / full_n > 0.9);
+
+    // covers_what_it_is_asked: `volcanism` is a share of the world. Over ground
+    // full of craters lava once stopped in their bowls, round ponds over half of
+    // it; there it must drown their rims (Mercury's plains: 0.27 in broad sheets).
+    unsigned state = 11;
+    auto uniform = [&] { return ((state = state * 1103515245u + 12345u) >> 8 & 0xffff) / 65536.0; };
+    std::vector<Vec3> at;
+    std::vector<double> wide;
+    for (int k = 0; k < 400; k++) {
+        const double z = 2 * uniform() - 1, a = 2 * M_PI * uniform(), r = std::sqrt(1 - z * z);
+        at.push_back({r * std::cos(a), r * std::sin(a), z}), wide.push_back(0.04 + 0.12 * std::pow(uniform(), 3));
+    }
+    std::vector<float> rough(texels);
+    each_texel(n, [&](std::size_t t, const Vec3 &d, double) {
+        double z = 1.5 * std::sin(2 * d.x + 1) * std::cos(3 * d.y);   // broad swells
+        for (std::size_t k = 0; k < at.size(); k++) {
+            const double x = std::acos(std::clamp(dot(d, at[k]), -1.0, 1.0)) / wide[k];
+            z += x < 1 ? 3 * x * x - 2.5 : x < 1.6 ? 0.5 * (1.6 - x) / 0.6 : 0;
+        }
+        rough[t] = float(z);
+    });
+    for (double asked : {0.12, 0.27, 0.5}) {
+        std::vector<float> ground = rough, m3(texels * 4), over;
+        rock::detail::flood(ground, m3, more, noise, n, asked, 0, &over);
+        double covered = 0;
+        for (float x : over)
+            covered += x / double(texels);
+        std::fprintf(stderr, "mare: asked for lava over %.2f of a cratered world, it lies over %.3f\n", asked, covered);
+        CHECK(std::abs(covered - asked) < 0.1 * asked);
+    }
 }
 
 // salt_before_later_craters: the bed is laid when the sea dried, so what

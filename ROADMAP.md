@@ -45,7 +45,8 @@ photographs: real ones for real bodies, Nano Banana's for invented ones. Researc
       terraces, peak rings, streaked blankets; a floor of worn-out craters under the counted ones (`rock_worn.comp`),
       its slopes set by LOLA's map of the Moon's (4.5 degrees in the far side's highlands; ours were nine times too smooth)
 - [x] The maria were too flat (0.02 degrees; LOLA 0.3 to 0.6): swells and wrinkle ridges, 0.32 now
-- [ ] Mercury's lava plains still end on round shores
+- [x] Mercury's lava plains ended on round shores: lava rises until it covers the share its world asks for, drowning
+      rims into broad plains (it stopped in the craters' bowls, over 0.6 of it), and runs out over the lowest passes
 - [x] Io's vents lie in what their plumes threw: dark ash close in, a ring of pale frost 100 to 300 km out (test look plumes)
 - [x] Lava flows were round puddles: now fingers running downhill from their vents, busy vents building fields
 - [x] Clear air was 1.6 times too bright (it now sends back what Rayleigh scattering does: Earth's 7%), and a dry
@@ -235,7 +236,7 @@ looking different (`out/review-2026-12-24/REVIEW.md`). In its order, on branch `
 - [ ] Lineae and valleys on the GPU, if export sizes make them slow
 - [ ] Polar caps with feathered, process-made edges (the cut-edged caps of
       `fluid_advect`'s last pass)
-- [ ] Io's volcanic craters and plume deposits less flat
+- [x] Io's volcanic craters and plume deposits less flat
 - [x] Ice shells: cracks and chaos terrain (rocky_planet.py's, lifted)
 - [x] Nitrogen ice (Pluto): a convecting sheet of Worley cells, filled into
       one basin by a priority flood; tholins over the low latitudes

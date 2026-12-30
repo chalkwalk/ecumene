@@ -703,21 +703,56 @@ void flood(std::vector<float> &h, std::vector<float> &marks, const std::vector<f
     std::vector<float> broad = box_faces(h, n, std::max(5, n / 5) | 1);
     for (std::size_t t = 0; t < texels; t++)
         broad[t] += float(0.2 * sd * noise[t * 4]);
-    double level = quantile(broad, volcanism);
-    // Within the basins' reach (a soft edge past their broad shore) lava stands
-    // to one level against the ground as it is: it laps round hills and rims,
-    // runs up valleys and into breached craters, and leaves high ground islands.
-    std::vector<float> inside(texels), deep;
-    for (std::size_t t = 0; t < texels; t++) {
-        inside[t] = float(smooth01((level - broad[t]) / (0.6 * sd) + 0.5));
-        if (broad[t] < level)
-            deep.push_back(h[t]);
+    // Out of the deepest of them it stands to one level, and floods all it can
+    // run to over passes lower than that: the ground alone draws its shores. It
+    // laps round hills and rims, runs up valleys and into breached craters, and
+    // leaves high ground islands. (Bounded by the basins' reach instead, plains
+    // ended in smooth round blobs.)
+    const double level = quantile(broad, 0.5 * volcanism);
+    const int c = std::min(n, 256);   // the passes; the shores are drawn at the map's own size
+    const std::vector<float> ground = downsample_faces(h, n, c), wide = downsample_faces(broad, n, c);
+    std::vector<float> pass(ground.size(), 1e9f);   // the lowest level at which lava gets there
+    {
+        using Entry = std::pair<float, uint32_t>;
+        std::priority_queue<Entry, std::vector<Entry>, std::greater<Entry>> shore;
+        for (std::size_t t = 0; t < ground.size(); t++)
+            if (wide[t] <= level)
+                pass[t] = ground[t], shore.push({pass[t], uint32_t(t)});
+        while (!shore.empty()) {
+            const auto [at, t] = shore.top();
+            shore.pop();
+            if (at > pass[t])
+                continue;
+            const int f = int(t / uint32_t(c * c)), y = int(t / uint32_t(c)) % c, x = int(t % uint32_t(c));
+            const int dx[4] = {1, -1, 0, 0}, dy[4] = {0, 0, 1, -1};
+            for (int k = 0; k < 4; k++) {
+                const int a = x + dx[k], b = y + dy[k];
+                const std::size_t u = a >= 0 && a < c && b >= 0 && b < c
+                                          ? (std::size_t(f) * std::size_t(c) + std::size_t(b)) * std::size_t(c) + std::size_t(a)
+                                          : texel_of(cube_texel_direction(f, a, b, c), c);
+                if (const float over = std::max(at, ground[u]); over < pass[u])
+                    pass[u] = over, shore.push({over, uint32_t(u)});
+            }
+        }
+        for (float &v : pass)
+            v = std::min(v, 1e3f);
+        pass = upsample_faces(pass, c, n);
     }
-    double low = quantile(deep, 0.6);
+    auto lava_at = [&](std::size_t t, double low) {
+        return smooth01((low - pass[t]) / 0.25 + 0.5) * smooth01((low - h[t]) / 0.25 + 0.5);
+    };
+    // It rises until it covers its share: a little lies in the bowls of craters,
+    // much drowns their rims and joins into broad plains.
+    double low = *std::min_element(h.begin(), h.end()) - 1, top = *std::max_element(h.begin(), h.end()) + 2;
+    for (int k = 0; k < 24; k++) {
+        const double mid = 0.5 * (low + top);
+        double covered = 0;
+        for (std::size_t t = 0; t < texels; t++)
+            covered += lava_at(t, mid);
+        (covered < volcanism * double(texels) ? low : top) = mid;
+    }
     for (std::size_t t = 0; t < texels; t++) {
-        double in = inside[t];
-        const double shore = smooth01((in - 0.15) / 0.5);
-        double lava = shore * smooth01((low - 1.2 * (1 - in) - h[t]) / 0.25 + 0.5);
+        const double lava = lava_at(t, low);
         h[t] = float(h[t] * (1 - lava) + (low + noise[t * 4 + 1]) * lava);
         marks[t * 4] = float(std::max(double(marks[t * 4]), lava));
         if (buried)
