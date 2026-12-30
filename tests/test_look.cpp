@@ -783,6 +783,20 @@ void clouds(Device &device, const std::string &worlds)
     CHECK(mean / sphere > 0.22 && mean / sphere < 0.42);  // the light they turn back
     CHECK(middling / any > 0.55);
     CHECK(white / any > 0.03 && white / any < 0.3);
+    // Crisp: cloud water's variance falls as k^-5/3 from 100 km or more down
+    // (Cahalan and Snider 1989), so its differences grow 1.59 times a doubling of
+    // the distance between two places; a smoothed one's grow up to 4 times.
+    double apart[2] = {0, 0};
+    for (int f = 0; f < 6; f++)
+        for (int j = 0; j < n; j++)
+            for (int i = 0; i + 2 < n; i++)
+                for (int k = 0; k < 2; k++) {
+                    const std::size_t row = std::size_t(f * n * n + j * n + i) * 4 + 3;
+                    const double by = b.clouds[row + std::size_t(k + 1) * 4] - b.clouds[row];
+                    apart[k] += by * by;
+                }
+    std::fprintf(stderr, "clouds: differences grow %.2f times from one texel to two\n", apart[1] / apart[0]);
+    CHECK(apart[1] / apart[0] > 1.3 && apart[1] / apart[0] < 1.9);
 }
 
 // ice_ages_leave_lakes: hollows their glaciers dug hold water, mostly in the
@@ -1059,6 +1073,30 @@ void polar(Device &device, const std::string &worlds)
     CHECK(far > 0 && moved < 1e-3);
 }
 
+// scarce_snow_gathers: a cold world with little water keeps its ice where it is
+// coldest and leaves the rest bare, rather than a thin grey film over it all.
+void scarce_snow(Device &device)
+{
+    const int n = 64;
+    const BakedWorld w = bake_world(device, parse_world("look = 1\nseed = 17\n[star]\nspectral_type = \"K3\"\ninsolation = 0.504\n"
+                                                        "[body]\nradius_km = 6101\ngravity = 6.13\nage_gyr = 7.6\nrotation_hours = 12.5\nobliquity_deg = 6.2\n"
+                                                        "[composition]\natmosphere_bar = 0.052\natmosphere = \"n2\"\nwater = 0.0742\ncrust_iron = 18\n", "dusty"), n);
+    double all = 0, filmed = 0, icy = 0, low = 0, low_icy = 0;
+    std::vector<double> redness;
+    each_texel(n, [&](std::size_t t, const Vec3 &d, double a) {
+        const double ice = w.detail[t * 4 + 2];
+        all += a, icy += a * ice, filmed += ice > 0.15 && ice < 0.6 ? a : 0;
+        if (std::abs(lat_deg(d)) < 25)
+            low += a, low_icy += a * ice, redness.push_back(w.albedo[t * 4] / w.albedo[t * 4 + 2]);
+    });
+    std::sort(redness.begin(), redness.end());
+    std::fprintf(stderr, "scarce_snow: ice %.2f, under 25 degrees %.2f; %.2f of it a film; red over blue there %.2f\n", icy / all, low_icy / low,
+                 filmed / all, redness[redness.size() / 2]);
+    CHECK(filmed / all < 0.25);
+    CHECK(icy / all > 0.03 && low_icy / low < 0.5 * icy / all);
+    CHECK(redness[redness.size() / 2] > 1.35);   // its rusty dust, seen
+}
+
 // crust_has_relief: rafts of crust on a melt stand at their own heights, with
 // ridges where they were pushed together; and what the vents threw out and the
 // melt boiled off lies pale on the ground that has stayed solid longest.
@@ -1119,6 +1157,8 @@ int main(int argc, char **argv)
         paterae();
     if (on("lava"))
         lava(*device, worlds);
+    if (on("scarce_snow"))
+        scarce_snow(*device);
     if (on("lava_crust"))
         lava_crust(*device, worlds);
     if (on("weather"))

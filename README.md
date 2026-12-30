@@ -9,10 +9,34 @@ warmth, composition, age -- and comes out as the maps a physically based rendere
 draws a planet with: albedo, normal, height, ORM, emission, a cloud layer, detail
 tiles and a ring texture.
 
-> **Status: kick-start.** The pipeline runs end to end on the GPU but bakes only
-> a smooth grey world: no layers yet. See `PRINCIPLES.md`, `DESIGN.md` and
-> `ROADMAP.md`. The models it starts from were developed and judged blind in
-> `fluid_advect`.
+> **Status: works, unfinished.** All its kinds of world bake end to end on the GPU,
+> from a physical description or from a seed alone. What is still weak is listed in
+> `ROADMAP.md`; `PRINCIPLES.md` and `DESIGN.md` say how it is meant to work.
+
+## A world in three commands
+
+```sh
+build/ecumene draw 17 -o my_world.toml        # a whole world from a seed: star, body, composition
+build/ecumene derive my_world.toml            # what that implies: temperatures, climate, craters, clouds
+build/ecumene bake my_world.toml --size 512 --glb -o out/my_world
+```
+
+The last writes cube faces and flat maps, a `_world.json` that says how each is
+stored, and the planet as one `.glb` file that Blender, Godot, Unity and Unreal
+(with their glTF importers) are meant to open; only Blender has been tried. To see it at once:
+
+```sh
+python3 tools/sheet.py --help                 # contact sheets of lit globes (needs numpy and Pillow)
+```
+
+`worlds/` holds real bodies (`rocky/`, `giants/`) and invented ones (`catalogue/`:
+ocean, jungle, desert, snowball, lava, eyeball worlds, a hot Jupiter). To make your
+own, `ecumene presets` lists starting points, `docs/parameters.md` every key, and
+`ecumene sweep` shows what one key does. `--profile` writes the maps under another
+engine's names and layout (`profiles/`).
+
+The height map casts no shadows by itself, and at the edge of night a planet looks
+flat without them: use it in your shader if you can (`docs/conventions.md`).
 
 ## Building
 

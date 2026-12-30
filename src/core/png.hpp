@@ -15,4 +15,10 @@ void write_png16(const std::string &path, int width, int height, int channels, c
 // The same file, in memory.
 std::vector<uint8_t> encode_png8(int width, int height, int channels, const std::vector<uint8_t> &pixels);
 
+// A unit normal as 8-bit RGB, n * 0.5 + 0.5. A step of 8 bits is 0.45 degrees,
+// steeper than most of a gentle world, so what lies between two steps is spread
+// over neighbouring texels (`x`, `y`: this one's place) and their mean is right.
+// Level ground stays level: a still sea has no grain.
+void normal_bytes(const double *n, int x, int y, uint8_t *rgb);
+
 }   // namespace ecumene

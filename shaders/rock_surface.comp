@@ -293,8 +293,9 @@ vec3 climate_colour(vec3 d, uint i, float grain, float steep)
     vec3 sands = mix(mix(vec3(0.50, 0.385, 0.225), vec3(0.45, 0.27, 0.13), smooth01(0.3 + 1.2 * s1)), vec3(0.115, 0.10, 0.09), blown.z);
     soil = mix(soil, sands, blown.x);
     desert_rock *= 1.0 - blown.x;
+    float thaws = smooth01(((uModel > 0.5 ? uLifeK : uTmean) - 240.0) / 15.0);   // no peat where the ground never thaws: only dust and stones
     vec3 tundra_bare = vec3(0.168, 0.162, 0.132);   // cold rocky lichen/peat tundra, not tan desert
-    vec3 bare = mix(tundra_bare, soil, smooth01((T - 270.0) / 14.0)) * mix(uSoilTone, min(uSoilTone, 1.0), desert_rock);   // a bright world's soils are pale; its lava is as dark as any
+    vec3 bare = mix(tundra_bare, soil, max(smooth01((T - 270.0) / 14.0), 1.0 - thaws)) * mix(uSoilTone, min(uSoilTone, 1.0), desert_rock);   // a bright world's soils are pale; its lava is as dark as any
     if (uMethane > 0.5) {
         // The bedrock is water ice, dirty, under organics fallen from the haze:
         // Titan's dark dunes and paler uplands (~0.1 and ~0.25).
@@ -384,6 +385,14 @@ vec3 climate_colour(vec3 d, uint i, float grain, float steep)
         // Frost on the nights of a long day pales what grows.
         float frost = smooth01((263.0 - (T - 0.5 * uDailySwing)) / 6.0) * (1.0 - snow);
         land = mix(land, vec3(0.62, 0.62, 0.60), 0.35 * frost * veg);
+    }
+    if (uClimate < 1.0) {
+        // Where water is scarce there isn't snow for all that is cold enough: it
+        // leaves the milder ground, a little every summer, for the coldest, and
+        // lies there whole (Mars's ice is in its caps, not a film over the planet).
+        float colder = ((uModel > 0.5 ? uLifeK : uTmean) - T) / 25.0 + 0.35 * fbm(d + vec3(7.1), 5.0, 7, 0.62);
+        float gathered = smooth01((colder - mix(1.1, -1.2, uClimate)) / 0.3 + 0.5);
+        snow *= mix(gathered, 1.0, smooth01((uClimate - 0.7) / 0.3));
     }
     land = mix(land, vec3(0.95, 0.96, 0.97) * uIceTone, snow);
     // Fertile coastal delta marshland: deeper emerald-olive silt flats right at river mouths.
@@ -796,7 +805,9 @@ vec3 albedo(vec3 d, uint i, float steep)
     }
     if (uClimate > 0.0) {
         vec3 there = climate_colour(d, i, grain, steep);
-        g_wet = mix(uClimate, max(uClimate, lying()), g_sea * (1.0 - min(1.6 * uDust, 1.0) * g_sea_ice));   // a frozen one is soon under what dust there is
+// A frozen sea is soon under what dust there is, swept clear here and there.
+        float buried = g_sea * g_sea_ice * smooth01(1.6 * uDust - 0.15 + 0.9 * fbm(d + vec3(3.9), 7.0, 7, 0.62)) * smooth01(uDust / 0.1);
+        g_wet = mix(uClimate, max(uClimate, lying()), max(g_snow * (1.0 - g_sea), g_sea)) * (1.0 - buried);
         // Dry or not, ground under air has weathered to soil, where no dust or
         // salt hides it and it isn't an airless world's grey rock (Mars's air,
         // 0.006 bar, is next to none).

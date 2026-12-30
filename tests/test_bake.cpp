@@ -11,6 +11,7 @@
 #include "core/bake.hpp"
 #include "core/cube.hpp"
 #include "core/outputs.hpp"
+#include "core/png.hpp"
 #include "core/profile.hpp"
 
 using namespace ecumene;
@@ -70,6 +71,27 @@ int main()
     for (const auto &f : files)
         CHECK(std::filesystem::file_size(f) > 0);
     std::filesystem::remove_all(dir);
+
+    // gentle_slopes_kept: slopes under 8 bits' step come out right over a few texels,
+    // and level ground has no grain.
+    for (const double tilt : {0.0005, 0.002, -0.003, 0.05}) {
+        const double at[3] = {tilt, -tilt, std::sqrt(1 - 2 * tilt * tilt)};
+        double sum[2] = {0, 0};
+        for (int y = 0; y < 16; y++)
+            for (int x = 0; x < 16; x++) {
+                uint8_t px[3];
+                normal_bytes(at, x + 37, y + 91, px);
+                sum[0] += px[0] / 127.5 - 1, sum[1] += px[1] / 127.5 - 1;
+                CHECK(px[2] >= 253);
+            }
+        CHECK(std::abs(sum[0] / 256 - tilt) < 0.0005 && std::abs(sum[1] / 256 + tilt) < 0.0005);
+    }
+    for (int x = 0; x < 64; x++) {
+        const double flat[3] = {0, 0, 1};
+        uint8_t px[3];
+        normal_bytes(flat, x, 3 * x, px);
+        CHECK(px[0] == 128 && px[1] == 128 && px[2] == 255);
+    }
 
     // glow_16_bits: a glow 20000 times fainter than the brightest beside it still
     // shows (8 bits lost it), and the description says how it is held.

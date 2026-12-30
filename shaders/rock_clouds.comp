@@ -47,6 +47,22 @@ layout(set = 2, binding = 1) uniform Clouds {
     float uRain;      // the model's mean rain over the whole world, as the table's (1: the equator's 2 m a year; Earth's mean ~0.41)
 };
 
+// Cloud's own detail from `f` to a radian down to the texel, each octave 0.79 of the
+// last: cloud water's variance falls as k^-5/3 from 100 km or more down to ~200 m
+// (Cahalan and Snider 1989), slower than the ground's, so cloud looks crisp from orbit.
+float billows(vec3 d, float f)
+{
+    float s = 0.0, amp = 1.0, whole = 0.0, finest = float(size) / 0.6;   // the lattice's own smoothing takes the last octave
+    for (int o = 0; o < 9; o++, f *= 2.03, amp *= 0.79) {
+        float seen = smooth01((finest / f - 0.7) / 0.6);
+        if (seen <= 0.0)
+            break;
+        s += seen * amp * noise_at(d, f, 5.1 * float(o));
+        whole += amp * amp;
+    }
+    return s / sqrt(max(whole, 1.0));
+}
+
 // A cloud's cover from how far the air there is past saturation, x (0: none;
 // ~1 the deepest). Its water, and so its optical depth, grows steeply with x
 // (thin sheets are many, thick towers few); what it turns back goes as
@@ -54,8 +70,12 @@ layout(set = 2, binding = 1) uniform Clouds {
 // Its lumps are finer than its shape: cells, streets, billows.
 float cloud_cover(vec3 d, float x)
 {
-    float lumps = exp(0.55 * fbm(d + vec3(9.1), 19.0, 4, 0.62));
-    float tau = 75.0 * pow(max(x, 0.0), 1.8) * lumps;
+    if (x < -0.4)
+        return 0.0;
+    float fine = billows(d + vec3(9.1), 19.0);
+    float lumps = exp(0.35 * fine);
+    x += 0.16 * fine;   // its edges are ragged at every scale too
+    float tau = 64.0 * pow(max(x, 0.0), 1.8) * lumps;
     return tau / (tau + 13.0);
 }
 

@@ -79,7 +79,7 @@ and for engines that want it; the cube faces are the primary output.
 | Map | PNG | EXR | Values |
 |---|---|---|---|
 | `albedo` | 8-bit sRGB RGB | linear RGB | Diffuse reflectance, no lighting or occlusion baked in |
-| `normal` | 8-bit RGB, `n * 0.5 + 0.5` | linear XYZ in [-1, 1] | Tangent space, see below |
+| `normal` | 8-bit RGB, `n * 0.5 + 0.5`, dithered: a step is 0.45 degrees, so gentler slopes are spread over neighbouring texels (level ground has no grain) | linear XYZ in [-1, 1] | Tangent space, see below |
 | `height` | 16-bit grey | linear Y, metres | PNG: `min_m + v / 65535 * (max_m - min_m)`, the range in `_world.json` |
 | `orm` | 8-bit linear RGB | linear RGB | R occlusion, G roughness, B metallic |
 | `coat` | 8-bit linear RGBA | linear RGBA | Optional, only where something is glossy: a smooth clear layer over the ground, as glTF's `KHR_materials_clearcoat` and `_iridescence` (and SNIS's `u_ExtMap`) hold it. R clear coat (clear ice, lava glass, standing water in rivers and marsh), G the coat's roughness, B iridescence (0 unless `rock.film` is set), A the film's thickness, micrometres. Open sea has none: its surface is its own, in `orm` |
@@ -132,7 +132,10 @@ become an export option when an engine asks for them.
 
 **Height** is relative to the world's mean radius, in metres, positive outward. The
 normals are made from it, so an engine without height or displacement loses only the
-parallax.
+parallax and the shadows. Those are the engine's to cast: near the terminator a hill's
+shadow is many times its height, and normals alone leave the ground there evenly dim.
+Marching the height map a few steps toward the star does it (`tools/globe.py`, `sunlit()`);
+over seas take the sea's level.
 
 ## One file
 

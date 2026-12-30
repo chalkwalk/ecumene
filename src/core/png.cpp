@@ -1,6 +1,7 @@
 #include "core/png.hpp"
 
 #include <algorithm>
+#include <cmath>
 #include <cstdlib>
 #include <fstream>
 #include <stdexcept>
@@ -128,6 +129,17 @@ void write_png16(const std::string &path, int width, int height, int channels, c
         be[2 * i + 1] = static_cast<uint8_t>(pixels[i] & 0xff);
     }
     write(path, width, height, channels, 16, be.data());
+}
+
+void normal_bytes(const double *n, int x, int y, uint8_t *rgb)
+{
+    const bool level = std::abs(n[0]) < 1e-5 && std::abs(n[1]) < 1e-5;
+    for (int c = 0; c < 3; c++) {
+        // Interleaved gradient noise (Jimenez 2014): any few neighbours cover 0 to 1 evenly.
+        const double at = 0.06711056 * (x + 47.0 * c) + 0.00583715 * (y + 17.0 * c), wave = 52.9829189 * (at - std::floor(at));
+        const double within = level || c == 2 ? 0.5 : wave - std::floor(wave);
+        rgb[c] = uint8_t(std::clamp(std::floor((n[c] * 0.5 + 0.5) * 255 + within), 0.0, 255.0));
+    }
 }
 
 }   // namespace ecumene

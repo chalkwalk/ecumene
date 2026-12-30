@@ -94,9 +94,15 @@ void write_png_image(const std::string &path, const MapSpec &m, const BakedWorld
         write_png16(path, width, height, m.channels, px);
     } else {
         std::vector<uint8_t> px(n * m.channels);
-        for (std::size_t i = 0; i < n; ++i)
+        for (std::size_t i = 0; i < n; ++i) {
+            if (m.data == &BakedWorld::normal) {
+                const double at[3] = {texels[4 * i], texels[4 * i + 1], texels[4 * i + 2]};
+                normal_bytes(at, int(i % std::size_t(width)), int(i / std::size_t(width)), &px[i * 3]);
+                continue;
+            }
             for (int c = 0; c < m.channels; ++c)
                 px[i * m.channels + c] = static_cast<uint8_t>(std::lround(held(i, c) * 255.0));
+        }
         write_png8(path, width, height, m.channels, px);
     }
 }

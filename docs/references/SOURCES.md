@@ -85,6 +85,9 @@ and summaries, not in full, except where a figure is given.
 - Yang, J. et al. (2014). Strong dependence of the inner edge of the habitable zone on
   planetary rotation rate (arXiv:1404.4992). Slow spinners are shaded by their noon clouds.
   Read as a summary: the factor, 1.6 at two months a turn, is ours.
+- Cahalan, R. F. and Snider, J. B. (1989). Marine stratocumulus structure. *Remote Sensing of
+  Environment* 28, 95-107. Liquid water's spectrum falls as k^-5/3, unbroken to 100 km; Landsat's
+  brightness likewise down to ~200 m, then as k^-3. Read as a summary (ntrs.nasa.gov/citations/19900028054).
 - Turbet, M. et al. (2021). Day-night cloud asymmetry prevents early oceans on Venus but not
   on Earth. *Nature* 598, 276-280 (arXiv:2110.08801). Under steam, cloud gathers on the
   night side and the day side clears. Read as a summary.

@@ -184,9 +184,8 @@ std::vector<std::string> write_snis(const World &given, const BakedWorld &b, con
                 Vec3 bt = cross(g, t);
                 if (dot(bt, ba) < 0)
                     bt = scaled(bt, -1);
-                normal[k * 3 + 0] = byte(dot(ng, t) * 0.5 + 0.5);
-                normal[k * 3 + 1] = byte(dot(ng, bt) * 0.5 + 0.5);
-                normal[k * 3 + 2] = byte(dot(ng, g) * 0.5 + 0.5);
+                const double nt[3] = {dot(ng, t), dot(ng, bt), dot(ng, g)};
+                normal_bytes(nt, i, j, &normal[k * 3]);
 
                 float o[4];
                 sample_map(b.orm, n, e.x, e.y, e.z, o);

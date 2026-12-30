@@ -373,7 +373,16 @@ it again, and in the lee of what stands up; dark sand gathers in hollows; slopes
 shed both; the great winds favour some regions. **Lava** of the last few hundred
 Myr runs down from the volcanoes and from fissures, as many flows as the world's
 heat makes (its cube), later ones round earlier; on a hot young lid it is the
-whole surface.
+whole surface. Each runs in fingers from its vent down the steepest way, and what
+they can't carry ponds, so every eruption lays all its lava.
+
+**Crust on a melt** (ground past ~1150 K, `rock_surface.comp`) is rafts, great and
+small. A raft stands as high as it is thick and shines as warm as it is young; gaps
+between rafts that still move are open cracks, and where the crust has been pushed
+together they have closed under ridges. Volcanoes stand over the hottest melt, their
+ash thrown as far as gas boiling into no air throws it (v^2 / g, v 1.2 to 2 km/s).
+What the melt boils off settles, pale, on the crust that has stood still and coolest
+longest. The ridges' height and the share of pale ground are ours.
 
 ### 6.2 Water and climate
 
@@ -383,6 +392,12 @@ whole surface.
   warm and starved, greener where cold or fed by upwelling), not its floor's. Waves
   plane the rims of craters that struck the sea and, where no plates rebuild them,
   any islet in deep water but a volcano.
+- **Dry ground under air is soil**, however little water the world has: sand, red
+  earth or dark rock from ~0.3 bar; airless ground stays grey. Under ~240 K, where
+  nothing thaws, it is dust and stones and never peat.
+- **Scarce water gathers.** On a nearly dry world snow lies whole on the coldest ground
+  and nowhere else, as Mars's does, never as a film over everything; a frozen sea is
+  buried in patches under what dust there is.
 - **Sea level** falls by the water the climate locks in land ice (ice sheets by
   Nye's profile, reaching past the snow line as far as their snow can feed the melting
   edge), and the model runs again on the coasts that exposes.
@@ -431,7 +446,9 @@ whole surface.
   0 C, crusts below -20 C), but it needs liquid water and covers the ground by
   how warm the summer is (the Arctic's CAVM subzones), which no adapting changes.
 - **Clouds and storms** from the climate: cover is tau / (tau + 13) of a steeply
-  varying optical depth, so most cloud is part-clear, under thin cirrus. How
+  varying optical depth, so most cloud is part-clear, under thin cirrus. Its detail runs
+  down to the texel, each octave 0.79 of the last (the k^-5/3 of real cloud fields),
+  which is what makes it crisp. How
   much a belt has follows the model's rain; where in it the cloud lies is one
   moment of simulated weather (`src/rock/weather.*`): the giants' vorticity
   solver, with this world's trades, westerlies, spin and eddy size, carries

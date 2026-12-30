@@ -139,23 +139,23 @@ std::string disc(Glb &g, double inner, double outer)
     return o.str();
 }
 
-// A map as an image of the file; `pixel` turns a texel's four floats into bytes.
+// A map as an image of the file; `pixel` turns a texel's four floats into bytes (and is told its place).
 template <class F> int picture(Glb &g, const std::vector<float> &map, int size, int channels, F &&pixel)
 {
     const int w = 4 * size, h = 2 * size;
     const std::vector<float> wide = equirect_of(map, size, w, h);
     std::vector<uint8_t> px(std::size_t(w) * std::size_t(h * channels));
     for (std::size_t t = 0; t < wide.size() / 4; t++)
-        pixel(&wide[t * 4], &px[t * std::size_t(channels)]);
+        pixel(&wide[t * 4], &px[t * std::size_t(channels)], int(t) % w, int(t) / w);
     return g.image(w, h, channels, px);
 }
 
 int normals(Glb &g, const std::vector<float> &map, int size)
 {
-    return picture(g, map, size, 3, [](const float *v, uint8_t *o) {
+    return picture(g, map, size, 3, [](const float *v, uint8_t *o, int x, int y) {
         const double len = std::max(std::sqrt(double(v[0] * v[0] + v[1] * v[1] + v[2] * v[2])), 1e-6);   // resampling shortens them
-        for (int c = 0; c < 3; c++)
-            o[c] = byte(v[c] / len * 0.5 + 0.5);
+        const double n[3] = {v[0] / len, v[1] / len, v[2] / len};
+        normal_bytes(n, x, y, o);
     });
 }
 
@@ -167,7 +167,7 @@ void emission(Glb &g, const std::vector<float> &map, int size, std::ostringstrea
         top = std::max({top, double(map[t]), double(map[t + 1]), double(map[t + 2])});
     if (top <= 0)
         return;
-    const int i = picture(g, map, size, 3, [top](const float *v, uint8_t *o) {
+    const int i = picture(g, map, size, 3, [top](const float *v, uint8_t *o, int, int) {
         for (int c = 0; c < 3; c++)
             o[c] = byte(srgb(v[c] / top));
     });
@@ -205,11 +205,11 @@ std::vector<uint8_t> make_glb(const World &world, const BakedWorld &b)
     {
         std::ostringstream m;
         std::string ext;
-        const int colour = picture(g, b.albedo, b.size, 3, [](const float *v, uint8_t *o) {
+        const int colour = picture(g, b.albedo, b.size, 3, [](const float *v, uint8_t *o, int, int) {
             for (int c = 0; c < 3; c++)
                 o[c] = byte(srgb(v[c]));
         });
-        const int orm = picture(g, b.orm, b.size, 3, [](const float *v, uint8_t *o) {
+        const int orm = picture(g, b.orm, b.size, 3, [](const float *v, uint8_t *o, int, int) {
             for (int c = 0; c < 3; c++)
                 o[c] = byte(v[c]);
         });
@@ -222,7 +222,7 @@ std::vector<uint8_t> make_glb(const World &world, const BakedWorld &b)
             for (std::size_t t = 0; t < b.coat.size(); t += 4)
                 coat = coat || b.coat[t] > 0.01f, film = film || b.coat[t + 2] > 0.01f;
             if (coat) {
-                const std::string t = tex(picture(g, b.coat, b.size, 3, [](const float *v, uint8_t *o) {
+                const std::string t = tex(picture(g, b.coat, b.size, 3, [](const float *v, uint8_t *o, int, int) {
                     o[0] = byte(v[0]), o[1] = byte(v[1]), o[2] = 0;
                 }));
                 ext += (ext.empty() ? "" : ", ") + std::string("\"KHR_materials_clearcoat\": {\"clearcoatFactor\": 1, \"clearcoatTexture\": ") + t +
@@ -230,7 +230,7 @@ std::vector<uint8_t> make_glb(const World &world, const BakedWorld &b)
                 g.coat = true;
             }
             if (film) {
-                const std::string t = tex(picture(g, b.coat, b.size, 3, [](const float *v, uint8_t *o) {
+                const std::string t = tex(picture(g, b.coat, b.size, 3, [](const float *v, uint8_t *o, int, int) {
                     o[0] = byte(v[2]), o[1] = byte(v[3]), o[2] = 0;
                 }));
                 ext += (ext.empty() ? "" : ", ") + std::string("\"KHR_materials_iridescence\": {\"iridescenceFactor\": 1, \"iridescenceIor\": 1.33, \"iridescenceTexture\": ") + t +
@@ -246,7 +246,7 @@ std::vector<uint8_t> make_glb(const World &world, const BakedWorld &b)
     auto shell = [&](const char *name, double r, const std::vector<float> &rgba, int size, const BakedWorld *from) {
         std::ostringstream m;
         std::string ext;
-        const int i = picture(g, rgba, size, 4, [](const float *v, uint8_t *o) {
+        const int i = picture(g, rgba, size, 4, [](const float *v, uint8_t *o, int, int) {
             for (int c = 0; c < 3; c++)
                 o[c] = byte(srgb(v[c]));
             o[3] = byte(v[3]);
