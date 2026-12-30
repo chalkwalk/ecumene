@@ -76,3 +76,26 @@ at 1024.
   differ (`PRINCIPLES §6`).
 - Seen close up, valleys still run along the grid's axes (steepest descent on a square
   grid): the next thing to fix.
+
+## After finer relief, and rivers kept in grade (2026-12-30)
+
+Land was too smooth at 20 to 40 km, so the finer levels were given ranges and longer
+valleys (`DESIGN.md`, 6.1). Measured 2048 wide, at the bakes' own texels: 1024 averages
+away valleys a texel or two wide.
+
+| Map | tau | concavity | rough | flat |
+|---|---|---|---|---|
+| ETOPO 2022 | 0.627 | 0.380 | 0.472 | 0.070 |
+| ETOPO 2022, within 60 degrees | 0.625 | 0.337 | 0.476 | 0.054 |
+| `twins/earth_twin` before | 0.587 | 0.299 | 0.608 | 0.009 |
+| finer relief, means put back at the end | 0.722 | 0.046 | 0.488 | 0.034 |
+| finer relief, means held as it runs | 0.709 | 0.375 | 0.491 | 0.024 |
+
+**What this says:**
+- `rough` is Earth's now; `flat` is nearer, still half of Earth's.
+- Means put back at a stroke bent the largest rivers out of grade: slopes of 1.81, 0.72
+  and 1.48 m/km in the largest of three worlds, 0.24, 0.24 and 0.73 with them held as the
+  history runs. Smaller rivers were in grade both ways, and so were the bare histories of
+  `test_landscape`: no test catches this, only this measure on whole bakes.
+- `concavity` weighs every bin of area alike, and the last may hold a dozen texels: weighed
+  by their number, the three Earth twin rows read 0.351, 0.273 and 0.392, ETOPO 0.329.

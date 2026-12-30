@@ -273,12 +273,20 @@ erosion, dust and ice.
   - a closed crater holds a lake to its spill point where its band's rain beats
     open water's evaporation.
 - **Volcanism**: shields, calderas and plume deposits (Io); flood lavas.
+- **Lava plains** roll in low swells and buckle into wrinkle ridges some 150 m high, 0.3
+  degrees over a few km, as LOLA measures the maria (`rock_crust.comp`).
+- **Io's plumes** drop dark ash about a vent and pale frost in a ring 100 to 300 km out,
+  where the gas comes down (`stamps.cpp`, `calderas`).
 - **Ice shells**: crack networks and chaos terrain (Europa); convection cells in
   nitrogen ice (Pluto's Sputnik Planitia).
 - **Plates and rivers in time** (2026-11-23, `src/rock/plates.cpp`,
   `landscape.cpp`, `history.cpp`; the design is
   `docs/superpowers/specs/2026-11-23-worlds-with-history-design.md`):
-  - seeded plates carry a fractal field of continental crust;
+  - seeded plates carry a fractal field of continental crust, each octave 0.68 of the last:
+    halving them gave coasts smoother than Earth's at every size (a fractal dimension of
+    1.1 against 1.25);
+  - a plate's edge kinks at every size from 1000 km down, as cracks follow what is weak,
+    and each plate is one piece;
   - each boundary raises a belt in its own window of 200 Myr, so old worn ranges sit
     beside young ones; the uplift bends over about 100 km, so it never jumps where a
     place's nearest boundary changes;
@@ -294,15 +302,20 @@ erosion, dust and ice.
     world with the water that made them.
 
   Nothing in it may follow the grid (2026-11-24, `out/gallery/grid-bias.md` and
-  `grid-fixed.md`). A boundary's direction is the gradient of the field that chose
-  between its two plates, fitted over a texel's neighbours, so how fast it closes or
-  opens changes along it only as the boundary bends; taken from the neighbours across a
-  staircase, it flipped texel to texel and striped the belts. Each octave of the value
+  `grid-fixed.md`). A boundary's direction is that of its edge averaged over about
+  650 km, so how fast it closes or opens changes along it only as the boundary bends.
+  Taken from the neighbours across a staircase, it flipped texel to texel and striped the
+  belts; from the bends that chose the plates, it flipped wherever they folded back
+  (2026-12-30). What kind of belt it raises goes by the crust averaged over 200 km, not by
+  each bay. Each octave of the value
   noise behind continents and plate outlines reads its lattice through its own seeded
   rotation, so its slight grain along the lattice's axes lies along none of the grid's.
 
   It runs on a fixed grid of 256 a face, then each doubling to the output (the last
-  landing on the output's size) adds what lies below that grid's texel. Rivers are found
+  landing on the output's size) adds ranges and valleys of its own size, and holds the
+  history's mean over four of its texels, by uplift as it runs, so rivers stay in grade. (Over one, it undid relief 20 to 40 km wide; land
+  was as smooth at 20 km as at 80, where Earth's is 2.5 times as steep.) There a belt
+  rises as ranges 25 to 80 km apart along the plate's edge, not one swell. Rivers are found
   again on the final height. Giant shields (Tharsis) and the canyons cracked off their
   bulge need a lid that stays put, so a world with plates derives none (lid
   basements, below).
@@ -472,6 +485,9 @@ population of vortices, outbreaks and wave trains, carrying tracers that become
 cloud colour and optical depth.
 
 - For **giants** it is the visible surface: the bands and storms.
+  An ice giant colder than about 90 K and stirred from inside, as Neptune is and Uranus
+  is hardly, has white methane clouds over its deck: threads along its latitudes,
+  gathered in a few belts (`look.cpp`, `methane_streaks`).
 - For **terrestrial worlds** it draws the cloud layer and dust storms, carried
   along winds set by the climate layer.
 - For **hot, tidally locked giants**, the flow is day-to-night rather than banded.

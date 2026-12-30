@@ -65,7 +65,7 @@ uint64_t fnv(const std::vector<float> &v, uint64_t h = 1469598103934665603ull)
 }
 
 // The Moon at 96 before the climate stage (no water: untouched by it).
-constexpr uint64_t CLIMATE_OFF_GOLDEN = 0x5dda297351ff2deeull;   // worn-out craters under the counted ones, their new shapes, lava in basins alone (2026-12-29; was 0x04db1102a2d32f60): airless ground reddens (albedo only; was 0x60cc514ff4564189: the caps' code moved the albedo's rounding (4e-7 of it; was 0x635ccc86d2882acf: maria by batches, at one level against the ground (was 0x009c26d2cc3f7ee9: impacts in time, Task 6: gardening by size, craters to a texel (Task 4: 0xc569f4b01db4fad5; Task 2: 0xdd39aacf2649051e; was 0x4faec2bed5e31d3a))))
+constexpr uint64_t CLIMATE_OFF_GOLDEN = 0x98b205f60cad6555ull;   // its maria roll and buckle (2026-12-30; was 0x5dda297351ff2dee): worn-out craters under the counted ones, their new shapes, lava in basins alone (2026-12-29; was 0x04db1102a2d32f60): airless ground reddens (albedo only; was 0x60cc514ff4564189: the caps' code moved the albedo's rounding (4e-7 of it; was 0x635ccc86d2882acf: maria by batches, at one level against the ground (was 0x009c26d2cc3f7ee9: impacts in time, Task 6: gardening by size, craters to a texel (Task 4: 0xc569f4b01db4fad5; Task 2: 0xdd39aacf2649051e; was 0x4faec2bed5e31d3a))))
 
 // The mean luminance of the land texels mostly under plants (grass and forest).
 double plant_luminance(const BakedWorld &w)

@@ -497,11 +497,11 @@ std::vector<Vent> calderas(Fields &f, int count, StampRandom &rng)
                 f.marks[t * 4 + 3] = float(std::max(double(f.marks[t * 4 + 3]), shade));
             },
             2.4 * a);
-        if (kind < 0.6 && rng.uniform() < 0.22) {
+        if (kind < 0.6 && rng.uniform() < 0.08) {
             // A plume: its ash falls thickest close in; its gas goes further, and
             // freezes as pale frost where the umbrella comes down, a ring of it.
             // How far goes by its gas, not its caldera: Io's rings lie 100 to 300 km out.
-            const double r = 0.028 * std::exp(0.45 * rng.normal()), much = uniform(rng, 0.45, 1.0);
+            const double r = 0.025 * std::exp(0.45 * rng.normal()), much = uniform(rng, 0.45, 1.0);
             const double lands = r * uniform(rng, 1.7, 2.3), width = 0.75 * r;
             stamp(
                 f, c, a,
@@ -516,8 +516,9 @@ std::vector<Vent> calderas(Fields &f, int count, StampRandom &rng)
                 4.0 * r);
         }
         const double thrown = rng.uniform();
-        if (thrown < 0.075) {
-            const bool red = thrown < 0.035;
+        // How often by what they cover of Io: red 0.086, white 0.069, dark 0.006 (Williams et al. 2011).
+        if (thrown < 0.085) {
+            const bool red = thrown < 0.055;
             const double r = red ? uniform(rng, 0.08, 0.22) : uniform(rng, 0.05, 0.16);
             const double width = r * (red ? uniform(rng, 0.18, 0.42) : uniform(rng, 0.5, 0.9)), much = uniform(rng, 0.35, 1.0);
             stamp(

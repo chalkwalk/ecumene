@@ -453,7 +453,7 @@ void plumes()
     rock::StampRandom rng;
     rng.uniform = [&] { return ((state = state * 1103515245u + 12345u) >> 8 & 0xffff) / 65536.0; };
     rng.normal = [&] { double sum = -6; for (int k = 0; k < 12; k++) sum += rng.uniform(); return sum; };
-    const std::vector<rock::Vent> vents = rock::calderas(f, 60, rng);
+    const std::vector<rock::Vent> vents = rock::calderas(f, 200, rng);
     int ashy = 0, ringed = 0;
     for (const rock::Vent &v : vents) {
         std::vector<double> frost(40, 0), dark(40, 0), count(40, 0);   // by distance, in hundredths of a radian
@@ -471,7 +471,7 @@ void plumes()
         ringed += frost[at] > 0.2 && frost[at] > 1.5 * frost[0] && dark[at] < 0.5 * dark[1];
     }
     std::fprintf(stderr, "plumes: of %zu vents %d lie in ash, %d of those in a ring of frost\n", vents.size(), ashy, ringed);
-    CHECK(ashy >= 4 && ashy <= 20);
+    CHECK(ashy >= 4 && ashy <= 30);
     CHECK(ringed >= 0.7 * ashy);
 }
 
@@ -693,33 +693,36 @@ void lava(Device &device, const std::string &worlds)
 // olive or yellow, and fallout lies about some (Galileo's colour mosaic).
 void paterae()
 {
-    rock::Fields f;
-    f.n = 256;
-    const std::size_t T = std::size_t(6) * 256 * 256;
-    f.height.assign(T, 0.0f), f.marks.assign(T * 4, 0.0f), f.more.assign(T * 4, 0.0f);
-    unsigned state = 7;
-    rock::StampRandom rng;
-    rng.uniform = [&] { return ((state = state * 1103515245u + 12345u) >> 8 & 0xffff) / 65536.0; };
-    rng.normal = [&] { double s = -6; for (int k = 0; k < 12; k++) s += rng.uniform(); return s; };
-    const std::vector<rock::Vent> v = rock::calderas(f, 425, rng);
     int black = 0, middling = 0, pale = 0;
-    for (const rock::Vent &p : v) {
-        const FacePoint q = cube_face_point(p.c);
-        const std::size_t t = (std::size_t(q.face) * 256 + std::size_t(std::min(255.0, (q.b * 0.5 + 0.5) * 256))) * 256 + std::size_t(std::min(255.0, (q.a * 0.5 + 0.5) * 256));
-        const float pit = f.marks[t * 4 + 3];
-        (pit > 0.8f ? black : pit > 0.45f ? middling : pale)++;
-    }
     double floors = 0, smudged = 0, red = 0, white = 0, sphere = 0;
-    each_texel(256, [&](std::size_t t, const Vec3 &, double w) {
-        sphere += w, floors += f.marks[t * 4 + 3] > 0.15f ? w : 0, smudged += f.marks[t * 4 + 2] > 0.2f ? w : 0;
-        red += f.more[t * 4] > 0.3f ? w : 0, white += f.more[t * 4] < -0.3f ? w : 0;
-    });
+    for (unsigned seed : {7u, 8u, 9u, 10u}) {   // a few great plumes swing one world's shares
+        rock::Fields f;
+        f.n = 256;
+        const std::size_t T = std::size_t(6) * 256 * 256;
+        f.height.assign(T, 0.0f), f.marks.assign(T * 4, 0.0f), f.more.assign(T * 4, 0.0f);
+        unsigned state = seed * 7919;
+        rock::StampRandom rng;
+        rng.uniform = [&] { return ((state = state * 1103515245u + 12345u) >> 8 & 0xffff) / 65536.0; };
+        rng.normal = [&] { double s = -6; for (int k = 0; k < 12; k++) s += rng.uniform(); return s; };
+        const std::vector<rock::Vent> v = rock::calderas(f, 425, rng);
+        for (const rock::Vent &p : v) {
+            const FacePoint q = cube_face_point(p.c);
+            const std::size_t t = (std::size_t(q.face) * 256 + std::size_t(std::min(255.0, (q.b * 0.5 + 0.5) * 256))) * 256 + std::size_t(std::min(255.0, (q.a * 0.5 + 0.5) * 256));
+            const float pit = f.marks[t * 4 + 3];
+            (pit > 0.8f ? black : pit > 0.45f ? middling : pale)++;
+        }
+        each_texel(256, [&](std::size_t t, const Vec3 &, double w) {
+            sphere += w, floors += f.marks[t * 4 + 3] > 0.15f ? w : 0, smudged += f.marks[t * 4 + 2] > 0.2f ? w : 0;
+            red += f.more[t * 4] > 0.3f ? w : 0, white += f.more[t * 4] < -0.3f ? w : 0;
+        });
+    }
+    black /= 4, middling /= 4, pale /= 4;
     std::fprintf(stderr, "paterae: %d black, %d middling, %d pale; floors over %.3f, dark fallout %.3f, red %.3f, white %.3f\n", black, middling, pale,
                  floors / sphere, smudged / sphere, red / sphere, white / sphere);
     CHECK(black > 25 && middling > 120 && pale > 90);
     CHECK(floors / sphere > 0.012 && floors / sphere < 0.035);   // Io's: 0.025 (Williams et al. 2011)
-    CHECK(smudged / sphere > 0.002 && smudged / sphere < 0.03);   // 0.006
-    CHECK(red / sphere > 0.02 && red / sphere < 0.12 && white / sphere > 0.02 && white / sphere < 0.12);   // 0.086, 0.069
+    CHECK(smudged / sphere > 0.003 && smudged / sphere < 0.012);   // Io's: 0.006, and the next two 0.086 and 0.069 (Williams et al. 2011)
+    CHECK(red / sphere > 0.05 && red / sphere < 0.12 && white / sphere > 0.04 && white / sphere < 0.1);
 }
 
 double correlation(const std::vector<double> &x, const std::vector<double> &y)
@@ -1171,7 +1174,7 @@ int main(int argc, char **argv)
     if (on("mare"))
         mare();
     if (on("plumes"))
-        plumes();
+        paterae(), plumes();
     if (on("cracks"))
         cracks();
     std::unique_ptr<Device> device;
@@ -1191,8 +1194,6 @@ int main(int argc, char **argv)
         deep_sea(*device, worlds);
     if (on("salt"))
         salt(*device, worlds);
-    if (on("lava"))
-        paterae();
     if (on("lava"))
         lava(*device, worlds);
     if (on("scarce_snow"))
