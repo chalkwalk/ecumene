@@ -57,7 +57,7 @@ layout(set = 2, binding = 1) uniform Surface {
     float uDailySwing; // day to night at the equator, K
     float uLifeK;      // the world's mean temperature, which its life is tuned to (the model's)
     float uBoilK;      // water's boiling point at the surface; 0: no liquid at this pressure
-    float uGroundOnly; // 1: the dry ground alone, no ice, climate or heat (its mean sets uGround)
+    float uGroundOnly; // 1: the dry ground alone, no ice, climate or heat (its mean sets uGround); 2: the crust's relief on a melt, into the heights alone
     float uIceTone;    // snow's and ice's brightness (their albedo ~0.7)
     float uSheet;      // polar ice: its thickness 1 km in from its edge, km (rock_polar.glsl)
     float uPolarTurn;  // the angle its winds turn from downhill, radians
@@ -75,7 +75,7 @@ layout(set = 2, binding = 1) uniform Surface {
     float uMetal;      // share of the ground that is bare iron
     float uFilm;       // a thin film's strength
     float uSeaRough;   // the sea's roughness, from its waves
-    float uPadM;
+    float uCrustRelief;   // the height a crust's strength holds up, over that at Earth's gravity
 };
 
 float lat_of(vec3 d) { return degrees(asin(clamp(d.y, -1.0, 1.0))); }
@@ -483,6 +483,67 @@ vec3 raft_bend(vec3 d)
     vec3 b = 0.032 * vec3(fbm(d + vec3(1.7), 5.0, 6, 0.44), fbm(d + vec3(5.2), 5.0, 6, 0.44), fbm(d + vec3(9.1), 5.0, 6, 0.44));
     return b - dot(b, d) * d;   // along the ground alone: up and down would tilt an edge into a pool
 }
+// Where the melt below is hottest, 0 to 1, and where the crust over it has moved
+// lately: its cracks stand open there; elsewhere they are skinned over, and
+// rafts that were pushed together have closed.
+float melt_hot(vec3 d) { return smooth01(0.5 + 0.9 * fbm(d, 1.3, 5, 0.55)); }
+float raft_moved(vec3 d, float hot) { return smooth01(0.62 + 1.1 * fbm(d + vec3(3.3), 4.0, 5, 0.6) + 0.4 * (hot - 0.5)); }
+
+// Volcanoes over the hottest melt. x: the cone's height, km; y: how thick its
+// fallout lies, 0 to 1; z: how far into the lava lake at its top.
+// Gas that boils out of a melt into no air throws ash at 1 to 2 km/s, which
+// lands v^2 / g away: a round blanket, streaked, 80 to 400 km across on a big world.
+vec3 melt_vents(vec3 d)
+{
+    float f = 9.0, pull = 9.8 / max(uCrustRelief, 1e-3);   // m/s^2
+    vec3 p = d * f, sum = vec3(0.0);
+    ivec3 cell = ivec3(floor(p));
+    for (int z = -1; z <= 1; z++)
+        for (int y = -1; y <= 1; y++)
+            for (int x = -1; x <= 1; x++) {
+                ivec3 q = cell + ivec3(x, y, z);
+                uvec3 h = pcg3d(uvec3(q + 65536) + uvec3(4049u, 23u, 71u)), g = pcg3d(h);
+                vec3 seat = (vec3(q) + vec3(h & 0xffffu) / 65536.0) / f;
+                if (abs(length(seat) - 1.0) > 0.5 / f)   // one layer of cells, at the ground
+                    continue;
+                seat = normalize(seat);
+                float u = float(g.x & 0xffffu) / 65536.0, v = float(g.y & 0xffffu) / 65536.0;
+                float speed = 1.2 + 0.8 * u;   // km/s
+                float reach = min(1000.0 * speed * speed / pull, 0.8 / f * uR);   // km
+                float away = length(d - seat) * uR;
+                if (away > 1.2 * reach || v > 0.5 * melt_hot(seat))
+                    continue;
+                vec3 side = normalize(d - seat + vec3(1e-7));
+                float streak = 0.5 + 0.8 * fbm(side + 3.0 * seat, 2.5, 5, 0.6), s = away / reach;
+                float ragged = away * (1.0 + 0.5 * fbm(d + seat, 40.0, 4, 0.6));
+                float foot = mix(35.0, 90.0, u);   // km: a shield's, its flanks some 3 degrees
+                float cone = 0.05 * foot * pow(clamp(1.0 - ragged / foot, 0.0, 1.0), 1.3);
+                float lake = smooth01((0.16 * foot - ragged) / (0.05 * foot) + 0.5);
+                sum.x = max(sum.x, cone * (1.0 - 0.4 * lake));
+                sum.y = max(sum.y, clamp(exp(-2.0 * s * s) * (0.35 + 1.2 * streak), 0.0, 1.0) * (1.0 - smooth01((s - 0.9) / 0.3)));
+                sum.z = max(sum.z, lake);
+            }
+    return sum;
+}
+
+// The crust's own relief, km (at Earth's gravity: what holds it up is strength).
+// Thicker rafts float higher; where two were pushed together the edge is a ridge,
+// thrust up on one side, as Io's mountains are; the rest is slabs and swollen
+// flows, rougher where the crust has been broken.
+float crust_relief(vec3 d)
+{
+    vec3 bend = raft_bend(d);
+    vec2 great = rafts(d, 4.5, bend, 1u), small_ = rafts(d, 13.0, bend, 2u);
+    float hot = melt_hot(d), closed = 1.0 - raft_moved(d, hot);
+    float pushed = closed * smooth01(0.5 + 1.8 * fbm(d + vec3(8.8), 5.0, 4, 0.6));
+    float jag = clamp(0.55 + 1.3 * fbm(d + vec3(2.2), 30.0, 6, 0.65), 0.0, 1.6);
+    float up = 0.5 * (great.y - 0.5) + 0.35 * (small_.y - 0.5);
+    up += pushed * jag * (4.5 * mix(0.25, 1.0, great.y) * exp(-great.x * uR / 40.0) + 2.4 * mix(0.25, 1.0, small_.y) * exp(-small_.x * uR / 24.0));
+    float broken = smooth01(0.5 + 1.5 * fbm(d + vec3(6.6), 7.0, 5, 0.6));
+    up += (0.2 + 0.8 * broken) * 1.6 * fbm(d + vec3(4.4), 22.0, 9, 0.66);
+    return up;
+}
+
 float g_open = 0.0;   // how much of a texel is open melt (glow sets it): glassy and flat
 
 float h_at(ivec3 c, ivec2 o) { return height[grid_index(grid_offset(c, o, size), size)]; }
@@ -751,7 +812,14 @@ vec3 albedo(vec3 d, uint i, float steep)
     float molten = melt(d, i) * uHeatOn;
     if (molten > 0.0) {   // each raft of crust its own age: older ones paler and browner
         float raft = 0.6 * rafts(d, 4.5, raft_bend(d), 1u).y + 0.4 * rafts(d, 13.0, raft_bend(d), 2u).y;
-        c = mix(c, mix(vec3(0.72, 0.70, 0.70), vec3(1.30, 1.12, 0.94), raft) * uCrust * (0.55 + 0.9 * grain), molten);
+        vec3 crust = mix(vec3(0.60, 0.59, 0.60), vec3(1.62, 1.36, 1.10), raft) * uCrust * (0.55 + 0.9 * grain);
+        // Pale over it: ash round the vents, and what the melt boils off (soda,
+        // silica) settling on the crust that has stood still, and coolest, longest.
+        float hot = melt_hot(d);
+        float still = (1.0 - raft_moved(d, hot)) * (1.0 - hot) + 0.5 * (raft - 0.5) + 0.35 * fbm(d + vec3(5.9), 6.0, 9, 0.7);
+        float pale = max(melt_vents(d).y, 0.85 * smooth01((still - 0.74) / 0.40) * (0.62 + 0.38 * smooth01(0.5 + 1.3 * fbm(d + vec3(0.6), 9.0, 7, 0.68))));
+        crust = mix(crust, vec3(0.32, 0.235, 0.155) * (0.7 + 0.6 * grain), pale * (1.0 - g_open));
+        c = mix(c, crust, molten);
     }
     if (uMetal > 0.0) {
         // Bare iron-nickel between drifts of its own dust: scoured clean where
@@ -798,7 +866,7 @@ vec3 glow(vec3 d, uint i)
         return patera_L;
     float m = melt(d, i);
     // Hot spots and cooler provinces, at two scales.
-    float hot = smooth01(0.5 + 0.9 * fbm(d, 1.3, 5, 0.55));
+    float hot = melt_hot(d);
     float warm = fbm(d, 5.0, 4, 0.55);
     float Tm = Tg + 500.0 * (hot - 0.5) + 60.0 * warm;   // the melt below
     // Rock that is hot but solid glows by its own temperature.
@@ -809,15 +877,18 @@ vec3 glow(vec3 d, uint i)
     // below the melt, warmer where it is young and thin.
     float young = smooth01(0.5 + 1.2 * fbm(d + vec3(2.9), 3.0, 5, 0.55));
     // (from the ground's own temperature as the melt begins: no step in the glow).
-    float T_crust = mix(Tg + 40.0 * warm, mix(0.42, 0.68, young) * Tm + 40.0 * warm, smooth01(2.0 * m));
     // Cracks between the rafts, great and small: each wide in one place, a
     // hair in the next, and where nothing has moved lately skinned over and dark.
     vec3 bend = raft_bend(d);
-    float moved = smooth01(0.62 + 1.1 * fbm(d + vec3(3.3), 4.0, 5, 0.6) + 0.4 * (hot - 0.5));
+    vec2 great = rafts(d, 4.5, bend, 1u), small_ = rafts(d, 13.0, bend, 2u);
+    // Each raft as warm as it is young, old ones thick and dark; warmest along its torn edges.
+    float thin = young * (1.0 - 0.75 * (0.35 * great.y + 0.65 * small_.y)) * (0.72 + 0.28 * exp(-min(great.x, small_.x) * 90.0) + 0.5 * fbm(d + vec3(8.1), 24.0, 6, 0.65));
+    float T_crust = mix(Tg + 40.0 * warm, mix(0.40, 0.68, clamp(thin, 0.0, 1.0)) * Tm + 40.0 * warm, smooth01(2.0 * m));
+    float moved = raft_moved(d, hot);
     float uneven = exp(1.3 * fbm(d + vec3(7.7), 14.0, 4, 0.65));
-    float rift = crack(rafts(d, 4.5, bend, 1u).x, 0.0032 * uneven * (0.15 + moved));
+    float rift = crack(great.x, 0.0032 * uneven * (0.15 + moved));
     float broken = moved * smooth01(0.45 + 1.6 * fbm(d + vec3(6.6), 7.0, 5, 0.6));   // some rafts are whole, some in pieces
-    float fine = crack(rafts(d, 13.0, bend, 2u).x, 0.0008 * uneven * broken);
+    float fine = crack(small_.x, 0.0008 * uneven * broken);
     float drawn = smooth01(1.0 / (45.0 * 8.0 * 1.5707963 / float(size)) - 1.0);   // where the bake can hold such small rafts
     float hair = drawn > 0.0 ? drawn * crack(rafts(d, 45.0, bend, 3u).x, 0.0003 * uneven * broken * young) : 0.0;
     float f_crack = min(rift + fine + hair, 1.0);
@@ -828,6 +899,7 @@ vec3 glow(vec3 d, uint i)
     float low = (uSurfaceKm - height[i]) / 30.0;
     float flow = 0.45 * fbm(d, 4.0, 7, 0.65);
     float open = smooth01((m - 0.5) / 0.5) * smooth01((low + 1.6 * hot + flow - 1.95) / 0.2);
+    open = max(open, m * melt_vents(d).z);
     vec2 plate = rafts(d, 34.0, 0.6 * bend, 4u);
     float seam = crack(plate.x, 0.0011 * uneven);
     float T_skin = Tm * mix(0.42, 0.62, plate.y * (0.5 + 0.5 * young));
@@ -846,6 +918,13 @@ void main()
         return;
     vec3 d = grid_dir(t, size);
     uint i = grid_index(t, size);
+    if (uCrustRelief > 0.0 && uGroundOnly > 1.5) {   // the crust's heights alone
+        float m = melt(d, i);
+        glow(d, i);   // sets g_open
+        float up = m > 0.0 ? m * (crust_relief(d) * (1.0 - g_open) - 0.4 * g_open + melt_vents(d).x) * uCrustRelief : 0.0;
+        imageStore(uHeight, t.xy, vec4(height[i] + up, 0.0, 0.0, 0.0));
+        return;
+    }
     g_water = max(uSea, lake[i].x);
 
     // The normal from the height across neighbouring texels (on the next

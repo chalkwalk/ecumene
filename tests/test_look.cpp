@@ -1059,6 +1059,35 @@ void polar(Device &device, const std::string &worlds)
     CHECK(far > 0 && moved < 1e-3);
 }
 
+// crust_has_relief: rafts of crust on a melt stand at their own heights, with
+// ridges where they were pushed together; and what the vents threw out and the
+// melt boiled off lies pale on the ground that has stayed solid longest.
+void lava_crust(Device &device, const std::string &worlds)
+{
+    const int n = 256;
+    const BakedWorld w = bake_world(device, load_world(worlds + "/catalogue/lava.toml"), n);
+    std::vector<double> slope, light, open_slope;
+    double glow_max = 0;
+    for (std::size_t t = 0; t < w.emission.size(); t += 4)
+        glow_max = std::max(glow_max, double(w.emission[t]));
+    for (std::size_t t = 0; t < w.normal.size(); t += 4) {
+        const double s = std::atan2(std::hypot(w.normal[t], w.normal[t + 1]), w.normal[t + 2]) * 180 / M_PI;
+        slope.push_back(s);
+        light.push_back(0.2126 * w.albedo[t] + 0.7152 * w.albedo[t + 1] + 0.0722 * w.albedo[t + 2]);
+        if (w.emission[t] > 0.2 * glow_max)
+            open_slope.push_back(s);
+    }
+    std::sort(slope.begin(), slope.end()), std::sort(light.begin(), light.end()), std::sort(open_slope.begin(), open_slope.end());
+    auto at = [](const std::vector<double> &v, double q) { return v[std::size_t(q * double(v.size() - 1))]; };
+    std::fprintf(stderr, "lava_crust: slopes %.2f degrees in the median, %.2f at the 95th; open melt %.2f; albedo %.3f, its palest twentieth %.3f\n",
+                 at(slope, 0.5), at(slope, 0.95), at(open_slope, 0.5), at(light, 0.5), at(light, 0.95));
+    CHECK(at(slope, 0.5) > 0.3);
+    CHECK(at(slope, 0.95) > 1.2);
+    CHECK(at(open_slope, 0.5) < at(slope, 0.5));   // a lake lies flat
+    CHECK(at(light, 0.95) > 2.5 * at(light, 0.5));
+    CHECK(at(light, 0.5) < 0.08);                  // most of it still dark crust
+}
+
 int main(int argc, char **argv)
 {
     const std::string worlds = argc > 1 ? argv[1] : "worlds", part = argc > 2 ? argv[2] : "";
@@ -1090,6 +1119,8 @@ int main(int argc, char **argv)
         paterae();
     if (on("lava"))
         lava(*device, worlds);
+    if (on("lava_crust"))
+        lava_crust(*device, worlds);
     if (on("weather"))
         weather(*device);
     if (on("clouds"))

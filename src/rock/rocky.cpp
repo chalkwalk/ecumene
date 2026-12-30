@@ -2222,7 +2222,7 @@ BakedWorld bake_rocky(Device &device, const RockyDescription &desc, int size, Ro
             float polar_turn, life, ground, soil_tone;
             float air_bar, star_disc, organics, methane;
             float space, ammonia, rain_kept, sand;
-            float metal, film, sea_rough, pad;
+            float metal, film, sea_rough, crust_relief;
         } u = {float(R), float(d("iron")), float(d("mare_dark")), float(d("ice")), float(d("dust")), float(d("rust")),
                float(d("sulfur")), float(d("lineae")), float(d("chaos")), float(d("caps")), float(d("tholins")),
                float(rivers_on ? 1 : 0),
@@ -2236,7 +2236,7 @@ BakedWorld bake_rocky(Device &device, const RockyDescription &desc, int size, Ro
                float(std::clamp(d("albedo") / SOIL_ROCK_ALBEDO, 0.6, 1.5)), float(d("atmosphere_bar")),
                float(std::clamp(0.00465 * std::sqrt(d("insolation")) * std::pow(5772 / d("star_temp_k"), 2), 0.001, 0.5)), float(d("organics")), float(d("methane")),
                float((1 - smooth01(d("atmosphere_bar") / 1e-3)) * std::clamp(std::sqrt(d("insolation")), 0.5, 3.0)), float(d("ammonia")), float(rain_kept), float(sand_table.empty() ? 0 : 1),
-               float(d("metal")), float(d("film")), float(sea_roughness(d("wind_ms"))), 0};
+               float(d("metal")), float(d("film")), float(sea_roughness(d("wind_ms"))), float(std::clamp(9.8 / d("gravity"), 0.3, 4.0))};
         Kernel::Layout layout;
         layout.read_buffers = 8;
         layout.written = 8;
@@ -2294,6 +2294,17 @@ BakedWorld bake_rocky(Device &device, const RockyDescription &desc, int size, Ro
         b.read_buffers = {&lattice, &height, &marks, &more, &noise, &climate_buf, &climate_table, &lake_buf};
         b.written = {&albedo, &normal, &hcube, &orm, &emission, &detail, &detail2, &coat};
         b.uniforms = {{&u, sizeof u}};
+        // Crust on a melt has a relief of its own, laid on last: nothing older shows through it.
+        if (tmean > HEAT_FROM_K) {
+            u.ground_only = 2;
+            surface.run_faces(b);
+            u.ground_only = 0;
+            const std::vector<float> raised = hcube.read();
+            std::vector<float> h(texels);
+            for (std::size_t t = 0; t < texels; t++)
+                h[t] = raised[t * 4];
+            height.upload(h);
+        }
         // rock.albedo is the mean of the dry ground alone; ice, seas, soil,
         // plants and lava keep their own albedos over it, so no material's
         // brightness hangs on how much there is of the others. (A plain dry
