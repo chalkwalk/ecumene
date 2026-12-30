@@ -56,7 +56,8 @@ photographs: real ones for real bodies, Nano Banana's for invented ones. Researc
       even film of snow: scarce ice now gathers where it is coldest)
 - [x] Land too smooth under 80 km (all of it, the desert's too; `tests/test_landscape.cpp` fine_relief): the finer levels keep
       their valleys, and belts rise in ranges. Steepest tenth of an Earth's 20 km slopes 0.46 to 0.68 degrees; ETOPO has 1.62
-- [ ] Straight coasts: continents cut off along plate edges look like rectangles
+- [x] Straight coasts: continents cut off along plate edges looked like rectangles. Coasts baked 1.08 to 1.18 in fractal
+      dimension, Earth's 1.22 to 1.28 (tests coasts_rough, edges_wander)
 - [x] 8-bit normals step by 0.45 degrees, more than half the slopes of a gentle world: dithered
 - [x] A straight-edged corner in Mars's dark ground: its canyon, which now tapers, its walls bitten by landslides
 - [x] Lava world: lines of even width, blank crust between

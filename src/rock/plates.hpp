@@ -31,6 +31,7 @@ struct Plates {
     std::vector<uint16_t> boundary;                   // which boundary that is (an index into pairs)
     std::vector<std::array<uint16_t, 2>> pairs;       // each boundary's two plates, lower id first
     std::vector<float> land;                          // continental crust, 0 to 1 (its edge a 150 km ramp)
+    std::vector<float> broad_land;       // land averaged over about 200 km: what kind of belt a boundary makes (empty: land's own)
     std::vector<uint32_t> across;                     // the texel across the nearest boundary
     std::vector<float> volcanic;                      // where an arc's volcanoes stand, 0 to 1: spots about 120 km apart
 };
@@ -48,6 +49,9 @@ Vec3 field_normal(const Grid &g, uint32_t t, const std::function<double(uint32_t
 // Seeded value-noise fBm at unit directions, about -1 to 1: `octaves` octaves
 // from `base_freq` (lattice cells per unit length) up, each twice as fine and `gain` as strong.
 std::vector<float> value_fbm(const std::vector<Vec3> &dir, uint32_t seed, double base_freq, int octaves, double gain = 0.5);
+
+// `land` averaged over about 200 km (Plates::broad_land).
+std::vector<float> broad_land(const Grid &g, std::vector<float> land);
 
 // Value noise on the sphere, seeded, about -1 to 1, with features about `scale_rad` across.
 std::vector<float> warp_noise(const Grid &g, uint32_t seed, double scale_rad);

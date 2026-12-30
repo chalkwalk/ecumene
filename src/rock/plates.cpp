@@ -271,6 +271,102 @@ static void find_boundaries(const Grid &g, Plates &p, const std::function<double
         p.to_boundary_km[t] = std::isfinite(dist[t]) ? float(dist[t]) : std::numeric_limits<float>::max();
 }
 
+// `passes` times each texel's mean with its neighbours'.
+static std::vector<float> averaged(const Grid &g, std::vector<float> v, int passes)
+{
+    std::vector<float> next(v.size());
+    for (; passes > 0; passes--) {
+        for (uint32_t t = 0; t < v.size(); t++) {
+            uint32_t nb[8];
+            const int m = neighbours(g, t, nb);
+            float s = v[t];
+            for (int q = 0; q < m; q++)
+                s += v[nb[q]];
+            next[t] = s / float(m + 1);
+        }
+        v.swap(next);
+    }
+    return v;
+}
+
+// Which side of the edge between two plates a texel is on, for find_boundaries:
+// from the plates as they lie, each its own direction in a space of eight,
+// averaged over the ground until only the broad shape of the edges is left.
+// (The bends that chose the plates fold back on themselves here and there, and
+// their own gradient would turn a closing edge into an opening one.)
+static std::function<double(uint32_t, uint16_t, uint16_t)> broad_sides(const Grid &g, const Plates &p)
+{
+    constexpr int DIM = 8, COARSE_N = 64;
+    constexpr double BROAD_KM = 650;
+    std::vector<std::array<float, DIM>> own(p.plate.size());
+    Rng r{mix(0x73696465ull)};   // "side"
+    for (auto &v : own)
+        for (float &x : v)
+            x = float(r.uniform() * 2 - 1);
+    const int n = std::min(g.n, COARSE_N);
+    const Grid small = n < g.n ? make_grid(n, g.radius_km) : Grid{};
+    const Grid &c = n < g.n ? small : g;
+    const double texel_km = g.radius_km * M_PI / 2 / n;
+    const int passes = std::clamp(int(std::lround(std::pow(BROAD_KM / texel_km, 2) / 1.33)), 1, 250);
+    std::vector<std::vector<float>> f(DIM);
+    for (std::size_t d = 0; d < DIM; d++) {
+        f[d].resize(p.id.size());
+        for (std::size_t t = 0; t < p.id.size(); t++)
+            f[d][t] = own[p.id[t]][d];
+        if (n < g.n)
+            f[d] = downsample_faces(f[d], g.n, n);
+        f[d] = averaged(c, std::move(f[d]), passes);
+        if (n < g.n)
+            f[d] = upsample_faces(f[d], n, g.n);
+    }
+    return [f = std::move(f), own = std::move(own)](uint32_t u, uint16_t a, uint16_t b) {
+        double s = 0;
+        for (std::size_t d = 0; d < DIM; d++)
+            s += double(f[d][u]) * (double(own[b][d]) - own[a][d]);
+        return s;
+    };
+}
+
+// Leaves each plate in one piece, its largest: what the bends cut off goes to
+// the plates around it, from its rim inwards.
+static void one_piece(const Grid &g, std::vector<uint16_t> &id, std::size_t plates)
+{
+    const std::size_t T = id.size();
+    std::vector<uint32_t> piece(T, 0), size(1, 0), best(plates, 0);   // pieces from 1; best: each plate's largest
+    std::vector<uint32_t> todo;
+    uint32_t nb[8];
+    for (uint32_t t = 0; t < T; t++) {
+        if (piece[t])
+            continue;
+        const uint32_t k = uint32_t(size.size());
+        size.push_back(0);
+        piece[t] = k;
+        todo.assign(1, t);
+        while (!todo.empty()) {
+            const uint32_t u = todo.back();
+            todo.pop_back();
+            size[k]++;
+            for (int q = 0, m = neighbours(g, u, nb); q < m; q++)
+                if (!piece[nb[q]] && id[nb[q]] == id[t])
+                    piece[nb[q]] = k, todo.push_back(nb[q]);
+        }
+        if (size[k] > size[best[id[t]]])
+            best[id[t]] = k;
+    }
+    std::queue<uint32_t> front;
+    std::vector<char> kept(T, 0);
+    for (uint32_t t = 0; t < T; t++)
+        if (piece[t] == best[id[t]])
+            kept[t] = 1, front.push(t);
+    while (!front.empty()) {
+        const uint32_t t = front.front();
+        front.pop();
+        for (int q = 0, m = neighbours(g, t, nb); q < m; q++)
+            if (!kept[nb[q]])
+                kept[nb[q]] = 1, id[nb[q]] = id[t], front.push(nb[q]);
+    }
+}
+
 Plates assign_plates(const Grid &g, std::vector<Plate> plates, double warp_rad, uint32_t seed)
 {
     const std::size_t T = g.dir.size();
@@ -290,20 +386,18 @@ Plates assign_plates(const Grid &g, std::vector<Plate> plates, double warp_rad, 
         wz = warp_noise(g, seed * 3 + 2, 0.5);
     }
     // The plates are chosen by directions bent at every size, as cracks follow
-    // what is weak in the crust; their closing speeds go by the broad bends alone.
-    constexpr double KINKS_RAD = 0.08, KINKS_ACROSS = 0.16;   // 500 km on Earth, from 1000 km across down
+    // what is weak in the crust.
+    constexpr double KINKS_RAD = 0.04, KINKS_ACROSS = 0.16;   // from 1000 km across on Earth down, some 250 km: any more and an edge folds back over itself
     std::vector<float> kx, ky, kz;
     if (warp_rad > 0) {
-        kx = value_fbm(g.dir, seed * 3 + 0x6B696E6Bu, 1 / KINKS_ACROSS, 5, 0.6);   // "kink"
-        ky = value_fbm(g.dir, seed * 3 + 0x6B696E6Cu, 1 / KINKS_ACROSS, 5, 0.6);
-        kz = value_fbm(g.dir, seed * 3 + 0x6B696E6Du, 1 / KINKS_ACROSS, 5, 0.6);
+        kx = value_fbm(g.dir, seed * 3 + 0x6B696E6Bu, 1 / KINKS_ACROSS, 5, 0.8);   // "kink"
+        ky = value_fbm(g.dir, seed * 3 + 0x6B696E6Cu, 1 / KINKS_ACROSS, 5, 0.8);
+        kz = value_fbm(g.dir, seed * 3 + 0x6B696E6Du, 1 / KINKS_ACROSS, 5, 0.8);
     }
-    std::vector<Vec3> warped(T);   // the broad bends
     for (std::size_t t = 0; t < T; t++) {
         Vec3 d = g.dir[t];
         if (warp_rad > 0)
             d = normalise({d.x + warp_rad * wx[t], d.y + warp_rad * wy[t], d.z + warp_rad * wz[t]});
-        warped[t] = d;
         if (warp_rad > 0)
             d = normalise({d.x + KINKS_RAD * kx[t], d.y + KINKS_RAD * ky[t], d.z + KINKS_RAD * kz[t]});
         double best = -2;
@@ -313,13 +407,24 @@ Plates assign_plates(const Grid &g, std::vector<Plate> plates, double warp_rad, 
                 best = c, p.id[t] = uint16_t(q);
         }
     }
-    find_boundaries(g, p, [&](uint32_t u, uint16_t a, uint16_t b) {
-        const Vec3 &A = p.plate[a].centre, &B = p.plate[b].centre;
-        return dot(warped[u], {B.x - A.x, B.y - A.y, B.z - A.z});
-    });
+    if (warp_rad > 0) {
+        one_piece(g, p.id, p.plate.size());
+        find_boundaries(g, p, broad_sides(g, p));
+    } else   // straight edges: the bisectors themselves
+        find_boundaries(g, p, [&](uint32_t u, uint16_t a, uint16_t b) {
+            const Vec3 &A = p.plate[a].centre, &B = p.plate[b].centre;
+            return dot(g.dir[u], {B.x - A.x, B.y - A.y, B.z - A.z});
+        });
     for (std::size_t t = 0; t < T; t++)
         p.land[t] = p.plate[p.id[t]].continental ? 1.0f : 0.0f;
     return p;
+}
+
+std::vector<float> broad_land(const Grid &g, std::vector<float> v)
+{
+    constexpr double ACROSS_KM = 200;
+    const double texel_km = g.radius_km * M_PI / 2 / g.n;
+    return averaged(g, std::move(v), std::clamp(int(std::lround(std::pow(ACROSS_KM / texel_km, 2) / 1.33)), 1, 60));
 }
 
 // Volcanoes: the top quarter or so of a seeded noise with cells about 120 km across, rising over 30 points of it.
@@ -342,43 +447,10 @@ Plates plates_from(const Grid &g, std::vector<Plate> plates, std::vector<uint16_
     Plates p;
     p.plate = std::move(plates);
     p.id = std::move(id);
-    // No field chose these, so one is made: each plate its own direction in a
-    // space of eight, averaged over the ground until only the broad shape of the
-    // edges is left, as assign_plates' closing speeds go by theirs.
-    constexpr int DIM = 8;
-    constexpr double BROAD_KM = 650;
-    std::vector<std::array<float, DIM>> own(p.plate.size());
-    Rng r{mix(0x73696465ull)};   // "side"
-    for (auto &v : own)
-        for (float &x : v)
-            x = float(r.uniform() * 2 - 1);
-    const std::size_t T = p.id.size();
-    std::vector<std::array<float, DIM>> f(T), next(T);
-    for (std::size_t t = 0; t < T; t++)
-        f[t] = own[p.id[t]];
-    const double texel_km = g.radius_km * M_PI / 2 / g.n;
-    const int passes = std::clamp(int(std::lround(std::pow(BROAD_KM / texel_km, 2) / 1.33)), 1, 250);
-    for (int k = 0; k < passes; k++) {
-        for (uint32_t t = 0; t < T; t++) {
-            uint32_t nb[8];
-            const int m = neighbours(g, t, nb);
-            next[t] = f[t];
-            for (int q = 0; q < m; q++)
-                for (int c = 0; c < DIM; c++)
-                    next[t][std::size_t(c)] += f[nb[q]][std::size_t(c)];
-            for (float &x : next[t])
-                x /= float(m + 1);
-        }
-        f.swap(next);
-    }
-    find_boundaries(g, p, [&](uint32_t u, uint16_t a, uint16_t b) {
-        double s = 0;
-        for (std::size_t c = 0; c < DIM; c++)
-            s += double(f[u][c]) * (double(own[b][c]) - own[a][c]);
-        return s;
-    });
+    find_boundaries(g, p, broad_sides(g, p));
     p.land = std::move(land);
     p.volcanic = volcanoes(g, seed);
+    p.broad_land = broad_land(g, p.land);
     return p;
 }
 
@@ -406,7 +478,9 @@ Plates make_plates(const Grid &g, uint32_t seed, double continents)
     std::vector<Vec3> warped(g.dir.size());
     for (std::size_t t = 0; t < warped.size(); t++)
         warped[t] = normalise({g.dir[t].x + 0.25 * wx[t], g.dir[t].y + 0.25 * wy[t], g.dir[t].z + 0.25 * wz[t]});
-    const std::vector<float> field = value_fbm(warped, seed * 7 + 4, 1.0, 9);
+    // (Halving with each octave would make its contours smooth; Earth's coasts are not.)
+    constexpr double ROUGH = 0.68;
+    const std::vector<float> field = value_fbm(warped, seed * 7 + 4, 1.0, 9, ROUGH);
     std::vector<std::size_t> idx(field.size());
     for (std::size_t i = 0; i < idx.size(); i++)
         idx[i] = i;
@@ -425,6 +499,7 @@ Plates make_plates(const Grid &g, uint32_t seed, double continents)
     for (std::size_t t = 0; t < field.size(); t++)
         p.land[t] = target > 0 ? float(smooth01((field[t] - threshold) / RAMP + 0.5)) : 0.0f;
     p.volcanic = volcanoes(g, seed);
+    p.broad_land = broad_land(g, p.land);
     (void)r;
     return p;
 }
@@ -535,8 +610,9 @@ std::vector<float> crust_km(const Plates &p, const Grid &g, double continents, c
         double sum = 0, area = 0;
         for (std::size_t t = 0; t < T; t++)
             if (p.land[t] < 0.5f) {
-                sum += floor_depth_km((*floor_age)[t]) * g.area_km2[t];
-                area += g.area_km2[t];
+                const double a = g.area_km2[t] * (1 - double(p.land[t]));   // as much of it as is floor, not shelf
+                sum += floor_depth_km((*floor_age)[t]) * a;
+                area += a;
             }
         const double shift = area > 0 ? sum / area + OCEAN : 0;   // the deep floors' mean back to OCEAN
         for (std::size_t t = 0; t < T; t++)
@@ -558,12 +634,14 @@ std::vector<float> uplift_km_myr(const Plates &p, const std::vector<Belt> &b, co
         arc->assign(T, 0);
     if (p.plate.empty() || p.pairs.empty())
         return out;
+    // What meets at a boundary is the crust at large, not each bay and headland's.
+    const std::vector<float> &crust = p.broad_land.size() == T ? p.broad_land : p.land;
     for (std::size_t t = 0; t < T; t++) {
         const uint16_t k = p.boundary[t];
         if (k >= b.size() || t_myr < b[k].start_myr || t_myr >= b[k].end_myr)
             continue;
         const auto &pr = p.pairs[k];
-        const bool mine = p.land[t] > 0.5f, theirs = p.land[p.across[t]] > 0.5f;
+        const bool mine = crust[t] > 0.5f, theirs = crust[p.across[t]] > 0.5f;
         const double conv = p.convergence_km_myr[t];
         const double d = p.to_boundary_km[t];
         if (conv >= 0 && !mine && !theirs) {

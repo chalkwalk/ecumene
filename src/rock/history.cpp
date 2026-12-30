@@ -476,6 +476,7 @@ Basement run_basement(const HistoryInput &in, const std::vector<float> &land, st
     const uint32_t seed = in.seed ^ BASEMENT_SEED;
     Plates old = make_plates(g, seed, in.continents);
     old.land = m == n ? land : downsample_faces(land, n, m);   // today's continents, met by older boundaries
+    old.broad_land = broad_land(g, old.land);
     const std::vector<Belt> windows = belts(old, seed, BASEMENT_BELTS_MYR);
     const double active = smooth01(in.continents / 0.8);
     const double highest = std::clamp(HIGHEST_EARTH_KM * 9.81 / std::max(in.gravity, 0.1), 5.0, 30.0);

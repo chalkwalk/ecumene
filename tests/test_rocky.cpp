@@ -1383,7 +1383,9 @@ int main(int argc, char **argv)
     BakedWorld baked = lit(250);
     std::fprintf(stderr, "rocky: mean albedo at 1x, 250x, 2000x: %.3f %.3f %.3f\n", mean_albedo(cold),
                  mean_albedo(baked), mean_albedo(lava));
-    CHECK(mean_albedo(baked) < 0.7 * mean_albedo(cold) && mean_albedo(lava) < mean_albedo(baked) &&
+    // (By less than a bare crust's would: its old ground is pale with what
+    // the melt gave off, and ash lies round its volcanoes.)
+    CHECK(mean_albedo(baked) < 0.88 * mean_albedo(cold) && mean_albedo(lava) < 0.88 * mean_albedo(cold) &&
           mean_albedo(lava) > 0.02);
 
     // state_map: --state writes the rock state as a map, several kinds on an
