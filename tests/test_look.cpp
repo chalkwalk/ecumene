@@ -925,6 +925,16 @@ void clouds(Device &device, const std::string &worlds)
     CHECK(covered / area > 0.1 && covered / area < 0.26);
     CHECK(middle < 0.15);
     CHECK(tenth > 0.35);
+    // forests_are_cloudy: rain forest is about twice as cloudy as the tropical sea (VIIRS, the same
+    // days: 0.37 over the Amazon, the Congo, Borneo and New Guinea, 0.19 over the seas).
+    double woods = 0, over_woods = 0;
+    each_texel(n, [&](std::size_t t, const Vec3 &d, double a) {
+        if (std::abs(lat_deg(d)) < 12 && b.height[t * 4] > b.sea_level_m + 1 && b.detail2[t * 4] > 0.5f)
+            woods += a, over_woods += a * b.clouds[t * 4 + 3];
+    });
+    std::fprintf(stderr, "clouds: rain forest over %.3f of the world, %.2f covered\n", woods / sphere, over_woods / woods);
+    CHECK(woods / sphere > 0.003);
+    CHECK(over_woods / woods > 1.3 * covered / area && over_woods / woods < 0.6);
     // Crisp: cloud water's variance falls as k^-5/3 from 100 km or more down
     // (Cahalan and Snider 1989), so its differences grow 1.59 times a doubling of
     // the distance between two places; a smoothed one's grow up to 4 times.

@@ -491,7 +491,8 @@ longest. The ridges' height and the share of pale ground are ours.
   water, not the damp air's: their towers and tops in clumps, with scattered cumulus and mostly clear sea between, as from
   orbit (VIIRS over the Pacific; test look clouds). High ice cloud is carried too: deep cloud's tops
   give it out, it thins away over some days, and its fibres are drawn along the wind that
-  bore it, so it trails from storms and bends round the lows. Easterly waves bend the rain belt, which stands where the season has
+  bore it, so it trails from storms and bends round the lows. Wet tropical land raises
+  cumulus over nearly all of it, twice the sea's cloud. Easterly waves bend the rain belt, which stands where the season has
   it: the seed's, where none is given. Over open sea under the highs lies low
   cloud, decks and scattered cumulus, still from noise. The world's cloud in all
   follows its mean rain. Tropical cyclones only over sea warmer than 26.5 C at

@@ -69,7 +69,9 @@ photographs: real ones for real bodies, Nano Banana's for invented ones. Researc
   The old target, 0.27, came from a map with its thin cloud cut away
 - [x] High ice cloud was noise stretched east to west wherever the air was damp, which read as a stretched picture: now the
   weather carries it off deep cloud's tops, its fibres along the wind (test look weather)
-- [ ] Rain forests are no cloudier than the sea beside them; on Earth they are among the cloudiest places
+- [x] Rain forests were no cloudier than the sea beside them, a typical place clear: wet, sunlit tropical ground now
+  raises cumulus over nearly all of it (about 0.3 covered, 0.14 before; VIIRS 0.37 over four forests; test look clouds)
+- [ ] Tropical cyclones are small neat discs with a pinhole eye, now that no sheet of cloud hides them: they want arms
 - [ ] Low cloud over the highs lies in the same places whatever the weather's seed
 - [x] Chequered false islands in shallow seas on maps finer than 256: land and deep floor were put back by one mean
   (test landscape coasts_hold)

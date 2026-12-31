@@ -194,6 +194,17 @@ float weather(vec3 d, uint i)
         // scattered, gathered into fields with clearer sea between.
         shallow = mix(shallow, 0.32 * field + 0.26 * cells - 0.03, belt);
         out_c = 1.0 - (1.0 - out_c) * (1.0 - cloud_cover(d, min(shallow, 0.32) * smooth01(uClouds * 2.0) * open_sea));
+        // Where the tropics' land is rained on, the sun warms it and it gives its water back
+        // as cumulus over nearly all of it by day: rain forests are twice as cloudy as the
+        // sea beside them. By the rain that grows them, as rock_surface.comp has it.
+        float falls = (uModel > 0.5 ? model_row(lat - uShift, CLIMATE_STEPS).z : rising) * (0.5 + 0.5 * flood[i].x) * cl.y +
+                      cl.z * (1.0 + sign(lat) * uMonsoon);
+        float forest = belt * smooth01((falls - 0.4) / 0.5) * (1.0 - sea);
+        if (forest > 0.0) {   // toward dry land the clouds grow fewer, not fainter; the weather gathers them
+            float coast = smooth01(sea_around(d) / 0.6);   // the sea's cooler air keeps them down
+            float raised = 0.34 * field + 0.36 * cells + 0.08 * now.y - 0.24 + 0.42 * forest - 0.14 * coast;
+            out_c = 1.0 - (1.0 - out_c) * (1.0 - cloud_cover(d, min(raised, 0.42) * smooth01(uClouds * 2.0)));
+        }
     }
     // High ice cloud: thin sheets blown out of the rain belt and ahead of the
     // storm tracks, drawn along the winds.
