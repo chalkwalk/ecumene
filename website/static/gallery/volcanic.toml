@@ -1,0 +1,20 @@
+look = 1
+# drawn: class volcanic, star K8 (ecumene draw 18)
+seed = 18
+name = "drawn_18"
+
+[star]
+spectral_type = "K8"
+insolation = 1.21319
+
+[body]
+radius_km = 4571.75
+gravity = 7.2523
+age_gyr = 0.792
+rotation_hours = 1283
+obliquity_deg = 1.211
+tidally_locked = true
+
+[composition]
+atmosphere_bar = 0
+crust_iron = 16.1

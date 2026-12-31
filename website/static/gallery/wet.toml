@@ -1,0 +1,22 @@
+look = 1
+# drawn: class wet, star G4 (ecumene draw 12)
+seed = 12
+name = "drawn_12"
+
+[star]
+spectral_type = "G4"
+insolation = 1.04825
+
+[body]
+radius_km = 6162.48
+gravity = 10.11
+age_gyr = 7.467
+rotation_hours = 18.011
+obliquity_deg = 10.22
+tidally_locked = false
+
+[composition]
+atmosphere_bar = 1.09364
+atmosphere = "co2"
+water = 1.82216
+crust_iron = 9.48

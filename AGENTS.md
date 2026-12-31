@@ -27,7 +27,7 @@ Ordering for any new work: **PRINCIPLES -> DESIGN -> ROADMAP**.
     git submodule update --init
     cmake -S . -B build -G Ninja        # build-$USER/ if build/ is someone else's
     cmake --build build -j4             # never more than 4 jobs on the shared machine
-    ctest --test-dir build --output-on-failure
+    ctest --test-dir build -L quick --output-on-failure   # a minute or two; without -L quick, most of an hour
     build/ecumene bake worlds/grey.toml --size 128
 
 Bakes are headless (SDL's offscreen video driver), so they run without a display.

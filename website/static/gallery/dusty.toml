@@ -1,0 +1,22 @@
+look = 1
+# drawn: class dusty, star K3 (ecumene draw 17)
+seed = 17
+name = "drawn_17"
+
+[star]
+spectral_type = "K3"
+insolation = 0.503979
+
+[body]
+radius_km = 6101.19
+gravity = 6.13161
+age_gyr = 7.632
+rotation_hours = 12.517
+obliquity_deg = 6.186
+tidally_locked = false
+
+[composition]
+atmosphere_bar = 0.0518971
+atmosphere = "n2"
+water = 0.0742147
+crust_iron = 18

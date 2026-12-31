@@ -244,10 +244,10 @@ if(BUILD_TESTING)
   add_test(NAME solver COMMAND test_solver "${CMAKE_SOURCE_DIR}/tests/data/solver_reference.bin")
   set_tests_properties(solver PROPERTIES SKIP_RETURN_CODE 77)
 
-  # The ones that take seconds each: `ctest -L quick`, about three minutes without a GPU. The rest is most of an hour.
+  # The ones that take seconds each, even on a software driver (as on GitHub): `ctest -L quick`. All of them take most of an hour.
   set_tests_properties(cube world gltf detail climate_bands climate_odd1 sand glacier pools impacts gpu bake flow
     advect surface finish spectrum rings solver
-    look_monsoon look_locked look_salt look_mare look_plumes look_cracks look_weather look_slopes look_lava_crust look_streaks
+    look_monsoon look_mare look_plumes look_cracks
     PROPERTIES LABELS quick)
   if(Python3_Interpreter_FOUND)
     set_tests_properties(sheet terrain PROPERTIES LABELS quick)

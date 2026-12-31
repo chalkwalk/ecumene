@@ -13,10 +13,20 @@ only what a new session needs first.
   beside Gemini's repainting of invented ones (`out/lineup-2026-12-28/`, not in git);
   blind rounds on our own review server (not in git). Geology decides matters of taste.
 
+## Being published
+
+Prepared 2026-12-30 on branch `publishing`, as StarCanopy was: builds on three systems, the
+site (`website/`, for https://ecumene.chalkwalkmusic.com, whose DNS record is in place), the
+wiki made from it, issue forms, `CONTRIBUTING.md`. `tools/gallery.py` makes the gallery again.
+The Windows program is cross-built here with MinGW and run under Wine; its maps of a plain
+world are byte for byte Linux's. Creating the public repository waits for the owner's word;
+then GitHub Pages, the custom domain and a first wiki page are the owner's to turn on.
+
 ## Commands
 
 ```bash
 cmake --build build-$USER -j4
+ctest --test-dir build-$USER -L quick                  # a minute or two
 ctest --test-dir build-$USER -E rocky_craters -j4     # long (40 minutes or more on a busy machine)
 build-$USER/test_look worlds PART                     # one part, quick: see CMakeLists.txt for their names
 build-$USER/ecumene params --markdown > docs/parameters.md   # after editing src/core/params.cpp

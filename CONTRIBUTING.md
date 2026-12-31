@@ -46,7 +46,7 @@ fails, **This world looks wrong** for a world that bakes but looks wrong, and
 
 ```bash
 cmake -B build -G Ninja && cmake --build build -j4
-ctest --test-dir build -L quick --output-on-failure    # minutes
+ctest --test-dir build -L quick --output-on-failure    # a minute or two
 ctest --test-dir build --output-on-failure -j4         # all of it: most of an hour, on a GPU
 ```
 

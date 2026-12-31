@@ -1,0 +1,35 @@
+# desert: an arid world with scarce surface water (small saline basins),
+# vast sand ergs, rocky massifs, canyons where its plates pull apart, and
+# occasional dust storms.
+look = 1
+seed = 64
+name = "desert"
+
+[body]
+radius_km = 5900.0
+gravity = 8.6
+obliquity_deg = 28.0
+rotation_hours = 24.0   # pinned: the value before the seed drew it
+tidally_locked = false   # pinned: the value before the seed drew it
+
+[star]
+insolation = 1.35
+
+[composition]
+water = 0.08
+atmosphere_bar = 0.75
+
+[rock]
+albedo = 0.28
+craters = 0.04
+largest_basin = 400.0
+volcanism = 0.05
+rays = 0.0
+roughness = 0.85
+iron = 0.55
+continents = 0.35
+dust = 0.4
+rust = 0.65
+erosion = 1
+clouds = 0.15
+dust_storms = 1

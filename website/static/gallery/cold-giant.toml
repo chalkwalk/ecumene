@@ -1,0 +1,16 @@
+look = 1
+# drawn: class giant, star K6 (ecumene draw 22)
+seed = 22
+name = "drawn_22"
+
+[star]
+spectral_type = "K6"
+insolation = 0.00994925
+
+[body]
+radius_km = 71492
+gravity = 81.4453
+age_gyr = 3.739
+rotation_hours = 16.365
+obliquity_deg = 2.455
+tidally_locked = false

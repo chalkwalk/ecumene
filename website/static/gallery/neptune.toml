@@ -1,0 +1,57 @@
+# neptune, from fluid_advect planets/desc/neptune.planet (6f601ac).
+look = 1
+seed = 1
+name = "neptune"
+
+[star]
+insolation = 0.00111      # Earth = 1 (30.1 AU)
+
+[body]
+radius_km = 24764.0
+rotation_hours = 16.11
+obliquity_deg = 28.32   # the pole's tilt to the orbit; read by exports, not the bake
+gravity = 11.15
+tidally_locked = false   # pinned: the value before the seed drew it
+
+[giant]
+# Pinned: the values before the seed drew a giant's weather.
+asymmetry = 0.2
+band_variety = 0.4
+detail = 0.35
+eddy_size = 1
+haze = 0.3839
+jet_jitter = 0.25
+outbreaks = 0
+palette_contrast = 1
+polar_dark = 0.5
+polar_north = 0
+polar_south = 0
+storm_chroma = 0.3
+storm_scale = 1
+storm_tone = -0.3
+turbulence = 0.6071
+wave_trains = 0
+temperature = 72.0
+jet_speed = 250.0
+equator = -1.6
+equator_width = 25.0
+band_contrast = 0.15
+# hue = 12.0 and saturation = 1.4 (fluid_advect) gave Voyager's enhanced blue; the measured
+# spectrum (Karkoschka 1994) is a pale cyan only a little bluer than Uranus.
+activity = 0.8
+cirrus = 0.8
+vortices = 10
+storms = 1
+# Faint, dusty rings, reddened, the outer one clumped into arcs (Adams).
+rings = 1
+ring_fill = 0.0
+ring_count = 5
+ring_arcs = 3
+ring_tau = 0.02
+ring_ice = 0.05
+ring_age = 8.0
+ring_stain = 0.3
+ring_inner = 1.7
+ring_width = 0.6
+ring_dust = 0.5
+ring_spokes = 0

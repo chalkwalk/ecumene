@@ -1,0 +1,30 @@
+# snowball: a cold frozen ocean world with extensive matte-white ice sheets,
+# glacial continents, and narrow open equatorial leads.
+look = 1
+seed = 52
+name = "snowball"
+
+[body]
+radius_km = 6100.0
+gravity = 9.2
+obliquity_deg = 22.0
+rotation_hours = 24.0   # pinned: the value before the seed drew it
+tidally_locked = false   # pinned: the value before the seed drew it
+
+[star]
+insolation = 0.62
+
+[composition]
+water = 2.8
+atmosphere_bar = 0.4
+
+[rock]
+craters = 0.01
+largest_basin = 300.0
+volcanism = 0.0
+rays = 0.0
+roughness = 0.6
+iron = 0.25
+continents = 0.9
+erosion = 1
+clouds = 0.35

@@ -28,7 +28,7 @@ function HomepageHeader() {
         <div className={clsx('margin-top--lg', styles.heroScreenshot)}>
           <img
             src="img/hero.jpg"
-            alt="HERO_ALT"
+            alt="Twelve worlds made by Ecumene, each a lit globe: living worlds, a red star's eyeball world, a desert, a dusty world, a moon, a sulphur moon, a lava world, an ice shell, and three giants, one with rings"
             className={styles.screenshotImage}
           />
         </div>

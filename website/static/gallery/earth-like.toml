@@ -1,0 +1,19 @@
+# earth_twin: worlds/rocky/earth.toml's physical keys only. Every other knob is derived
+# (src/core/derive.cpp): how near derivation gets is a test, not a target.
+look = 1
+seed = 11
+name = "earth_twin"
+
+[body]
+radius_km = 6371.0
+gravity = 9.81
+rotation_hours = 23.93   # the sidereal day
+obliquity_deg = 23.44   # to its orbit
+tidally_locked = false   # to the Sun, no
+
+[star]
+insolation = 1.0
+
+[composition]
+water = 2.7            # km over the whole world (the oceans' volume)
+atmosphere_bar = 1.0

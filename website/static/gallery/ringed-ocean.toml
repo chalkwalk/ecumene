@@ -1,0 +1,42 @@
+# ringed_ocean: a ringed ocean super-Earth with turquoise archipelagos,
+# swirling tropical cyclones, and a bright rocky-ice ring casting a crisp
+# shadow across its seas.
+look = 1
+seed = 108
+name = "ringed_ocean"
+
+[star]
+insolation = 1.05
+spectral_type = "G2"
+
+[body]
+radius_km = 7200.0
+gravity = 11.2
+obliquity_deg = 24.0
+rotation_hours = 24.0   # pinned: the value before the seed drew it
+tidally_locked = false   # pinned: the value before the seed drew it
+
+[composition]
+water = 3.2
+atmosphere_bar = 1.0
+
+[rock]
+albedo = 0.22
+craters = 0.01
+largest_basin = 300.0
+volcanism = 0.0
+rays = 0.0
+roughness = 0.65
+iron = 0.25
+continents = 0.65
+erosion = 1
+clouds = 0.45
+
+[giant]
+rings = 1
+ring_tau = 1.15
+ring_inner = 1.45
+ring_width = 0.65
+ring_ice = 0.45
+ring_age = 0.4
+ring_spokes = 0.3

@@ -1,6 +1,11 @@
 # Ecumene
 
+[![Build](https://github.com/chalkwalk/ecumene/actions/workflows/build.yml/badge.svg)](https://github.com/chalkwalk/ecumene/actions/workflows/build.yml)
+[![Manual](https://img.shields.io/badge/manual-ecumene.chalkwalkmusic.com-9c4a22)](https://ecumene.chalkwalkmusic.com)
+
 **Worlds for space games, grown from physics and baked into maps.**
+
+![Twelve worlds made by Ecumene, each a lit globe](website/static/img/hero.jpg)
 
 Ecumene makes planets, moons and dwarf planets: gas giants with settled bands and
 storms, cratered and flooded airless worlds, dusty deserts, ocean worlds, icy
@@ -10,8 +15,15 @@ draws a planet with: albedo, normal, height, ORM, emission, a cloud layer, detai
 tiles and a ring texture.
 
 > **Status: works, unfinished.** All its kinds of world bake end to end on the GPU,
-> from a physical description or from a seed alone. What is still weak is listed in
-> `ROADMAP.md`; `PRINCIPLES.md` and `DESIGN.md` say how it is meant to work.
+> from a physical description or from a seed alone, from the command line. What is
+> still weak is listed in `ROADMAP.md`; `PRINCIPLES.md` and `DESIGN.md` say how it is
+> meant to work.
+>
+> **Used on Linux.** The Windows program builds, passes its quick tests and has baked a
+> world under Wine, never yet on Windows itself; on macOS it is unproven.
+
+The [gallery](https://ecumene.chalkwalkmusic.com/docs/gallery) shows more, each with the
+file that makes it again.
 
 ## A world in three commands
 
@@ -23,10 +35,11 @@ build/ecumene bake my_world.toml --size 512 --glb -o out/my_world
 
 The last writes cube faces and flat maps, a `_world.json` that says how each is
 stored, and the planet as one `.glb` file that Blender, Godot, Unity and Unreal
-(with their glTF importers) are meant to open; only Blender has been tried. To see it at once:
+(with their glTF importers) are meant to open; only Blender has been tried. To see it at once
+(needs numpy and Pillow; NAME is the world's name, which its files begin with):
 
 ```sh
-python3 tools/sheet.py --help                 # contact sheets of lit globes (needs numpy and Pillow)
+python3 tools/globe.py out/my_world NAME globe.png    # a lit globe, as in the pictures here
 ```
 
 `worlds/` holds real bodies (`rocky/`, `giants/`) and invented ones (`catalogue/`:
@@ -41,13 +54,16 @@ flat without them: use it in your shader if you can (`docs/conventions.md`).
 ## Building
 
 Needs CMake 3.24+, a C++17 compiler, Ninja, `glslc` (from shaderc or the Vulkan
-SDK) and a Vulkan driver.
+SDK) and a Vulkan driver; on Linux also
+[SDL's own packages](https://wiki.libsdl.org/SDL3/README-linux). On Windows, build in
+MSYS2's UCRT64 shell. Every build on `main` also leaves each system's `ecumene` on the
+[Actions page](https://github.com/chalkwalk/ecumene/actions/workflows/build.yml).
 
 ```sh
-git submodule update --init
-cmake -S . -B build -G Ninja
+git clone --recurse-submodules https://github.com/chalkwalk/ecumene.git && cd ecumene
+cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
 cmake --build build -j4
-ctest --test-dir build
+ctest --test-dir build -L quick     # a minute or two; without -L quick, most of an hour
 build/ecumene bake worlds/grey.toml --size 256      # maps into out/grey/
 build/ecumene params                                # every world file key
 ```
@@ -70,4 +86,9 @@ viewer shows a world against a StarCanopy sky with asteroids beside it.
 
 ## Licence
 
-GPLv3.
+GPLv3. That covers the program and its code, not the maps you bake with it: use those in
+any game, open or closed. `THIRDPARTY.md` credits what others made, and
+`docs/references/SOURCES.md` the papers and data the physics comes from. `CONTRIBUTING.md`
+says how to help.
+
+Built by ChalkWalk with Claude (Anthropic).
