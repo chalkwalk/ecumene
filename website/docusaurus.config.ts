@@ -55,7 +55,7 @@ const config: Config = {
       // text here would only make a screen reader say "Ecumene" twice.
       logo: {
         alt: '',
-        src: 'img/logo.png',
+        src: 'img/logo.svg',
       },
       items: [
         {

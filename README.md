@@ -1,3 +1,5 @@
+<img src="website/static/img/logo.svg" alt="" width="140" align="right">
+
 # Ecumene
 
 [![Build](https://github.com/chalkwalk/ecumene/actions/workflows/build.yml/badge.svg)](https://github.com/chalkwalk/ecumene/actions/workflows/build.yml)

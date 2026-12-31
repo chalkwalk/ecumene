@@ -4,7 +4,7 @@
     tools/gallery.py ECUMENE BAKES      # BAKES: a folder for the bakes (about 50 MB each); one there is used again
 
 Writes website/docs/gallery.md, website/static/gallery/NAME.toml, website/static/img/gallery/NAME.jpg and the
-montage website/static/img/hero.jpg (and the site's icon and card), and the manual's pictures in
+montage website/static/img/hero.jpg (and the site's card), and the manual's pictures in
 website/static/img/manual/: the world its "Making a world" page describes, that world with other light and other
 seeds, and one world's maps laid out. (blender-glb.jpg there is made with tools/glb_preview.py.) Needs numpy and Pillow. To show the worlds as
 a newer look draws them, give an empty BAKES. Each bake takes a minute or few.
@@ -176,12 +176,6 @@ def main():
     card = Image.new('RGB', (1200, 630))
     card.paste(hero.resize((840, 630), Image.LANCZOS), (180, 0))
     card.save(f'{SITE}/static/img/social-card.jpg', quality=88)
-
-    name, lon, tilt, bake = next(j for j in jobs if j[0] == 'earth-like')
-    world = os.path.basename(glob.glob(f'{bake}/*_world.json')[0])[:-len('_world.json')]
-    logo = globe.globe(bake, world, n=512, lon0=lon, tilt=tilt).resize((256, 256), Image.LANCZOS)
-    logo.save(f'{SITE}/static/img/logo.png')
-    logo.save(f'{SITE}/static/img/favicon.ico', sizes=[(16, 16), (32, 32), (48, 48)])
 
 
 if __name__ == '__main__':
