@@ -40,7 +40,9 @@ const Family FAMILIES[] = {
     {"methane",     ModelKind::Giant,       SPEC_METHANE_TC, SPEC_METHANE_A, SPEC_METHANE_S, 0.85, 0.0, 0.5, 0.0},
     {"ammonia",     ModelKind::Giant,       148.0, SPEC_AMMONIA_A, SPEC_AMMONIA_S, SPEC_AMMONIA_BD, SPEC_AMMONIA_BS, 1.0,
      3 * SPEC_AMMONIA_BS},
-    {"water",       ModelKind::Giant,       270.0, SPEC_AMMONIA_A, 0.0, 0.85, 0.0, 0.7, 0.0},
+    // Over water cloud there is still ammonia, and from ~250 K sulphur (Gao et al.
+    // 2017), for sunlight to make its stains of; in belts, as on Jupiter. Three quarters of his: ours.
+    {"water",       ModelKind::Giant,       270.0, SPEC_AMMONIA_A, 0.0, 0.85, 0.75 * SPEC_AMMONIA_BS, 0.85, SPEC_AMMONIA_BS},
     {"clear",       ModelKind::Giant,       0.0, 0.0, 0.0, 1.0, 0.0, 1.0, 0.0},
     {"alkali",      ModelKind::Alkali,      1600.0, 0.14, 1.0, 0.50, 1.2, 1.5, -0.6},
     {"silicate",    ModelKind::Silicate,    1700.0, 0.76, 0.38, 0.62, 0.65, 1.15, 0.25},

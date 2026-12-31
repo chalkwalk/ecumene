@@ -865,6 +865,13 @@ GiantOptions Derivation::run()
         {"polar-calm", both("polar_north", "polar_south")},
     };
     conf.insert(conf.end(), extra.begin(), extra.end());
+    // How soon stirred cloud is its band's again: where air rises it is remade
+    // white, where it sinks it clears, as fast as eddies can mix the two. Set
+    // so that as much of Jupiter's variation goes by latitude as on Cassini's
+    // and Hubble's maps, 0.77 (at new_planet.py's 60, 0.65, and a slower
+    // world's wide eddies had wiped its belts away).
+    if (!compat_)
+        conf.push_back({"relax", "1.5"});
     if (haze > 0.02) {
         double veil = std::min({1.2 * haze, 0.75, 0.0375 / d("haze_scale")});
         conf.push_back({"veil", fmt("%.3f", veil) + ":" + fmt("%.4f", d("haze_scale"))});
@@ -1020,6 +1027,7 @@ void apply_options(const std::string &options, SimParams &p)
         else if (a == "--event-bright") p.eventBright = num();
         else if (a == "--blur") p.blur = num();
         else if (a == "--softness") p.softness = num();
+        else if (a == "--relax") p.relaxTime = num();
         else if (a == "--recover") p.recoverTime = num();
         else if (a == "--storm-size") f.stormSize = num();
         else if (a == "--storm-size-spread") f.stormSizeSpread = num();

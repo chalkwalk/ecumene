@@ -146,3 +146,10 @@ and summaries, not in full, except where a figure is given.
   2026-12-28: the whole Moon 3.4 degrees, far-side highlands (150-230 E, 0-60 N) 4.5, Imbrium 0.3, Tranquillitatis 0.6.
   Hurst exponent 0.95 in the highlands, 0.76 in the maria (`shaders/rock_worn.comp`, `tests/test_look.cpp` slopes).
 - Cox, C. and Munk, W. (1954), the sea's slopes from sun glitter: mean square 0.003 + 0.00512 U (`sea_roughness`, rocky.cpp).
+- Keating, D., Cowan, N. and Dang, L. (2019). Uniformly hot nightside temperatures on
+  short-period gas giants; Gao, P. and Powell, D. (2021). A universal cloud composition on the
+  nightsides of hot Jupiters (arXiv:2107.06417). Cloud tops near 1100 K, whatever the planet.
+  Read as summaries: how thick the cloud is and where it parts are ours.
+- Sromovsky, L. et al. (2017). A possibly universal red chromophore for modeling color
+  variations on Jupiter (arXiv:1706.02779). A thin stain over the cloud, made of ammonia by
+  sunlight. Read as a summary: that belts over water cloud have three quarters as much is ours.

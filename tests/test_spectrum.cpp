@@ -83,11 +83,22 @@ int main()
 
     // every family, temperatures across its range: finite, in [0, 1], and smooth
     {
-        // water_belts_show_blue_gaps, and salts pale a clear giant's zones
+        // water_belts_show_blue_gaps where sunlight makes no brown, and salts pale a clear giant's zones
         SpectrumWorld g{280, 20, 70000, 0.2, {}};
+        // water_belts_are_stained as Jupiter's are, where it does: dimmer than the zones by at least half
+        // as much as his, and browner, so that a cold giant has bands to see.
+        for (double top : {210.0, 280.0}) {
+            SpectrumWorld cold{top, 40, 71492, 0.15, {}}, jove{165, 24.79, 71492, 0.2, {}};
+            const auto w = spectrum_colours(cold, "water"), j = spectrum_colours(jove, "ammonia");
+            const double dim = 1 - lum(w.belt) / lum(w.zone), his = 1 - lum(j.belt) / lum(j.zone);
+            std::printf("water %.0f K: belts %.2f dimmer than zones (Jupiter's %.2f)\n", top, dim, his);
+            check(dim > 0.5 * his && dim < his, "a water giant's belts stained");
+            check(w.belt[0] / w.belt[2] > 1.1 * w.zone[0] / w.zone[2], "and browner than its zones");
+        }
+        g.air.organic = 0;
         const auto c = spectrum_colours(g, "water");
         check(c.belt[0] < 0.8 * c.zone[0] && c.belt[2] / c.belt[0] > 1.1 * c.zone[2] / c.zone[0], "water belts show blue gaps");
-        g.t1bar = 700;
+        g.t1bar = 700, g.air.organic = 1;
         const auto s = spectrum_colours(g, "clear");
         g.gravity = 5, g.haze = 0.1;
         const auto t = spectrum_colours(g, "clear");

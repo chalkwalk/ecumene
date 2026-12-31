@@ -229,6 +229,14 @@ where no organic haze can form, blue-green under methane, a giant's own under hy
 `check`, `bake` and `derive` say what can't last: air that would freeze onto the ground,
 rain out or escape. They never correct it.
 
+**A giant's bands are remade as fast as they are stirred** (2026-12-30). Rising air makes a
+zone's cloud afresh and sinking air clears a belt's, so eddies fold the edges but don't wipe
+the bands out. The rate (`relax`, giant.cpp) is set by Jupiter: within 50 degrees of its
+equator 0.77 of the variation in brightness goes by latitude alone (Cassini, 2000; OPAL).
+Belts over water cloud carry three quarters of the stain of Jupiter's, by how much brown
+the world's sunlight makes. From about 1150 to 2200 K the clouds are of rock, their tops near
+1100 K: dark by night, with the gas below glowing through the gaps (bake.cpp).
+
 **One temperature field.** `temperature()` in `rock_surface.comp` places everything that
 heat decides: ice, life, frost, the ground's glow. On a locked world it runs from noon to
 midnight, by the air: with hardly any, each place has its own sun's heat and the night is

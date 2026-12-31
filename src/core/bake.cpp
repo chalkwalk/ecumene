@@ -44,6 +44,12 @@ constexpr double VEIL_ALBEDO_HAZE = 0.3;
 // sunlit white, invisible next to it (rock below about 900 K).
 constexpr double EMISSION_FLOOR = 1e-4;
 
+double smooth01(double x)
+{
+    x = std::clamp(x, 0.0, 1.0);
+    return x * x * (3 - 2 * x);
+}
+
 double luminance(const float *rgb) { return 0.2126 * rgb[0] + 0.7152 * rgb[1] + 0.0722 * rgb[2]; }
 constexpr double VEIL_HAZE[3] = {0.80, 0.45, 0.12};   // Titan's butterscotch, as Cassini saw it
 
@@ -148,9 +154,11 @@ BakedWorld bake_giant(Device &device, const World &world, int size, const BakeOp
     flow::apply_look(out, g.look);
     out.note = g.family + ", " + std::to_string(g.jets) + " jets";
 
-    // A hot giant glows from below its clouds: thick high silicate clouds block
-    // the interior (dark silhouettes on the night side), while deep clear belt
-    // breaks expose hotter atmospheric layers (+340 K) glowing incandescent red-orange.
+    // A hot giant glows from below its clouds. Between about 1150 and 2200 K
+    // they are of rock, thick, their tops near 1100 K whatever lies below
+    // (Keating et al. 2019; Gao and Powell 2021): black beside the gas under
+    // them, a thousand times brighter in red light, which shows where they part.
+    // Cooler, the deck is too deep to hide much; hotter, there is none.
     const flow::GiantDescription desc = giant_description(world);
     auto tk = desc.values.find("temperature");
     const double t_top = tk == desc.values.end() ? 150.0 : tk->second;
@@ -159,7 +167,8 @@ BakedWorld bake_giant(Device &device, const World &world, int size, const BakeOp
     const double swing = 0.28 * p.dayNight, he = p.hotEastDeg * M_PI / 180;
     if (glow_top[0] > EMISSION_FLOOR || blackbody_glow(t_top * (1 + swing))[0] > EMISSION_FLOOR) {
         const std::vector<float> dir = directions(size);
-        double mean = 0, mean_h = 0, var_h = 0;
+        constexpr double CLOUD_TOP_K = 1100, CLOUD_TAU = 7;   // the depth, over solid cloud: ours
+        double mean = 0, mean_h = 0, var = 0, var_h = 0;
         for (std::size_t t = 0; t < n; t++) {
             mean += luminance(&out.albedo[t * 4]);
             mean_h += out.height[t * 4];
@@ -167,21 +176,26 @@ BakedWorld bake_giant(Device &device, const World &world, int size, const BakeOp
         mean /= double(n);
         mean_h /= double(n);
         for (std::size_t t = 0; t < n; t++) {
-            double dh = out.height[t * 4] - mean_h;
-            var_h += dh * dh;
+            var += std::pow(luminance(&out.albedo[t * 4]) - mean, 2);
+            var_h += std::pow(out.height[t * 4] - mean_h, 2);
         }
-        const double sd_h = std::sqrt(var_h / double(n)) + 1e-3;
+        const double sd = std::sqrt(var / double(n)) + 1e-6, sd_h = std::sqrt(var_h / double(n)) + 1e-3;
         out.emission.resize(n * 4);
         for (std::size_t t = 0; t < n; t++) {
-            const double dark = std::clamp(1.0 - luminance(&out.albedo[t * 4]) / std::max(1.25 * mean, 1e-6), 0.0, 1.0);
-            const double trough = std::clamp((mean_h - out.height[t * 4]) / (2.5 * sd_h) + 0.3, 0.0, 1.0);
-            const double thin = std::clamp(0.75 * dark + 0.25 * trough, 0.0, 1.0);
-            const double gap = thin * thin;
+            const double light = luminance(&out.albedo[t * 4]), low = (mean_h - out.height[t * 4]) / sd_h;
+            const double dark = std::clamp(1.0 - light / std::max(1.25 * mean, 1e-6), 0.0, 1.0);
+            const double trough = std::clamp(low / 2.5 + 0.3, 0.0, 1.0);
+            const double gap = std::pow(std::clamp(0.75 * dark + 0.25 * trough, 0.0, 1.0), 2);
             const double noon = dir[t * 4] * std::cos(he) - dir[t * 4 + 2] * std::sin(he);
-            const auto g_deep = blackbody_glow(t_top * (1 + swing * noon) + 340.0 * gap);
-            const double atten = 0.08 + 0.92 * gap;
-            for (int k = 0; k < 3; k++)
-                out.emission[t * 4 + std::size_t(k)] = float(g_deep[std::size_t(k)] * atten);
+            const double t_here = t_top * (1 + swing * noon);
+            const double rock = smooth01((t_here - 1150) / 150) * (1 - smooth01((t_here - 1900) / 300));
+            // Thinnest where the deck is darkest and lowest, a deviation or so below the mean.
+            const double thin = 0.75 * (mean - light) / sd + 0.25 * low;
+            const double through = std::exp(-CLOUD_TAU * (1 - smooth01((thin + 0.5) / 1.8)));
+            const double seen = 0.08 + 0.92 * gap + (through - 0.08 - 0.92 * gap) * rock;
+            const auto deep = blackbody_glow(t_here + (340.0 - 300.0 * rock) * gap), top = blackbody_glow(std::min(t_here, CLOUD_TOP_K));
+            for (std::size_t k = 0; k < 3; k++)
+                out.emission[t * 4 + k] = float(deep[k] * seen + top[k] * rock * (1 - through));
         }
     }
     out.direction = directions(size);
@@ -320,12 +334,6 @@ void settle_emission(BakedWorld &b)
         m = 0;
     }
     b.emission_max = m;
-}
-
-double smooth01(double x)
-{
-    x = std::clamp(x, 0.0, 1.0);
-    return x * x * (3 - 2 * x);
 }
 
 double number(const World &world, const char *key, double fallback)
