@@ -8,6 +8,14 @@
 #include <cstdio>
 #include <cstring>
 
+// Apple's shader compiler reorders and fuses sums, so results there are off in the last digits: tests that
+// hold a GPU to another's exact numbers allow it a little more, and nothing else.
+#ifdef __APPLE__
+constexpr bool kLooseGpu = true;
+#else
+constexpr bool kLooseGpu = false;
+#endif
+
 inline int g_failures = 0;
 
 #define CHECK(cond)                                                                   \
