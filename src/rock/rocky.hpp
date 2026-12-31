@@ -92,6 +92,8 @@ struct RockyStats {
     int cyclones = 0;
     double cyclone_eye_km = 0;
     std::vector<double> cyclone_lat;
+    std::vector<Vec3> cyclone_at;        // and where: their centres, and their cloud's radius in radians
+    std::vector<double> cyclone_radius;
     // Impacts in time: the craters at least 20 km across that survive (kept by
     // their surface's age, worn under 0.75), those of them on the lowlands and
     // on sea floor younger than 200 Myr, the lowlands' share of the sphere, the

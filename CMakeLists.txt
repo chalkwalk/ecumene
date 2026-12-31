@@ -210,7 +210,7 @@ if(BUILD_TESTING)
   add_executable(test_rocky tests/test_rocky.cpp)
   target_include_directories(test_rocky PRIVATE tests)
   target_link_libraries(test_rocky PRIVATE ecumene_core ecumene_warnings)
-  foreach(part base model lid longitude craters carves wear lakes life air)   # ~30 min in all (the twins, sweeps, bakes at 512); apart, so ctest -j runs them side by side
+  foreach(part base model lid longitude craters carves wear cyclones lakes life air)   # ~30 min in all (the twins, sweeps, bakes at 512); apart, so ctest -j runs them side by side
     add_test(NAME rocky_${part} COMMAND test_rocky "${CMAKE_SOURCE_DIR}/worlds" ${part})
     set_tests_properties(rocky_${part} PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 3600)
   endforeach()

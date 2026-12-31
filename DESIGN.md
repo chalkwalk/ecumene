@@ -496,7 +496,8 @@ longest. The ridges' height and the share of pale ground are ours.
   it: the seed's, where none is given. Over open sea under the highs lies low
   cloud, decks and scattered cumulus, still from noise. The world's cloud in all
   follows its mean rain. Tropical cyclones only over sea warmer than 26.5 C at
-  5-20 degrees, a wind that winds the showers round it, with an eye 15-30 km across. Not yet:
+  5-20 degrees, a wind that winds the showers round it (too small for the weather's cells, so its bands are
+  cloud noise carried round by that wind for six hours), with an eye 15-30 km across. Not yet:
   locked worlds, whose cloud is still set by the distance from noon.
 - **Later**: a 2-D model (the user's choice after this one), a runaway or moist
   greenhouse past ~340 K (with the composition stage), and the sea's own

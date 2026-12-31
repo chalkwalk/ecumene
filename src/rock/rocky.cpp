@@ -2515,6 +2515,7 @@ BakedWorld bake_rocky(Device &device, const RockyDescription &desc, int size, Ro
                 u.cyclone[idx][3] = float((c.y >= 0 ? 1 : -1) * radius_km / R);
                 u.eye[idx] = float(eye_km / R);
                 st.cyclone_lat.push_back(std::asin(std::clamp(c.y, -1.0, 1.0)) * 180 / PI);
+                st.cyclone_at.push_back(c), st.cyclone_radius.push_back(radius_km / R);
                 st.cyclone_eye_km = std::max(st.cyclone_eye_km, eye_km);
             }
             st.cyclones = u.cyclones;

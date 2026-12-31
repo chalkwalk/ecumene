@@ -115,6 +115,34 @@ float sea_around(vec3 d)
     return wet / 24.0;
 }
 
+// Where the air at d was some hours ago (`share` of six), before a tropical cyclone's own wind
+// carried it round: 40 m/s at a quarter of its cloud's radius, less within and
+// beyond, as weather_step.comp has it. Near the core it has gone round and round, at the rim
+// hardly at all, so whatever cloud it held is wound into bands.
+vec3 unwound(vec3 d, vec4 storm, float share)
+{
+    float R = abs(storm.w), x = max(angle_between(d, storm.xyz) / (0.25 * R), 0.05);
+    float turn = -sign(storm.w) * share * 6.9 * 2.0 / (1.0 + x * x) * exp(-x * x / 60.0);   // 6.9: six hours of it, for a storm 500 km in radius
+    vec3 c = storm.xyz;
+    return d * cos(turn) + cross(c, d) * sin(turn) + c * dot(c, d) * (1.0 - cos(turn));
+}
+
+// The bands that winding makes, about -1 to 1. The wind draws them out finer the nearer the
+// core; those closer together than the map can show are left out, as they would only speckle it.
+float wound_bands(vec3 d, vec4 storm)
+{
+    float R = abs(storm.w), x = angle_between(d, storm.xyz) / (0.25 * R);
+    float shear = 6.9 * 4.0 * x * x / ((1.0 + x * x) * (1.0 + x * x));   // how much closer it has drawn them
+    vec3 from = unwound(d, storm, 1.0) + vec3(3.9);
+    float s = 0.0, amp = 1.0, f = 3.2 / R;
+    for (int k = 0; k < 5; k++) {
+        float per_texel = f * sqrt(1.0 + shear * shear) * 1.5708 / float(size);
+        s += amp * (1.0 - smooth01((per_texel - 0.25) / 0.35)) * noise_at(from, f, 7.3 * float(k));
+        amp *= 0.55, f *= 2.03;
+    }
+    return s;
+}
+
 // Weather cloud's cover at d (texel i).
 float weather(vec3 d, uint i)
 {
@@ -181,6 +209,17 @@ float weather(vec3 d, uint i)
         for (int k = 0; k < uCyclones; k++)
             belt *= 1.0 - exp(-pow(angle_between(d, uCyclone[k].xyz) / (1.2 * abs(uCyclone[k].w)), 4.0));
         x = mix(x, 1.6 * tower_at(torn, uAirN).x * smooth01(uClouds * 2.0) - 0.06 + 0.12 * tufts, belt);
+    }
+    for (int k = 0; k < uCyclones && uAirN > 0; k++) {
+        // A tropical cyclone, too small for the weather's cells: a solid core, and
+        // round it showers its wind has wound into bands, clear air wound in between.
+        float R = abs(uCyclone[k].w), far = angle_between(d, uCyclone[k].xyz) / R, own = exp(-pow(far / 1.15, 6.0));
+        if (own < 0.01)
+            continue;
+        float bands = wound_bands(d, uCyclone[k]);
+        float core = exp(-pow(far / 0.36, 3.0)), showers = exp(-pow(far / 0.9, 3.0));
+        x = mix(x, 0.75 * core + showers * (1.0 - core) * (0.12 + 0.55 * bands + 0.08 * now.x) - 0.06 * (1.0 - core), own);
+        g_drawn = mix(g_drawn, unwound(d, uCyclone[k], 0.4) - d, own);
     }
     float out_c = cloud_cover(d, x);
     if (uAirN > 0) {

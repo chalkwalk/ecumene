@@ -71,7 +71,10 @@ photographs: real ones for real bodies, Nano Banana's for invented ones. Researc
   weather carries it off deep cloud's tops, its fibres along the wind (test look weather)
 - [x] Rain forests were no cloudier than the sea beside them, a typical place clear: wet, sunlit tropical ground now
   raises cumulus over nearly all of it (about 0.3 covered, 0.14 before; VIIRS 0.37 over four forests; test look clouds)
-- [ ] Tropical cyclones are small neat discs with a pinhole eye, now that no sheet of cloud hides them: they want arms
+- [x] Tropical cyclones were neat discs with a pinhole eye, too small for the weather's cells: their own wind now winds
+  their showers into bands, clear air wound in between (test rocky_cyclones)
+- [ ] A world's tropical cyclones lie elsewhere, and may be more or fewer, at another bake size: they are drawn from a list
+  of warm sea texels, whose length is the size's (Earth twin: one at 512, two at 1024)
 - [ ] Low cloud over the highs lies in the same places whatever the weather's seed
 - [x] Chequered false islands in shallow seas on maps finer than 256: land and deep floor were put back by one mean
   (test landscape coasts_hold)

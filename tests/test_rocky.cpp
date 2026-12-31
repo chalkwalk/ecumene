@@ -696,6 +696,53 @@ void storm_tests(Device &device, const std::string &worlds)
     CHECK(cloud_cover(cold) < cloud_cover(earth) && cloud_cover(earth) < cloud_cover(hot));
 }
 
+// A tropical cyclone's cloud, at a size too coarse for its bands and at one that shows them.
+void cyclone_tests(Device &device, const std::string &worlds)
+{
+    for (int n : {512, 1024}) {
+        rock::RockyStats st;
+        const BakedWorld b = rock::bake_rocky(device, earth_at(worlds, 1.0), n, &st);
+        const auto turned = [](double far) {   // as rock_clouds.comp's unwound()
+            const double x = std::max(far / 0.25, 0.05);
+            return 6.9 * 2 / (1 + x * x) * std::exp(-x * x / 60);
+        };
+        double with = 0, against = 0, core = 1;
+        for (std::size_t k = 0; k < st.cyclone_at.size(); k++) {
+            const Vec3 c = st.cyclone_at[k];
+            const double level = std::hypot(c.x, c.z), way = c.y >= 0 ? 1 : -1;
+            const Vec3 east{c.z / level, 0, -c.x / level};
+            const Vec3 north{c.y * east.z - c.z * east.y, c.z * east.x - c.x * east.z, c.x * east.y - c.y * east.x};
+            const auto cover = [&](double far, double angle) {   // `far` in the storm's radii
+                const double a = std::tan(far * st.cyclone_radius[k]), x = a * std::cos(angle), y = a * std::sin(angle);
+                const FacePoint p = cube_face_point(
+                    Vec3{c.x + x * east.x + y * north.x, c.y + x * east.y + y * north.y, c.z + x * east.z + y * north.z});
+                const int i = std::clamp(int((p.a * 0.5 + 0.5) * n), 0, n - 1), j = std::clamp(int((p.b * 0.5 + 0.5) * n), 0, n - 1);
+                return double(b.clouds[((std::size_t(p.face) * std::size_t(n) + std::size_t(j)) * std::size_t(n) + std::size_t(i)) * 4 + 3]);
+            };
+            double own = 0;
+            for (int s = 0; s < 240; s++)
+                own += cover(0.15, s * M_PI / 120) / 240;
+            core = std::min(core, own);
+            for (double far = 0.4; far < 0.8; far += 0.02)
+                for (int s = 0; s < 240; s++) {
+                    const double angle = s * M_PI / 120, turn = way * (turned(far + 0.12) - turned(far)), here = cover(far, angle);
+                    with += std::pow(here - cover(far + 0.12, angle + turn), 2);
+                    against += std::pow(here - cover(far + 0.12, angle - turn), 2);
+                }
+        }
+        std::fprintf(stderr, "cyclones: at %d, %zu, the core %.2f covered; cloud differs %.2f times as much against their winding as along it\n",
+                     n, st.cyclone_at.size(), core, against / with);
+        CHECK(!st.cyclone_at.empty());
+        // cyclones_have_cores: at any size. (0.40 at 512 when bands finer than the map speckled it.)
+        CHECK(core > 0.55);
+        // cyclones_wind_up: the showers lie along the way the storm's own wind has carried them round,
+        // anticlockwise in the north and clockwise in the south, and not along that way's mirror
+        // image. The bands are some 25 to 50 km apart: at 512 (20 km a texel) no map can show them.
+        if (n >= 1024)
+            CHECK(against > 1.3 * with);
+    }
+}
+
 // Lid basements (stage 3b): a lid world runs the history, dry or not.
 void lid_tests(Device &device, const std::string &worlds)
 {
@@ -982,6 +1029,10 @@ int main(int argc, char **argv)
         wear_tests(*device, argv[1]);
         storm_tests(*device, argv[1]);
         return test_result("rocky wear");
+    }
+    if (part == "cyclones") {
+        cyclone_tests(*device, argv[1]);
+        return test_result("rocky cyclones");
     }
     if (part == "craters") {
         impacts_tests(*device, argv[1]);
