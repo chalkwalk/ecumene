@@ -15,12 +15,12 @@ only what a new session needs first.
 
 ## Being published
 
-Prepared 2026-12-30 on branch `publishing`, as StarCanopy was: builds on three systems, the
-site (`website/`, for https://ecumene.chalkwalkmusic.com, whose DNS record is in place), the
+Public since 2026-12-30 at https://github.com/chalkwalk/ecumene, as StarCanopy is: builds on three systems, the
+site (`website/`, for https://ecumene.chalkwalkmusic.com, live), the
 wiki made from it, issue forms, `CONTRIBUTING.md`. `tools/gallery.py` makes the gallery again.
 The Windows program is cross-built here with MinGW and run under Wine; its maps of a plain
-world are byte for byte Linux's. Creating the public repository waits for the owner's word;
-then GitHub Pages, the custom domain and a first wiki page are the owner's to turn on.
+world are byte for byte Linux's. GitHub's Macs run the quick tests on Metal, with slightly
+wider limits in three of them (`kLooseGpu`). Remotes: `origin` is the Pi, `github` the public one.
 
 ## Commands
 

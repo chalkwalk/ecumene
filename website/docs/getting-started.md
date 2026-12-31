@@ -23,6 +23,14 @@ along with it, lists
 [MSYS2](https://www.msys2.org)'s UCRT64 shell with its `gcc`, `cmake`, `ninja` and
 `shaderc` packages; Microsoft's own compiler has not been tried.
 
+macOS has no Vulkan of its own, so Ecumene runs there on MoltenVK. Install it with Homebrew, and
+tell Ecumene where it is before you bake:
+
+```bash
+brew install ninja shaderc molten-vk
+export SDL_VULKAN_LIBRARY=$(brew --prefix)/lib/libMoltenVK.dylib
+```
+
 Each build on `main` also leaves the program for three systems on the
 [Actions page](https://github.com/chalkwalk/ecumene/actions/workflows/build.yml): open the
 newest green run and take yours (GitHub asks you to sign in).

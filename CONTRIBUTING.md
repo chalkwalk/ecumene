@@ -56,8 +56,8 @@ of what you changed too: continuous integration only runs the quick ones.
 ## What CI checks
 
 Every push and pull request to `main` builds on Linux, Windows and macOS and runs the
-quick tests. Linux also bakes a world, on Mesa's software Vulkan driver. The Windows
-and macOS runners have no Vulkan driver, so nothing has shown a bake made there to be
-right.
+quick tests. Linux also bakes a world, on Mesa's software Vulkan driver, and macOS one
+through MoltenVK. The Windows runner has no Vulkan driver, so the tests that need one are
+skipped and nothing has shown a bake made there to be right.
 
 The manual lives in `website/docs/` and is copied to the wiki; never edit the wiki.

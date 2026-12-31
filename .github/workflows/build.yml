@@ -1,7 +1,7 @@
 # Build and test on Linux, Windows and macOS, and keep each one's ecumene.
 # The bakes need a Vulkan GPU and CI machines have none: Linux uses Mesa's
-# software driver (lavapipe); on Windows and macOS there is none, so the tests
-# that need one are skipped, and a bake there is unproven.
+# software driver (lavapipe) and macOS MoltenVK; on Windows there is none, so the
+# tests that need one are skipped, and a bake there is unproven.
 # Only the quick tests run here: the whole suite is most of an hour on a real GPU.
 name: Build
 
@@ -74,7 +74,7 @@ jobs:
         with: { name: ecumene-Windows, path: build/ecumene.exe }
 
   macos:
-    name: macOS (unproven)
+    name: macOS
     runs-on: macos-latest
     continue-on-error: true
     steps:

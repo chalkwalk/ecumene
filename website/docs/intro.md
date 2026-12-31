@@ -17,8 +17,9 @@ planet with.
 
 :::note Status
 It works, from the command line, and is unfinished. Every kind of world here bakes from
-start to finish. It has been used on Linux; the Windows program builds, passes its quick
-tests and has baked a world under Wine, and the macOS one has not been run by anybody.
+start to finish. It has been used on Linux. On GitHub's Macs it passes the quick tests and
+bakes a small world; the Windows program builds and has baked a world under Wine. Nobody has used
+either on a machine of their own yet.
 What is weak is listed in the
 [roadmap](https://github.com/chalkwalk/ecumene/blob/main/ROADMAP.md).
 :::

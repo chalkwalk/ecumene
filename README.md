@@ -21,8 +21,9 @@ tiles and a ring texture.
 > still weak is listed in `ROADMAP.md`; `PRINCIPLES.md` and `DESIGN.md` say how it is
 > meant to work.
 >
-> **Used on Linux.** The Windows program builds, passes its quick tests and has baked a
-> world under Wine, never yet on Windows itself; on macOS it is unproven.
+> **Used on Linux.** On GitHub's Macs it passes the quick tests and bakes a small world, through
+> MoltenVK; nobody has used it on their own Mac yet. The Windows program builds and has baked a
+> world under Wine, never yet on Windows itself.
 
 The [gallery](https://ecumene.chalkwalkmusic.com/docs/gallery) shows more, each with the
 file that makes it again.
@@ -67,7 +68,8 @@ flat without them: use it in your shader if you can (`docs/conventions.md`).
 Needs CMake 3.24+, a C++17 compiler, Ninja, `glslc` (from shaderc or the Vulkan
 SDK) and a Vulkan driver; on Linux also
 [SDL's own packages](https://wiki.libsdl.org/SDL3/README-linux). On Windows, build in
-MSYS2's UCRT64 shell. Every build on `main` also leaves each system's `ecumene` on the
+MSYS2's UCRT64 shell; on macOS, `brew install molten-vk` and see the
+[manual](https://ecumene.chalkwalkmusic.com/docs/getting-started). Every build on `main` also leaves each system's `ecumene` on the
 [Actions page](https://github.com/chalkwalk/ecumene/actions/workflows/build.yml).
 
 ```sh
