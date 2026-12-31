@@ -887,6 +887,23 @@ void clouds(Device &device, const std::string &worlds)
     CHECK(mean / sphere > 0.22 && mean / sphere < 0.42);  // the light they turn back
     CHECK(middling / any > 0.55);
     CHECK(white / any > 0.03 && white / any < 0.3);
+    // tropics_lie_open: a warm sea is mostly clear, with bright clumps. From orbit (VIIRS, three
+    // days over the Pacific within 17 degrees) it turns back 0.18 of red light, 0.06 in the middling
+    // place, 0.58 in the brightest tenth.
+    std::vector<double> open_sea;
+    double area = 0, covered = 0;
+    each_texel(n, [&](std::size_t t, const Vec3 &d, double a) {
+        if (std::abs(lat_deg(d)) > 17 || b.height[t * 4] > b.sea_level_m + 1)
+            return;
+        open_sea.push_back(b.clouds[t * 4 + 3]);
+        area += a, covered += a * b.clouds[t * 4 + 3];
+    });
+    std::sort(open_sea.begin(), open_sea.end());
+    const double middle = open_sea[open_sea.size() / 2], tenth = open_sea[open_sea.size() * 9 / 10];
+    std::fprintf(stderr, "clouds: tropical sea %.2f covered, the middling place %.2f, the brightest tenth %.2f\n", covered / area, middle, tenth);
+    CHECK(covered / area > 0.1 && covered / area < 0.26);
+    CHECK(middle < 0.15);
+    CHECK(tenth > 0.35);
     // Crisp: cloud water's variance falls as k^-5/3 from 100 km or more down
     // (Cahalan and Snider 1989), so its differences grow 1.59 times a doubling of
     // the distance between two places; a smoothed one's grow up to 4 times.

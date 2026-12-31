@@ -62,7 +62,13 @@ photographs: real ones for real bodies, Nano Banana's for invented ones. Researc
   floor after the rivers had run lifted the sea 0.5 km into their valleys (Gemini 17; test look mare)
 - [x] Clouds were crumbs: the simulated storms' arms were drawn flat grey against one spread for the whole world. Now
   each belt and storm by its own; sizes in the storm belts match NASA's cloud map to 0.03 (test look weather)
-- [ ] The tropics' clouds are still too broad (0.51 of their variation over 1500 km across; Earth's 0.27) and soft
+- [x] The tropics' clouds were one broad sheet: drawn by how damp the air was, they covered 0.38 of the warm sea and
+  0.37 of its middling place, where Earth turns back 0.18 of the light, 0.06 in the middling place (VIIRS, three days).
+  Now by the showers' own cloud water, with fields of small cumulus between: 0.15 and 0.05 (test look clouds). Of their
+  variation 0.34 is over 1500 km across (0.41 before, by the same measure, four seeds); VIIRS's days have 0.2 to 0.4.
+  The old target, 0.27, came from a map with its thin cloud cut away
+- [ ] Rain forests are no cloudier than the sea beside them; on Earth they are among the cloudiest places
+- [ ] Low cloud over the highs lies in the same places whatever the weather's seed
 - [x] Chequered false islands in shallow seas on maps finer than 256: land and deep floor were put back by one mean
   (test landscape coasts_hold)
 - [x] Sea ice breaks into floes along its edge (Gemini 21; test look floes)

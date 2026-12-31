@@ -2554,18 +2554,20 @@ BakedWorld bake_rocky(Device &device, const RockyDescription &desc, int size, Ro
             st.wind_ms = air.wind_ms, st.eddy_ms = air.eddy_ms;
             report("weather");
         } else {
-            air.cloud.assign(2, 0.0f);
+            air.cloud.assign(2, 0.0f), air.towers.assign(1, 0.0f);
         }
         Buffer air_buf(device, air.cloud.size() * sizeof(float));
         air_buf.upload(air.cloud);
+        Buffer tower_buf(device, air.towers.size() * sizeof(float));
+        tower_buf.upload(air.towers);
         Cube clouds(device, n, Format::RGBA32F);
         Kernel::Layout layout;
-        layout.read_buffers = 6;
+        layout.read_buffers = 7;
         layout.written = 1;
         layout.uniforms = 1;
         Kernel kernel(device, "rock_clouds", layout);
         Bindings b;
-        b.read_buffers = {&lattice, &height, &noise, &climate_buf, &cloud_table, &air_buf};
+        b.read_buffers = {&lattice, &height, &noise, &climate_buf, &cloud_table, &air_buf, &tower_buf};
         b.written = {&clouds};
         b.uniforms = {{&u, sizeof u}};
         kernel.run_faces(b);

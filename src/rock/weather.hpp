@@ -34,6 +34,7 @@ struct Weather {
     // Two a cell: how cloudy and how moist each place is against its latitude's
     // mean, in standard deviations.
     std::vector<float> cloud;
+    std::vector<float> towers;   // one a cell: cloud water over what the air holds, its square root (0: none)
     int wind_n = 0;
     std::vector<float> wind;   // four a cell of wind_n: xyz the eddies' wind, m/s
     double wind_ms = 0, eddy_ms = 0;   // rms of the whole wind and of the eddies'

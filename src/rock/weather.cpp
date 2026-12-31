@@ -155,13 +155,14 @@ Weather run_weather(Device &device, const WeatherInput &in)
     constexpr int BANDS = 45;
     double sum[2][BANDS] = {}, square[2][BANDS] = {}, area[BANDS] = {}, whole_mean[2] = {};
     std::vector<double> where(cells);
-    w.cloud.resize(cells * 2);
+    w.cloud.resize(cells * 2), w.towers.resize(cells);
     std::size_t t = 0;
     for (int f = 0; f < 6; f++)
         for (int j = 0; j < AIR_N; j++)
             for (int i = 0; i < AIR_N; i++, t++) {
                 const Vec3 d = cube_texel_direction(f, i, j, AIR_N);
                 const double most = std::exp(p[t * 4]), rh = a[t * 2] / most, cloud = a[t * 2 + 1] / most;
+                w.towers[t] = float(std::sqrt(cloud));
                 w.cloud[t * 2] = float(rh + 1.5 * std::sqrt(cloud)), w.cloud[t * 2 + 1] = float(rh);
                 where[t] = std::clamp((std::asin(std::clamp(d.y, -1.0, 1.0)) / PI + 0.5) * BANDS - 0.5, 0.0, BANDS - 1.001);
                 const double s = cube_texel_solid_angle(i, j, AIR_N);

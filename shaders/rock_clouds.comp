@@ -23,6 +23,8 @@ layout(std430, set = 0, binding = 4) readonly buffer ClimateTable { vec4 ctable[
 #include "climate_table.glsl"
 layout(std430, set = 0, binding = 5) readonly buffer Weather { vec2 air[]; };   // the simulated weather: cloud and moisture against its latitude's, in standard deviations
 GRID_SAMPLER(air_at, air, vec2)
+layout(std430, set = 0, binding = 6) readonly buffer Towers { float tower[]; };   // its cloud water, the square root: the tropics' showers
+GRID_SAMPLER(tower_at, tower, float)
 layout(set = 1, binding = 0, rgba32f) uniform writeonly image2D uCloudsOut;
 layout(set = 2, binding = 1) uniform Clouds {
     float uClouds, uCaps;
@@ -139,20 +141,38 @@ float weather(vec3 d, uint i)
     float body = fbm(q * vec3(1.0, drawn, 1.0), 2.4 / e, 7, 0.6);
     float tufts = fbm(d, 14.0, 3, 0.5) * (0.5 + rising);   // convection's small cells
     vec2 now = vec2(0.0);
+    vec3 torn = d;
     if (uAirN > 0) {   // the weather itself; the noise only roughens it, below its cells
-        now = clamp(air_at(normalize(d + 0.006 * vec3(fbm(d, 40.0, 3, 0.6), fbm(d + vec3(4.1), 40.0, 3, 0.6), fbm(d - vec3(3.7), 40.0, 3, 0.6))), uAirN), -2.5, 3.0);
+        torn = normalize(d + 0.006 * vec3(fbm(d, 40.0, 3, 0.6), fbm(d + vec3(4.1), 40.0, 3, 0.6), fbm(d - vec3(3.7), 40.0, 3, 0.6)));
+        now = clamp(air_at(torn, uAirN), -2.5, 3.0);
         body = mix(0.66, 0.8, tracks) * now.x + mix(0.2, 0.1, tracks) * body;   // fronts are sharp
         q = d;
         g_drawn = 0.09 * vec3(now.x, 0.6 * now.y, -now.x);   // a tracer stirred by the wind lies along the lines of what else it stirs
     }
-    float out_c = cloud_cover(d, share - 0.42 + 0.45 * body + 0.12 * tufts);
+    float x = share - 0.42 + 0.45 * body + 0.12 * tufts;
+    float belt = 0.0;
+    if (uAirN > 0) {
+        // Where the tropics' air rises, it rises in showers: cloud is their towers and
+        // tops, and the damp air between them is mostly clear. (By its damp, as the storm
+        // belts' is drawn, the whole rain belt was one broad sheet.) A cyclone's
+        // damp air is all rising, and winds into its arms.
+        belt = 1.0 - smooth01((abs(lat - uShift) - 0.6 * H) / (0.5 * H));   // as weather_place.comp's
+        for (int k = 0; k < uCyclones; k++)
+            belt *= 1.0 - exp(-pow(angle_between(d, uCyclone[k].xyz) / (1.2 * abs(uCyclone[k].w)), 4.0));
+        x = mix(x, 1.6 * tower_at(torn, uAirN) * smooth01(uClouds * 2.0) - 0.06 + 0.12 * tufts, belt);
+    }
+    float out_c = cloud_cover(d, x);
     if (uAirN > 0) {
         // Under the sinking air of the highs, low cloud over open water: decks
         // of small cells off cold coasts, scattered trade cumulus beyond, in
         // fields as broad as the weather, thinnest where the air aloft is wettest.
         float field = fbm(q * vec3(1.0, 1.7, 1.0) + vec3(12.7), 2.0 / e, 5, 0.6), cells = fbm(d - vec3(6.4), 48.0, 4, 0.65);
         float low = (0.6 * highs + 0.35 * (1.0 - highs)) * (1.0 - 0.8 * tracks) * sea + 0.35 * cl.w * sea;
-        out_c = 1.0 - (1.0 - out_c) * (1.0 - cloud_cover(d, min(0.5 * low + 0.45 * field + 0.2 * cells - 0.27 - 0.15 * tracks, 0.32) * smooth01(uClouds * 2.0) * open_sea));
+        float shallow = 0.5 * low + 0.45 * field + 0.2 * cells - 0.27 - 0.15 * tracks;
+        // Fair-weather cumulus stands over nearly all of a warm sea, small and
+        // scattered, gathered into fields with clearer sea between.
+        shallow = mix(shallow, 0.32 * field + 0.26 * cells - 0.03, belt);
+        out_c = 1.0 - (1.0 - out_c) * (1.0 - cloud_cover(d, min(shallow, 0.32) * smooth01(uClouds * 2.0) * open_sea));
     }
     // High ice cloud: thin sheets blown out of the rain belt and ahead of the
     // storm tracks, drawn along the winds.
