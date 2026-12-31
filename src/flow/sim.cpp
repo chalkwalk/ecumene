@@ -5,6 +5,8 @@
 #include <cstring>
 #include <random>
 
+#include "core/random.hpp"
+
 namespace ecumene::flow {
 
 namespace {
@@ -44,7 +46,7 @@ std::vector<float> seed_particles(const FlowModel &flow, const SimParams &params
     const int n = params.particles;
     std::vector<float> data(size_t(n) * 12);
     std::mt19937 rng(params.flow.seed * 7919u + 17u);
-    std::uniform_real_distribution<float> u01(0, 1);
+    const UniformFloat u01;
     const float golden = kPi * (3 - std::sqrt(5.0f));
     // Spatially coherent brightness variation (a few random plane waves), which the
     // flow then shears into streaks; per-particle noise would only add grain.
@@ -53,7 +55,7 @@ std::vector<float> seed_particles(const FlowModel &flow, const SimParams &params
     };
     std::vector<PlaneWave> waves(24);
     std::mt19937 wrng(params.flow.seed * 31u + 5u);
-    std::normal_distribution<float> gauss(0, 1);
+    NormalFloat gauss;
     for (size_t w = 0; w < waves.size(); ++w) {
         float kmag = 8.0f + 40.0f * u01(wrng);
         float kx = gauss(wrng), ky = gauss(wrng), kz = gauss(wrng), l = std::sqrt(kx * kx + ky * ky + kz * kz);

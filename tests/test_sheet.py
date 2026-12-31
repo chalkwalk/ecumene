@@ -237,6 +237,7 @@ class Structure(unittest.TestCase):
             g, f = sheet.structure((d, name), 64)
             self.assertLess(f['contrast'], 0.01)
 
+    @unittest.skipIf(os.name == 'nt', 'its stand-in program is a shell script')
     def test_drawn_worlds(self):
         with tempfile.TemporaryDirectory() as d:
             fake = os.path.join(d, 'ecumene')

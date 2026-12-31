@@ -26,6 +26,8 @@
 #include <random>
 #include <vector>
 
+#include "core/random.hpp"
+
 namespace ecumene::flow {
 
 struct Colour {
@@ -175,7 +177,7 @@ class FlowModel {
   void makeDarkSpot(Vortex& v, float lat, float size, float life, bool initial);
   void mergeVortices();
   float jetShear(float lat) const;
-  float randf(float a, float b) { return std::uniform_real_distribution<float>(a, b)(rng_); }
+  float randf(float a, float b) { return UniformFloat{a, b}(rng_); }
 
   FlowParams p_;
   std::mt19937 rng_;

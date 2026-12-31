@@ -2,10 +2,9 @@
 // itself: tests/data/flow_reference.bin was written by tools/flow_reference.cpp
 // from fluid_advect's FlowModel and its OpenGL shader, for the configurations in
 // tests/flow_configs.inc.
-//  - The CPU side (tables, packed uniform block) must match bit for bit: same
-//    code, same compiler, same platform. (std::uniform_real_distribution is
-//    the standard library's; another library may differ, and this test then
-//    says so.)
+//  - The CPU side (tables, packed uniform block) must match but for rounding
+//    (first_difference): the random numbers are the same on every system
+//    (core/random.hpp), the last digit of a sine is not.
 //  - The GPU side is a different compiler (glslc and Vulkan, not the GL
 //    driver), so velocities must match to float precision, relative to the
 //    flow's typical speed. (On this machine's RADV they match bit for bit.)
@@ -17,6 +16,7 @@
 #include <cmath>
 #include <cstdlib>
 #include <cstring>
+#include <random>
 #include <string>
 #include <fstream>
 #include <vector>
@@ -93,6 +93,32 @@ void storms_are_stirred()
 
 }   // namespace
 
+// Our own distributions give what GCC's library gave when the references, and every world so far, were made.
+void random_as_ever()
+{
+    std::mt19937 a(5), b(5);
+    NormalFloat n;
+    double u = 0, g = 0;
+    for (int i = 0; i < 1000; ++i)
+        u += double(UniformFloat{-1, 3}(a));
+    for (int i = 0; i < 1000; ++i)
+        g += double(n(b)) * i;
+    CHECK_NEAR(u, 1017.748754620552, 1e-9);     // no maths library in these: exact everywhere
+    CHECK_NEAR(g, -8429.285461, 1e-2);
+#if defined(__GLIBCXX__) && __GNUC__ < 16
+    std::mt19937 c(9), d(9);
+    std::uniform_real_distribution<float> su(-1, 3);
+    std::normal_distribution<float> sn(0, 1);
+    NormalFloat on;
+    int off = 0;
+    for (int i = 0; i < 100000; ++i)
+        off += su(c) != UniformFloat{-1, 3}(d);
+    for (int i = 0; i < 100000; ++i)
+        off += sn(c) != on(d);
+    CHECK(off == 0);
+#endif
+}
+
 int main(int argc, char **argv)
 {
     if (argc != 2) {
@@ -100,6 +126,7 @@ int main(int argc, char **argv)
         return 2;
     }
     storms_are_stirred();
+    random_as_ever();
     std::vector<Reference> refs = load(argv[1]);
     if (refs.empty())
         return test_result("flow");

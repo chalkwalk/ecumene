@@ -485,7 +485,7 @@ void FlowModel::makeStorm(Vortex& v, bool initial) {
     v.b = randf(0.06f, 0.085f);
     v.a = v.b * randf(1.6f, 2.0f);
   } else {
-    std::normal_distribution<float> gauss(0, 1);
+    NormalFloat gauss;
     v.b = std::clamp(p_.stormSize * std::exp(p_.stormSizeSpread * gauss(rng_)), 0.012f, 0.3f);
     v.a = v.b * std::max(1.0f, p_.stormAspect * randf(0.85f, 1.15f));
   }
