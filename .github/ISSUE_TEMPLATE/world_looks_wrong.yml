@@ -1,0 +1,41 @@
+name: This world looks wrong
+description: A world bakes, but something in it looks wrong
+title: "World: "
+labels: ["look"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        A world bakes again from its world file, so with the file below anyone
+        can see the world you saw. Worlds are judged as lit spheres, so a
+        picture of one says more than a flat map.
+  - type: textarea
+    id: world
+    attributes:
+      label: The world file
+      description: The whole `.toml`, or the seed if it came from `ecumene draw SEED`.
+      render: toml
+    validations:
+      required: true
+  - type: textarea
+    id: wrong
+    attributes:
+      label: What looks wrong
+      description: Where on the world, and what you expected to see instead. If a real planet does it differently, say which.
+    validations:
+      required: true
+  - type: textarea
+    id: picture
+    attributes:
+      label: A picture
+      description: Of the lit globe if you can (`tools/globe.py` draws one), or from your engine -- drag an image in.
+  - type: input
+    id: command
+    attributes:
+      label: The bake command, and the commit
+      placeholder: "ecumene bake my_world.toml --size 1024, at ba77024"
+  - type: input
+    id: platform
+    attributes:
+      label: Platform and GPU, and the engine if it shows only there
+      placeholder: "e.g. Ubuntu 24.04, AMD Radeon (RADV, Mesa 26.0); Godot 4.5"

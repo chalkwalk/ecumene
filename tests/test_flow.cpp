@@ -59,15 +59,6 @@ std::vector<Reference> load(const char *path)
     return refs;
 }
 
-int first_difference(const void *a, const void *b, std::size_t bytes)
-{
-    const auto *x = static_cast<const uint32_t *>(a), *y = static_cast<const uint32_t *>(b);
-    for (std::size_t i = 0; i < bytes / 4; ++i)
-        if (x[i] != y[i])
-            return int(i);
-    return -1;
-}
-
 // storms_are_stirred: with stormStir every great storm carries the life of the
 // eddies inside it, one turn of its core at the rate its own flow turns there,
 // and nothing else in the flow changes; without it, no storm does.
@@ -137,7 +128,8 @@ int main(int argc, char **argv)
         m.pack(ubo);
 
         int d;
-        CHECK((d = first_difference(m.jetTable().data(), ref.jet.data(), ref.jet.size() * 4)) < 0);
+        // (the jets' largest value is about 90; Windows' worst difference 1.2e-4)
+        CHECK((d = first_difference(m.jetTable().data(), ref.jet.data(), ref.jet.size() * 4, 3e-4f)) < 0);
         if (d >= 0) std::fprintf(stderr, "config %d: jet table differs at float %d\n", c, d);
         CHECK((d = first_difference(m.paletteTable().data(), ref.palette.data(), ref.palette.size() * 4)) < 0);
         if (d >= 0) std::fprintf(stderr, "config %d: palette differs at float %d\n", c, d);

@@ -7,7 +7,7 @@ bytes, and the ring's radii, Roche limit and ice. The cases are every ringed
 description in fluid_advect's planets/desc and planets/gen, and a few variations that
 reach the branches those miss (ringlets, arcs, a hot ring, set ice, a large seed).
 
-    python3 tests/data/make_ring_reference.py /home/programming/fluid_advect > tests/data/ring_reference.txt
+    python3 tests/data/make_ring_reference.py FLUID_ADVECT > tests/data/ring_reference.txt
 """
 import pathlib
 import random

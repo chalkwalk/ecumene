@@ -1,6 +1,9 @@
 /build/
 /build-*/
 /out/
+/website/node_modules/
+/website/build/
+/website/.docusaurus/
 .autonomy/
 /compile_commands.json
 /.cache/

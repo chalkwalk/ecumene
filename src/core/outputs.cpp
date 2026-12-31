@@ -494,7 +494,7 @@ std::vector<std::string> write_world(const World &given, const BakedWorld &baked
       << "  }\n"
       << "}\n";
     files.push_back(path_of(world.name + "_world.json"));
-    std::ofstream(files.back()) << j.str();
+    std::ofstream(files.back(), std::ios::binary) << j.str();   // binary: the same bytes on Windows
     return files;
 }
 

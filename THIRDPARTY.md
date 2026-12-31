@@ -10,6 +10,12 @@ to this list in the same change that makes the code depend on it.
 | miniz (`extern/tinyexr`, as bundled with tinyexr `v3.2.0`) | ZIP compression for OpenEXR; zlib streams and CRC for Ecumene's own PNG writer | MIT | Keep the notice (`LICENSE.miniz`) |
 | toml++ (`extern/tomlplusplus`, `v3.4.0`, single header) | World files | MIT | Keep the notice |
 
+Measured data in the tree, not code:
+
+| Data | Use | Terms |
+|---|---|---|
+| Full-disc spectra of Jupiter, Saturn, Uranus, Neptune and Titan, and methane's absorption (`tools/spectra/karkoschka1994_*.txt`; the methane table in `src/flow/spectrum_data.inc`): Karkoschka, E. (1994), *Icarus* 111, 174-192, from NMSU's PDS Atmospheres archive (https://atmos.nmsu.edu/planetary_datasets/) | Fitting giants' colours | The archive states no licence or terms. Published measurements, credited here and in `tools/spectra/README.md`; anyone who needs explicit permission should ask the archive |
+
 Build-time only, not distributed: `glslc` (shaderc, Apache-2.0) compiles the GLSL
 compute shaders to SPIR-V, which is embedded in the binary.
 

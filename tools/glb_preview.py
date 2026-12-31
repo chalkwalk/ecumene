@@ -4,7 +4,7 @@
 It opens the one file a game would, and nothing else: what shows here is what the
 export holds. tools/globe.py draws from the loose maps, and is quicker.
 
-    /home/programming/tools/blender-hip -b --factory-startup -P tools/glb_preview.py -- \\
+    blender -b --factory-startup -P tools/glb_preview.py -- \\
         OUT_DIR PLANET.glb [PLANET.glb ...] [--size 1024] [--samples 48] [--lon 0] [--tilt 0] [--sun X,Y,Z] [--zoom 1]
 
 --sun is the direction to the star as the viewer sees it (x right, y up, z toward

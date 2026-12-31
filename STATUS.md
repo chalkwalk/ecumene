@@ -11,7 +11,7 @@ only what a new session needs first.
   somebody else can roll, view and export a planet.
 - **How looks are judged:** renders of lit globes beside photographs of real bodies, and
   beside Gemini's repainting of invented ones (`out/lineup-2026-12-28/`, not in git);
-  blind rounds in `/home/programming/blinds/ecumene/`. Geology decides matters of taste.
+  blind rounds on our own review server (not in git). Geology decides matters of taste.
 
 ## Commands
 
@@ -28,10 +28,10 @@ build-$USER/ecumene params --markdown > docs/parameters.md   # after editing src
 
 ```bash
 bin/pbr_lab-pbr --width 640 --height 640 --no-hud --fixed-dt \
-  --planet-maps /home/programming/ecumene/out/NAME/snis/NAME \
+  --planet-maps ECUMENE/out/NAME/snis/NAME \
   --control exposure=incident --control fov=38 --pos 3570,250,2500 --look 3570,0,0 \
   --shot-from 60 --shot-every 1 --frames 240 --video out.mp4 --video-fps 30
 ```
 
 `exposure=incident` keeps planets' brightness true to one another; `exposure=frame` suits
-night sides and glow. That worktree is other sessions' too: ask before building in it.
+night sides and glow. On the shared machine that worktree is other sessions' too: ask before building in it.

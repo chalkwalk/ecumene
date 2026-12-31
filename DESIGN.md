@@ -10,7 +10,7 @@
 > **Status.** The kick-start is built: the core, the GPU layer, the cube sphere
 > (§3), world files (§4) and an empty bake to every output (§7). No layer yet. The
 > models it starts from exist in `fluid_advect`
-> (`/home/programming/fluid_advect`, branch `storm-variety`): a GPU flow simulation
+> (not published; branch `storm-variety`): a GPU flow simulation
 > in C++ and OpenGL compute, and Python prototypes of the rest (§12).
 
 ## 1. Vision
@@ -627,7 +627,7 @@ Its job is to show the maps as a game would; it never changes them.
   in one image
 - contact sheets of many worlds, and the **greyscale test** (`PRINCIPLES §7`)
 - metrics: RMS contrast, fine-texture spectrum slope, feature counts
-- blind rounds written in the format `/home/programming/blindweb` serves
+- blind rounds written in the format our own review server (`blindweb`, not published) serves
 
 `tools/sheet.py` (2026-11-22) is the contact sheet and the greyscale test: it bakes
 a list of world files, or seeds of them, small and cached, draws each as a lit globe

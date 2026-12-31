@@ -132,7 +132,7 @@ int main(int argc, char **argv)
 
         in.read(reinterpret_cast<char *>(want.data()), FLOATS * 4);
         std::vector<float> got = sim.read_particles();
-        CHECK(std::memcmp(got.data(), want.data(), FLOATS * 4) == 0);   // seeding: CPU, bit for bit
+        CHECK(first_difference(got.data(), want.data(), FLOATS * 4) < 0);   // seeding: CPU, but for rounding
 
         for (int k = 0; k < ADVECT_CALLS; ++k) {
             sim.step(ADVECT_SUBSTEPS);

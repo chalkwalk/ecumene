@@ -3,7 +3,7 @@
 // tests/test_flow.cpp checks the lifted flow against this file.
 //
 // Build and run (needs fluid_advect's tree and its dependencies: SDL2, epoxy, libpng):
-//   FA=/home/programming/fluid_advect
+//   FA=PATH/TO/fluid_advect   (Ecumene's predecessor, not published)
 //   g++ -O2 -std=c++17 -I$FA/src -Itests -Itools tools/flow_reference.cpp $FA/src/flow_model.cpp \
 //       $FA/src/gl_util.cpp $(pkg-config --cflags --libs sdl2 epoxy) \
 //       -DFA_SHADERS="\"$FA/shaders\"" -DFA_SHADER_DIR="\"$FA/shaders\"" -o build/flow_reference

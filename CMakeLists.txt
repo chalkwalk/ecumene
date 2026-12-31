@@ -29,7 +29,7 @@ target_include_directories(tomlplusplus INTERFACE extern/tomlplusplus)
 
 add_library(ecumene_warnings INTERFACE)
 target_compile_options(ecumene_warnings INTERFACE
-  $<$<CXX_COMPILER_ID:GNU,Clang>:-Wall -Wextra -Wpedantic -Wshadow -Wconversion -Wno-sign-conversion>
+  $<$<CXX_COMPILER_ID:GNU,Clang,AppleClang>:-Wall -Wextra -Wpedantic -Wshadow -Wconversion -Wno-sign-conversion>
   $<$<CXX_COMPILER_ID:MSVC>:/W4>)
 
 # --- Shaders: GLSL compute, compiled to SPIR-V and embedded in the binary ---
@@ -108,10 +108,16 @@ add_library(ecumene_core STATIC
   "${ECUMENE_SHADER_CPP}")
 target_include_directories(ecumene_core PUBLIC src)
 # Lifted from fluid_advect as it was, so tests can hold it to fluid_advect bit for bit.
-set_source_files_properties(src/flow/flow_model.cpp PROPERTIES COMPILE_OPTIONS "-Wno-conversion")
+set_source_files_properties(src/flow/flow_model.cpp PROPERTIES COMPILE_OPTIONS "$<$<CXX_COMPILER_ID:GNU,Clang,AppleClang>:-Wno-conversion>")
 # Rounds as Python does, so its options match new_planet.py's to the last digit.
-set_source_files_properties(src/flow/giant.cpp src/flow/rings.cpp PROPERTIES COMPILE_OPTIONS "-ffp-contract=off")
+set_source_files_properties(src/flow/giant.cpp src/flow/rings.cpp PROPERTIES COMPILE_OPTIONS "$<$<CXX_COMPILER_ID:GNU,Clang,AppleClang>:-ffp-contract=off>")
 target_compile_definitions(ecumene_core PUBLIC ECUMENE_VERSION="${PROJECT_VERSION}")
+if(WIN32)   # M_PI, which Windows' headers hold back in standard C++
+  target_compile_definitions(ecumene_core PUBLIC _USE_MATH_DEFINES)
+  if(MINGW)   # one .exe that runs without the compiler's own libraries beside it
+    target_link_options(ecumene_core PUBLIC -static)
+  endif()
+endif()
 target_link_libraries(ecumene_core PUBLIC SDL3::SDL3-static PRIVATE tinyexr tomlplusplus ecumene_warnings)
 
 add_executable(ecumene src/cli/main.cpp)
@@ -237,4 +243,13 @@ if(BUILD_TESTING)
   target_link_libraries(test_solver PRIVATE ecumene_core ecumene_warnings)
   add_test(NAME solver COMMAND test_solver "${CMAKE_SOURCE_DIR}/tests/data/solver_reference.bin")
   set_tests_properties(solver PROPERTIES SKIP_RETURN_CODE 77)
+
+  # The ones that take seconds each: `ctest -L quick`, about three minutes without a GPU. The rest is most of an hour.
+  set_tests_properties(cube world gltf detail climate_bands climate_odd1 sand glacier pools impacts gpu bake flow
+    advect surface finish spectrum rings solver
+    look_monsoon look_locked look_salt look_mare look_plumes look_cracks look_weather look_slopes look_lava_crust look_streaks
+    PROPERTIES LABELS quick)
+  if(Python3_Interpreter_FOUND)
+    set_tests_properties(sheet terrain PROPERTIES LABELS quick)
+  endif()
 endif()

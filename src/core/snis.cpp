@@ -303,7 +303,7 @@ std::vector<std::string> write_snis(const World &given, const BakedWorld &b, con
     // molecules' mass.
     const double column = giant ? 0.3 : bar * (9.81 / g) * (29 / mu);
     const double haze = giant ? 0.025 : bar > 0 ? number(world, "composition.haze", 0) * bar + 0.025 : 0.0;
-    std::ofstream t(stem + "-planet.txt");
+    std::ofstream t(stem + "-planet.txt", std::ios::binary);
     t << "# " << world.name << ", for SNIS pbr_lab (--planet-maps " << world.name << "): written by ecumene\n";
     t << "kind " << kind << "\n";
     t << "radius_km " << radius << "\n";

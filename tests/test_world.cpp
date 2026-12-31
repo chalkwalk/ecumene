@@ -74,7 +74,7 @@ void shipped_worlds(const char *dir)
         if (e.path().extension() == ".toml") {
             World w = load_world(e.path().string());
             if (!w.warnings.empty())
-                std::fprintf(stderr, "%s: %s\n", e.path().c_str(), w.warnings[0].c_str());
+                std::fprintf(stderr, "%s: %s\n", e.path().string().c_str(), w.warnings[0].c_str());
             CHECK(w.warnings.empty());
             // spin_pinned: no shipped world leaves its spin to the seed (stage 1
             // pinned today's values, so no world changed look when the seed began
@@ -82,7 +82,7 @@ void shipped_worlds(const char *dir)
             const bool pinned = w.numbers.count("body.rotation_hours") && w.numbers.count("body.obliquity_deg") &&
                                 w.flags.count("body.tidally_locked");
             if (!pinned)
-                std::fprintf(stderr, "%s: spin not pinned\n", e.path().c_str());
+                std::fprintf(stderr, "%s: spin not pinned\n", e.path().string().c_str());
             CHECK(pinned);
             // real_spin: the real bodies turn as they do.
             const std::string stem = e.path().stem().string();

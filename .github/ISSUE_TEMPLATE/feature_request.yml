@@ -1,0 +1,53 @@
+name: Feature request
+description: Something Ecumene should do
+labels: ["enhancement"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Every proposal passes the gate at the top of
+        [PRINCIPLES.md](https://github.com/chalkwalk/ecumene/blob/main/PRINCIPLES.md),
+        and some things are refused on purpose, with what is offered instead,
+        in [NON-GOALS.md](https://github.com/chalkwalk/ecumene/blob/main/NON-GOALS.md).
+  - type: textarea
+    id: problem
+    attributes:
+      label: The problem
+      description: What you are trying to make, and what stops you.
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: What you propose
+      description: For a kind of world or surface, the real body or the physics it comes from, if you know one.
+    validations:
+      required: true
+  - type: dropdown
+    id: principle
+    attributes:
+      label: Which principle it serves
+      options:
+        - "§1 A world is judged where it is seen"
+        - "§2 Judged by eye, blind; measured to explain"
+        - "§3 Grown, not painted"
+        - "§4 Physical parameters, with known ranges"
+        - "§5 Every world is a settled state"
+        - "§6 General, not Jupiter"
+        - "§7 Variety in structure, not only colour"
+        - "§8 Honest at every distance"
+        - "§9 The world file makes it again"
+        - "§10 The maps are the product"
+        - "§11 One pipeline for every world"
+        - "§12 Controls a user can understand"
+        - "§13 Provenance"
+        - "Not sure"
+    validations:
+      required: true
+  - type: checkboxes
+    id: non-goals
+    attributes:
+      label: Non-goals
+      options:
+        - label: I have read NON-GOALS.md, and this is not one of them
+          required: true

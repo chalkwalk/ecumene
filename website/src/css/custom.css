@@ -1,0 +1,28 @@
+/**
+ * Ecumene -- the rust of a dusty world, dark enough in light mode for body links to
+ * clear contrast requirements against white, lighter in dark mode against space.
+ */
+
+:root {
+  --ifm-color-primary: #9c4a22;
+  --ifm-color-primary-dark: #8c431f;
+  --ifm-color-primary-darker: #853f1d;
+  --ifm-color-primary-darkest: #6d3418;
+  --ifm-color-primary-light: #ac5125;
+  --ifm-color-primary-lighter: #b35527;
+  --ifm-color-primary-lightest: #cb602c;
+  --ifm-code-font-size: 95%;
+  --docusaurus-highlighted-code-line-bg: rgba(0, 0, 0, 0.1);
+}
+
+[data-theme='dark'] {
+  --ifm-color-primary: #f0a070;
+  --ifm-color-primary-dark: #ec8a50;
+  --ifm-color-primary-darker: #ea7f40;
+  --ifm-color-primary-darkest: #d96318;
+  --ifm-color-primary-light: #f4b690;
+  --ifm-color-primary-lighter: #f6c1a0;
+  --ifm-color-primary-lightest: #fce2d2;
+  --ifm-background-color: #0b0b0e;
+  --docusaurus-highlighted-code-line-bg: rgba(240, 160, 112, 0.1);
+}

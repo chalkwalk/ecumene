@@ -57,7 +57,7 @@ What a renderer can't use is folded into what it can (height into normals), neve
 designed around.
 
 **7. Porting code instead of writing what is needed (`PRINCIPLES §13`).** The one
-exception is `fluid_advect` (`/home/programming/fluid_advect`), Ecumene's
+exception is `fluid_advect` (not published), Ecumene's
 predecessor, whose models move across checked against their old output.
 
 **8. Blind scores taken as precise (`PRINCIPLES §2`).** They are a noisy signal;

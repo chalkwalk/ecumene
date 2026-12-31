@@ -1,0 +1,5 @@
+blank_issues_enabled: true
+contact_links:
+  - name: The manual
+    url: https://ecumene.chalkwalkmusic.com
+    about: How to build Ecumene, make a world and load it in an engine.
