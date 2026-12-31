@@ -390,7 +390,8 @@ erosion, dust and ice.
 **A sea frozen for good** (`ice_cracks`, derived from the mean temperature, size and
 water) is not a white sheet: where it is warmest and windiest ice goes off faster than
 snow falls and bare blue ice shows (albedo ~0.57 against snow's 0.80), long cracks
-cross it, and plates meet in ridges and hummocks (`pack_relief`).
+cross it, and plates meet in ridges and hummocks (`pack_relief`). Along any sea ice's
+edge it lies in floes, whole ones, fewer and with wider gaps the farther out.
 
 Outputs: height, and material fractions (fresh rock, weathered rock, regolith,
 lava, sand, ice, salt) that the materials layer reads (§6.7).
@@ -401,7 +402,8 @@ it again, and in tails downwind of craters' rims and hills (`wind_at`, looking u
 texel at a time so no rim is missed); dark sand gathers in hollows; slopes shed both; the great winds favour some regions. **Lava** of the last few hundred
 Myr runs down from the volcanoes and from fissures, as many flows as the world's
 heat makes (its cube), later ones round earlier; on a hot young lid it is the
-whole surface. Each runs in fingers from its vent down the steepest way, and what
+whole surface. The old floods on a sea's floor sink it until the sea stands where
+the rivers have cut to it since (`settle_sea_lava`). Each young flow runs in fingers from its vent down the steepest way, and what
 they can't carry ponds, so every eruption lays all its lava.
 
 **Crust on a melt** (ground past ~1150 K, `rock_surface.comp`) is rafts, great and
@@ -482,8 +484,10 @@ longest. The ridges' height and the share of pale ground are ours.
   solver, with this world's trades, westerlies, spin and eddy size, carries
   vapour for a month; sea and deep convection moisten it, slow sinking dries it,
   and what a place is too cold to hold is cloud (advection and condensation,
-  `shaders/weather_step.comp`). Fronts, commas and dry slots come of that; none
-  is drawn. Easterly waves bend the rain belt, which stands where the season has
+  `shaders/weather_step.comp`); air on its way poleward in the storm belts rises, and
+  holds less. Fronts, commas and dry slots come of that; none is drawn. How cloudy a
+  place is goes half by its own surroundings, a storm's reach about it, so each storm's
+  arms show against its own clear air. Easterly waves bend the rain belt, which stands where the season has
   it: the seed's, where none is given. Over open sea under the highs lies low
   cloud, decks and scattered cumulus, still from noise. The world's cloud in all
   follows its mean rain. Tropical cyclones only over sea warmer than 26.5 C at
