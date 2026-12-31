@@ -109,8 +109,9 @@ add_library(ecumene_core STATIC
 target_include_directories(ecumene_core PUBLIC src)
 # Lifted from fluid_advect as it was, so tests can hold it to fluid_advect bit for bit.
 set_source_files_properties(src/flow/flow_model.cpp PROPERTIES COMPILE_OPTIONS "$<$<CXX_COMPILER_ID:GNU,Clang,AppleClang>:-Wno-conversion>")
-# Rounds as Python does, so its options match new_planet.py's to the last digit.
-set_source_files_properties(src/flow/giant.cpp src/flow/rings.cpp PROPERTIES COMPILE_OPTIONS "$<$<CXX_COMPILER_ID:GNU,Clang,AppleClang>:-ffp-contract=off>")
+# No multiply and add in one rounding, which Apple's chips would do: a world comes out the same on every
+# machine, and giants' options match new_planet.py's to the last digit.
+target_compile_options(ecumene_core PUBLIC $<$<CXX_COMPILER_ID:GNU,Clang,AppleClang>:-ffp-contract=off>)
 target_compile_definitions(ecumene_core PUBLIC ECUMENE_VERSION="${PROJECT_VERSION}")
 if(WIN32)   # M_PI, which Windows' headers hold back in standard C++
   target_compile_definitions(ecumene_core PUBLIC _USE_MATH_DEFINES)

@@ -64,7 +64,8 @@ jobs:
           install: >-
             mingw-w64-ucrt-x86_64-gcc mingw-w64-ucrt-x86_64-cmake
             mingw-w64-ucrt-x86_64-ninja mingw-w64-ucrt-x86_64-shaderc
-      - run: cmake -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
+            mingw-w64-ucrt-x86_64-python-numpy mingw-w64-ucrt-x86_64-python-pillow
+      - run: cmake -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DPython3_EXECUTABLE="$(cygpath -m "$(which python3)")"
       - run: cmake --build build -j 4
       - name: Test (the quick ones; those that need a GPU skip)
         run: ctest --test-dir build -L quick --output-on-failure -j 2
@@ -80,10 +81,14 @@ jobs:
       - uses: actions/checkout@v7
         with:
           submodules: recursive
-      - run: brew install ninja shaderc
-      - run: cmake -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
+      - run: brew install ninja shaderc molten-vk
+      - run: python3 -m venv ~/py && ~/py/bin/pip install numpy pillow
+      - run: cmake -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DPython3_EXECUTABLE=$HOME/py/bin/python3
       - run: cmake --build build -j 4
-      - name: Test (the quick ones; those that need a GPU skip)
-        run: ctest --test-dir build -L quick --output-on-failure -j 2
+      - name: Test (the quick ones), on Metal through MoltenVK
+        run: |
+          export SDL_VULKAN_LIBRARY=$(brew --prefix)/lib/libMoltenVK.dylib
+          ctest --test-dir build -L quick --output-on-failure -j 2
+          build/ecumene bake worlds/rocky/moon.toml --size 128 --glb -o out/moon
       - uses: actions/upload-artifact@v4
         with: { name: ecumene-macOS, path: build/ecumene }
