@@ -113,6 +113,11 @@ void main()
     vec2 s = carried(normalize(d - uUnits * sample_wind(mid, uWindN).xyz));
     vec4 here = place[i];
     float most = exp(here.x), q = s.x, cloud = s.y;
+    // In the storm belts air on its way poleward slides up over the colder air
+    // ahead, and lifted it holds less; coming back it sinks and clears: the
+    // cloudy warm side of every storm, and its dry slot (the rate is ours).
+    float poleward = sign(d.y) * sample_wind(d, uWindN).y / max(sqrt(1.0 - d.y * d.y), 0.1) / uMs;
+    most *= exp(-0.02 * clamp(poleward, -15.0, 15.0) * smooth01((abs(d.y) - 0.35) / 0.25));
     // Turbulence and showers lift vapour off the sea within days.
     q += max(0.8 * most - q, 0.0) * here.y * (1.0 - exp(-uDays / 6.0));
     q *= exp(-uDays * (1.0 / 25.0 + here.w / 5.0));

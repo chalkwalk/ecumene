@@ -2235,6 +2235,31 @@ void fine_relief()
     CHECK(steep > 1.5);
 }
 
+void coasts_hold()
+{
+    // A finer map draws a coast more closely; it does not raise islands off it
+    // where the history has open water, nor flood its dry land. (Land and deep
+    // floor put back by one mean between them drew a chequerboard in shallow seas.)
+    double worst = 0;
+    for (uint32_t seed : {3u, 5u, 8u}) {
+        HistoryInput in = earthlike(64, 128);
+        in.radius_km = 1600, in.seed = seed, in.locked = true;
+        const History h = run_history(in);
+        in.out_n = 64;
+        const History base = run_history(in);
+        const std::vector<float> was = upsample_faces(base.height, 64, 128);
+        double sea = 0, risen = 0, land = 0, sunk = 0;
+        for (std::size_t t = 0; t < was.size(); t++) {
+            const double before = was[t] - base.sea_km, now = h.height[t] - h.sea_km;
+            sea += before < -0.1 && before > -1.5, risen += before < -0.1 && now > 0.02;
+            land += before > 0.1, sunk += before > 0.1 && now < -0.02;
+        }
+        std::fprintf(stderr, "coasts hold: seed %u: %.4f of the shallow sea risen to land, %.4f of the land sunk\n", seed, risen / sea, sunk / land);
+        worst = std::max({worst, risen / sea, sunk / land});
+    }
+    CHECK(worst < 0.02);
+}
+
 void edges_wander()
 {
     // A plate's edge breaks along what is weak in its crust: it kinks at every
@@ -2331,7 +2356,7 @@ int main(int argc, char **argv)
     const std::vector<std::pair<const char *, void (*)()>> all = {
         {"routing", routing}, {"corners", corners}, {"off_axis", off_axis}, {"diagonals", diagonals},
         {"stepping", stepping}, {"rivers_stop_at_the_sea", rivers_stop_at_the_sea}, {"plates_given", plates_given}, {"shelf_builds", shelf_builds}, {"ice_ages_drown_valleys", ice_ages_drown_valleys}, {"plates", plates}, {"broad", broad}, {"continuous", continuous}, {"arcs", arcs},
-        {"lifted", lifted}, {"finite", finite}, {"barely_wet", barely_wet}, {"history", history}, {"fine_relief", fine_relief}, {"edges_wander", edges_wander}, {"coasts_rough", coasts_rough},
+        {"lifted", lifted}, {"finite", finite}, {"barely_wet", barely_wet}, {"history", history}, {"fine_relief", fine_relief}, {"coasts_hold", coasts_hold}, {"edges_wander", edges_wander}, {"coasts_rough", coasts_rough},
         {"rock_layers", rock_layers}, {"rock_start", rock_start}, {"state_history", state_history},
         {"hardness", hardness}, {"boundary_normals", boundary_normals}, {"fbm_isotropy", fbm_isotropy},
         {"review_fixes_grid", review_fixes_grid}, {"basement_off", basement_off}, {"basement_icy", basement_icy},

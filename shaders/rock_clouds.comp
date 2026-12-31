@@ -141,7 +141,7 @@ float weather(vec3 d, uint i)
     vec2 now = vec2(0.0);
     if (uAirN > 0) {   // the weather itself; the noise only roughens it, below its cells
         now = clamp(air_at(normalize(d + 0.006 * vec3(fbm(d, 40.0, 3, 0.6), fbm(d + vec3(4.1), 40.0, 3, 0.6), fbm(d - vec3(3.7), 40.0, 3, 0.6))), uAirN), -2.5, 3.0);
-        body = mix(0.66, 0.8, tracks) * now.x + 0.2 * body;   // fronts are sharp
+        body = mix(0.66, 0.8, tracks) * now.x + mix(0.2, 0.1, tracks) * body;   // fronts are sharp
         q = d;
         g_drawn = 0.09 * vec3(now.x, 0.6 * now.y, -now.x);   // a tracer stirred by the wind lies along the lines of what else it stirs
     }

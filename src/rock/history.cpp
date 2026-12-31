@@ -773,10 +773,10 @@ History run_history(const HistoryInput &in)
         // valley as wide as a texel or two: land as smooth at 20 km as at 80,
         // where Earth's is 2.5 times as steep.)
         const int kn = std::max(1, n / KEEP_TEXELS);
-        const std::vector<float> settled = downsample_faces(h, n, kn);
+        const double coast = sea;   // where the history left it
         // Where nothing wears the ground, time would only heap it up.
         const double level_dt = dt * (in.rain_strength > 0 ? LEVEL_TIME : 1);
-        std::vector<float> last = uplift(SPAN_MYR, nullptr), keep = standing;
+        std::vector<float> last = uplift(SPAN_MYR, nullptr), keep = standing, settled = h;
         int m = n;
         while (m < in.out_n) {
             const int next = std::min(m * 2, in.out_n);   // the last step lands on the output's size
@@ -786,8 +786,16 @@ History run_history(const HistoryInput &in)
             buried = upsample_faces(buried, m, next);
             last = upsample_faces(last, m, next);
             keep = upsample_faces(keep, m, next);
+            settled = upsample_faces(settled, m, next);
             state = resample_state(state, m, next);
             m = next;
+            // Land and sea each keep their own means: put back by one between
+            // them, what settled on a deep floor pushed the shore beside it
+            // down and up again, block by block, into rows of false islands.
+            std::vector<float> dry(settled.size());
+            for (std::size_t t = 0; t < dry.size(); t++)
+                dry[t] = double(settled[t]) > coast ? 1.0f : 0.0f;
+            const std::vector<float> dry_share = downsample_faces(dry, m, kn);
             const Grid lg = make_grid(m, in.radius_km);
             const std::vector<float> lrain = rain_field(lg, in.rain_strength, in.hadley_deg, in.locked);
             const std::vector<float> lerod = erodibility(m, in.seed, in.erodibility_contrast);
@@ -807,12 +815,18 @@ History run_history(const HistoryInput &in)
                         return fixed;
                     },
                     state, SPAN_MYR - (CASCADE_PARTS - part) * part_myr, nullptr, nullptr, nullptr, nullptr, nullptr, in.land_ice, LEVEL_D_KM2_MYR);   // the recent past, ending at the present; the last moment's uplift, held: the plates rework nothing more
-                std::vector<float> drift = downsample_faces(h, m, kn);
-                for (std::size_t t = 0; t < drift.size(); t++)
-                    drift[t] -= settled[t];
-                drift = upsample_faces(drift, kn, m);
-                for (std::size_t t = 0; t < h.size(); t++)
-                    fixed[t] -= float(PUT_BACK * drift[t] / part_myr);
+                for (const bool land : {true, false}) {
+                    std::vector<float> moved(h.size()), share = dry_share;
+                    for (std::size_t t = 0; t < h.size(); t++)
+                        moved[t] = (dry[t] > 0.5f) == land ? h[t] - settled[t] : 0.0f;
+                    moved = upsample_faces(downsample_faces(moved, m, kn), kn, m);
+                    for (float &v : share)
+                        v = land ? v : 1 - v;
+                    share = upsample_faces(share, kn, m);
+                    for (std::size_t t = 0; t < h.size(); t++)
+                        if ((dry[t] > 0.5f) == land && share[t] > 1e-3f)
+                            fixed[t] -= float(PUT_BACK * moved[t] / share[t] / part_myr);
+                }
             }
         }
     } else if (in.out_n < n) {

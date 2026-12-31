@@ -17,6 +17,9 @@ constexpr int WIND_N = 128, AIR_N = 256;
 constexpr double DAYS = 45;          // from still, even air: eddies fill in some two weeks, vapour forgets its start in ten days
 constexpr double STEP_DAYS = 0.05;
 constexpr double CYCLONE_DAYS = 5;   // a tropical cyclone's age
+constexpr double STORM_REACH = 0.14;  // radians, on Earth: some 900 km (as the eddies' size elsewhere)
+constexpr double OWN = 0.5;          // how far a place is judged by its surroundings, the rest by the world (ours)
+constexpr double CALM = 0.12;        // sd of the world's: less than this is calm air, and stays so (ours)
 constexpr float JET = 0.5f;          // the flow's fastest wind, radians per time unit
 }   // namespace
 
@@ -168,20 +171,42 @@ Weather run_weather(Device &device, const WeatherInput &in)
                     whole_mean[c] += s * w.cloud[t * 2 + std::size_t(c)] / (4 * PI), sum[c][k] += s * w.cloud[t * 2 + std::size_t(c)], square[c][k] += s * w.cloud[t * 2 + std::size_t(c)] * w.cloud[t * 2 + std::size_t(c)];
             }
     for (int c = 0; c < 2; c++) {
-        double mean[BANDS], spread = 0, all = 0;
+        double mean[BANDS], own_sd[BANDS], spread = 0, all = 0;
         for (int k = 0; k < BANDS; k++) {   // over a few bands, so no belt has a ruled edge
             double s = 0, q = 0, ar = 0;
             for (int o = -3; o <= 3; o++)
                 if (k + o >= 0 && k + o < BANDS)
                     s += sum[c][k + o], q += square[c][k + o], ar += area[k + o];
             mean[k] = s / ar;
-            spread += area[k] * (q / ar - mean[k] * mean[k]), all += area[k];
+            own_sd[k] = q / ar - mean[k] * mean[k];
+            spread += area[k] * own_sd[k], all += area[k];
         }
+        // Each belt by its own spread, or nearly: the tropics' towers would else set
+        // the scale and leave the storm belts' arms and fronts a flat grey.
         const double sd = std::sqrt(std::max(spread / all, 1e-9));
+        for (double &v : own_sd)
+            v = std::sqrt(std::max(v, 0.0) + 0.04 * sd * sd);
         for (t = 0; t < cells; t++) {
             const int k = int(where[t]);
             const double m = whole_mean[c] + 0.2 * (mean[k] + (mean[k + 1] - mean[k]) * (where[t] - k) - whole_mean[c]);
-            w.cloud[t * 2 + std::size_t(c)] = float((w.cloud[t * 2 + std::size_t(c)] - m) / sd);
+            w.cloud[t * 2 + std::size_t(c)] = float((w.cloud[t * 2 + std::size_t(c)] - m) / (own_sd[k] + (own_sd[k + 1] - own_sd[k]) * (where[t] - k)));
+        }
+    }
+    // A storm shows against its own clear air: each place is judged mostly by
+    // what lies about it, within a storm's reach. By the whole world's spread
+    // alone, a few soaked regions set the scale and every other storm's arms
+    // and fronts were a flat grey.
+    const int reach = std::max(3, int(std::lround(STORM_REACH * in.eddy * AIR_N / (PI / 2)))) | 1;
+    for (std::size_t c = 0; c < 2; c++) {
+        std::vector<float> v(cells), v2(cells);
+        for (t = 0; t < cells; t++)
+            v[t] = std::clamp(w.cloud[t * 2 + c], -2.5f, 3.0f), v2[t] = v[t] * v[t];
+        for (int pass = 0; pass < 2; pass++)   // twice, so the box leaves no edges of its own
+            v = box_faces(v, AIR_N, reach), v2 = box_faces(v2, AIR_N, reach);
+        for (t = 0; t < cells; t++) {
+            float &x = w.cloud[t * 2 + c];
+            const double sd = std::sqrt(std::max(double(v2[t]) - double(v[t]) * v[t], 0.0) + CALM * CALM);
+            x = float(OWN * (x - v[t]) / sd + (1 - OWN) * x);
         }
     }
     const std::vector<float> total = solver.wind().read<float>(), eddies = solver.read_velocity();

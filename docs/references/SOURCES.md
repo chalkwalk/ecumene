@@ -159,3 +159,5 @@ and summaries, not in full, except where a figure is given.
   much of the sea is bare, and its cracks and ridges, are ours.
 - Mars wind streaks against the heights of what casts them (NTRS 19840015418). Read as a
   summary: that small obstacles cast relatively longer tails; the lengths here are ours.
+- NASA Blue Marble cloud map (public domain; read from a 1024 x 512 copy shipped with three.js): the
+  share of cloud's variation at each size, tropics and storm belts. It misses low, thin cloud.

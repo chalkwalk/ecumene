@@ -465,6 +465,26 @@ vec3 climate_colour(vec3 d, uint i, float grain, float steep)
         if (uSeasonStep < 0.0)
             sea_ice *= 1.0 - smooth01((model_map(d).z - uLapse * max(h - uSurfaceKm, 0.0) - 277.0) / 6.0);
     }
+    // Along its edge swell and wind break the ice up: each place is a floe or
+    // the water between, great ones giving way to small, fewer the farther out.
+    // (Real floes run to some 100 km; these are at the large end, to be seen.)
+    float floe_px = 1.5707963 / float(size), breaks = smooth01(sea_ice / 0.08) * smooth01((1.0 - sea_ice) / 0.08);
+    if (breaks > 0.0 && uMethane < 0.5) {
+        vec3 bend = 0.35 * raft_bend(d);
+        float held = 0.0, whole = 0.0;
+        for (int k = 0; k < 2; k++) {
+            float f = k == 0 ? 42.0 : 110.0, seen = smooth01((1.0 / (f * floe_px) - 3.0) / 3.0);
+            if (seen <= 0.0)
+                continue;
+            vec2 p = rafts(d, f, bend, 8u + uint(k));
+            // A gap round each, wider where there is less ice; the rest of its share by whole floes.
+            float gap = 0.16 * (1.0 - sea_ice) / f;
+            float there = smooth01((sea_ice * 1.25 - p.y) / 0.04 + 0.5) * clamp((p.x - gap) / floe_px + 0.5, 0.0, 1.0);
+            held = k == 0 ? there : max(held, seen * there * smooth01((sea_ice * 1.1 - 0.35 - 0.6 * rafts(d, 42.0, bend, 8u).y) / 0.1 + 0.5));
+            whole = max(whole, seen);
+        }
+        sea_ice = mix(sea_ice, held, breaks * whole);
+    }
     vec3 pack = vec3(0.90, 0.92, 0.94) * uIceTone;
     if (uPack > 0.5 && sea_ice > 0.0) {
         // Snow 0.80, bare blue ice 0.57 (Dadic et al. 2013), and as blue in the

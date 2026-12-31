@@ -33,7 +33,6 @@ constexpr double SALT_SEA_KM = 0.08;   // the old sea at rock.salt = 1, km over 
 constexpr double SAME_COASTS = 0.005;     // of the world: two seas whose cover differs by less make one climate
 constexpr double WAVE_M_S = 50;            // the tropics' gravity waves, which spread a locked world's heat
 constexpr double SALT_BURIED_KM = 0.05;    // ground dug or raised by this much shows no salt (a crust is metres thick)
-constexpr double SEA_LAVA_SINK = (2.9 - 1.03) / (3.3 - 1.03);   // of its thickness (densities, t/m3)
 constexpr double GRANITE_WATER_KM = 0.1;   // water enough, over the world, to make a continent's light crust
 constexpr double FLOWS_SHOW_MYR = 300, FLOWS_FADE_MYR = 100;   // lava shows this long, its darkness fading by this e-fold (weathering)
 constexpr double FLOWS_DUST_MYR = 25;   // and by this one where the air is full of dust: it settles on lava and its sand scours it (Tharsis's young flows are among the brightest, dustiest ground on Mars; the time itself is ours)
@@ -682,6 +681,37 @@ double quantile(std::vector<float> v, double q)
 }   // namespace
 
 namespace detail {
+
+// Under a sea the floor sinks as lava loads it (Airy: basalt for water, over
+// mantle, which came up from under it). The crust bends broadly: the lava's own
+// surface stays level. The flood is billions of years old and the rivers have cut
+// to the sea it left ever since, so the floor goes down until the sea holds the
+// same water at the level they knew: left higher, it drowned all their valleys.
+void settle_sea_lava(std::vector<float> &h, const std::vector<float> &bare, const std::vector<double> &area, int n, double R,
+                     double sea_km)
+{
+    constexpr double BEND_KM = 400;
+    std::vector<float> laid(h.size());
+    double held = 0;
+    for (std::size_t t = 0; t < h.size(); t++) {
+        const double depth = sea_km - double(bare[t]);
+        laid[t] = depth > 0 ? std::max(h[t] - bare[t], 0.0f) : 0.0f;
+        held += area[t] * std::max(depth, 0.0);
+    }
+    const int wide = std::max(3, int(std::lround(BEND_KM / R * n / (PI / 2)))) | 1;
+    laid = box_faces(laid, n, wide);
+    double low = 0, high = 3;   // of the lava's thickness (Airy alone gives 0.82)
+    for (int k = 0; k < 24; k++) {
+        const double sink = 0.5 * (low + high);
+        double room = 0;
+        for (std::size_t t = 0; t < h.size(); t++)
+            room += area[t] * std::max(sea_km - double(h[t]) + (double(bare[t]) < sea_km ? sink * laid[t] : 0.0), 0.0);
+        (room < held ? low : high) = sink;
+    }
+    for (std::size_t t = 0; t < h.size(); t++)
+        if (double(bare[t]) < sea_km)
+            h[t] = float(h[t] - low * laid[t]);
+}
 
 // World.flood: lava rises through the broad lows of the great basins, up to
 // `volcanism` of the world; with `dichotomy`, the lowlands become a plain.
@@ -1387,21 +1417,8 @@ BakedWorld bake_rocky(Device &device, const RockyDescription &desc, int size, Ro
                 std::vector<float> h = height.read<float>(), m = marks.read<float>(), fl = noise.read<float>();
                 const std::vector<float> bare = h;
                 detail::flood(h, m, more_cpu, fl, n, d("volcanism"), d("dichotomy"), &buried);
-                // Under a sea the floor sinks as the lava loads it (Airy: basalt
-                // for water, over mantle), so it hardly lifts the water over the
-                // coasts the rivers have cut. The crust bends broadly: the
-                // lava's own surface stays level.
-                if (history_sea > -1e8) {
-                    constexpr double BEND_KM = 400;
-                    std::vector<float> laid(texels);
-                    for (std::size_t t = 0; t < texels; t++)
-                        laid[t] = double(bare[t]) < history_sea ? std::max(h[t] - bare[t], 0.0f) : 0.0f;
-                    const int wide = std::max(3, int(std::lround(BEND_KM / R * n / (PI / 2)))) | 1;
-                    laid = box_faces(laid, n, wide);
-                    for (std::size_t t = 0; t < texels; t++)
-                        if (double(bare[t]) < history_sea)
-                            h[t] = float(h[t] - SEA_LAVA_SINK * laid[t]);
-                }
+                if (history_sea > -1e8)
+                    detail::settle_sea_lava(h, bare, solid_angles(n), n, R, history_sea);
                 height.upload(h);
                 marks.upload(m);
                 report("flood");

@@ -58,6 +58,14 @@ photographs: real ones for real bodies, Nano Banana's for invented ones. Researc
   opened them in seas frozen all year
 - [x] The snowball was a blank ball: wind-swept blue ice, long cracks, ridges and hummocks (Gemini 11; `ice_cracks`)
 - [x] Dust lies in tails behind craters' rims: the look upwind stepped over the rims (Gemini 18; test look streaks)
+- [x] A wet world's coasts were spidery (2.6 times Earth's share of sea in arms under 100 km): old lava laid on the sea
+  floor after the rivers had run lifted the sea 0.5 km into their valleys (Gemini 17; test look mare)
+- [x] Clouds were crumbs: the simulated storms' arms were drawn flat grey against one spread for the whole world. Now
+  each belt and storm by its own; sizes in the storm belts match NASA's cloud map to 0.03 (test look weather)
+- [ ] The tropics' clouds are still too broad (0.51 of their variation over 1500 km across; Earth's 0.27) and soft
+- [x] Chequered false islands in shallow seas on maps finer than 256: land and deep floor were put back by one mean
+  (test landscape coasts_hold)
+- [x] Sea ice breaks into floes along its edge (Gemini 21; test look floes)
 - [ ] The snowball's climate takes over 80 s of CPU even at size 128
 - [x] Io's vents lie in what their plumes threw: dark ash close in, a ring of pale frost 100 to 300 km out (test look plumes)
 - [x] Lava flows were round puddles: now fingers running downhill from their vents, busy vents building fields

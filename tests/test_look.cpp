@@ -501,6 +501,31 @@ void mare()
     CHECK(top_n > 5 && top / top_n < 0.01);
     CHECK(cut < 0.1);
 
+    // sea_keeps_its_coasts: such a flood is billions of years old, and rivers have
+    // cut down to the sea ever since. So lava on a sea's floor leaves the sea where
+    // it stood: raised, it drowned every valley into a spidery inlet (drawn world 12).
+    {
+        std::vector<float> wet(texels), m4(texels * 4);
+        std::vector<double> area(texels);
+        each_texel(n, [&](std::size_t t, const Vec3 &d, double a) {
+            wet[t] = float(-2 + 2.5 * std::sin(2.1 * d.x + 0.4) * std::cos(2.7 * d.y) + 0.8 * std::sin(5 * d.z + 1)), area[t] = a;
+        });
+        const std::vector<float> bare = wet;
+        const double sea = -1.5;
+        double held = 0, whole = 0, land = 0;
+        for (std::size_t t = 0; t < texels; t++)
+            held += area[t] * std::max(0.0, sea - double(bare[t])), whole += area[t];
+        rock::detail::flood(wet, m4, more, noise, n, 0.3, 0);
+        rock::detail::settle_sea_lava(wet, bare, area, n, 6371, sea);
+        const double now = rock::detail::level_holding(wet, area, held / whole);
+        for (std::size_t t = 0; t < texels; t++)
+            if (double(bare[t]) > sea)
+                land = std::max(land, double(std::abs(wet[t] - bare[t])));
+        std::fprintf(stderr, "mare: a sea at %.2f km stands at %.2f over its lava; its land moved %.3f km\n", sea, now, land);
+        CHECK_NEAR(now, sea, 0.01);
+        CHECK(land < 0.05);
+    }
+
     // lone_craters_stay_dry: lava rose where a great basin had thinned the crust
     // (Wieczorek et al. 2013); a deep crater on thick crust, as most of the Moon's
     // far side, holds none however deep its floor, while one in the basin's reach fills.
@@ -819,6 +844,21 @@ void weather(Device &device)
     const double alike = correlation(a, b), poleward = correlation(carried, cloud);
     std::fprintf(stderr, "weather: wind %.1f m/s, eddies %.1f; two seeds alike %.2f; cloud with poleward wind %.2f; a cyclone %.1f sd\n",
                  one.wind_ms, one.eddy_ms, alike, poleward, storm / storms);
+    // storms_keep_their_curl: a storm's arms stand out against its own clear air
+    // wherever it is, not only in the few the whole world's spread is set by.
+    std::vector<float> c0(one.cloud.size() / 2), c2(c0.size());
+    for (std::size_t t = 0; t < c0.size(); t++)
+        c0[t] = one.cloud[t * 2], c2[t] = c0[t] * c0[t];
+    const std::vector<float> mid = box_faces(c0, one.n, 23), sq = box_faces(c2, one.n, 23);   // ~900 km
+    std::vector<double> local;
+    each_texel(one.n, [&](std::size_t t, const Vec3 &d, double) {
+        if (std::abs(lat_deg(d)) > 35 && std::abs(lat_deg(d)) < 65)
+            local.push_back(std::sqrt(std::max(0.0, double(sq[t]) - double(mid[t]) * mid[t])));
+    });
+    std::sort(local.begin(), local.end());
+    std::fprintf(stderr, "weather: cloud's spread within 900 km in the storm belts: %.2f sd in the middling place, %.2f in the calmest tenth\n",
+                 local[local.size() / 2], local[local.size() / 10]);
+    CHECK(local[local.size() / 2] > 0.25);   // 0.15 when one spread, the whole world's, set the scale
     CHECK(one.eddy_ms > 6 && one.eddy_ms < 20);   // Earth's transient eddies ~10 to 15 m/s aloft
     CHECK(std::abs(alike) < 0.3);
     CHECK(poleward > 0.2);
@@ -1328,6 +1368,32 @@ void hot_night(Device &device, const std::string &worlds)
     CHECK(red > 1.5 * green);
 }
 
+void floes(Device &device, const std::string &worlds)
+{
+    // ice_breaks_into_floes: along the edge of a sea's ice each place is ice or
+    // water, floe by floe, not an even grey between.
+    const int n = 512;
+    World world = load_world(worlds + "/catalogue/eyeball.toml");
+    world.numbers["rock.clouds"] = 0;
+    const BakedWorld w = bake_world(device, world, n);
+    std::vector<float> sea(w.detail2.size() / 4), ice(sea.size());
+    for (std::size_t t = 0; t < sea.size(); t++) {
+        const float *c = &w.albedo[t * 4];
+        const double light = 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2];
+        sea[t] = w.detail2[t * 4 + 1], ice[t] = float(light > 0.45);
+    }
+    // The edge: where both open water and ice lie within ~150 km.
+    const std::vector<float> water = box_faces(sea, n, 15), white = box_faces(ice, n, 15);
+    double edge = 0, between = 0;
+    each_texel(n, [&](std::size_t t, const Vec3 &, double a) {
+        if (water[t] > 0.2 && white[t] > 0.2 && water[t] + white[t] > 0.6)
+            edge += a, between += a * (sea[t] > 0.15 && sea[t] < 0.85);
+    });
+    std::fprintf(stderr, "floes: the ice's edge is %.4f of the sphere, %.2f of it neither ice nor water\n", edge / (4 * M_PI), between / edge);
+    CHECK(edge > 0.02);
+    CHECK(between / edge < 0.3);   // 0.83 as an even fade; the floes' own outlines are about 0.2 of it at this size
+}
+
 // frozen_sea: a sea frozen over is not one flat white. Where more ice goes to
 // vapour than falls as snow, bare blue ice shows (0.57 in clear light, snow
 // 0.80: Dadic et al. 2013), it is cracked from end to end, and its
@@ -1411,6 +1477,8 @@ int main(int argc, char **argv)
         giant_bands(*device, worlds);
     if (on("hot_night"))
         hot_night(*device, worlds);
+    if (on("floes"))
+        floes(*device, worlds);
     if (on("frozen_sea"))
         frozen_sea(*device, worlds);
     if (on("weather"))

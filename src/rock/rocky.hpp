@@ -160,6 +160,10 @@ double level_holding(const std::vector<float> &h, const std::vector<double> &are
 // it stay dry.
 std::vector<float> old_sea_depth(const std::vector<float> &h, const std::vector<float> &broad,
                                  const std::vector<double> &area, int n, double water_km);
+// Sinks a sea's floor under the lava laid on it (`h`, over what was `bare`), so
+// that the sea stands at `sea_km` as it did (`area`: any unit; for tests).
+void settle_sea_lava(std::vector<float> &h, const std::vector<float> &bare, const std::vector<double> &area, int n, double R,
+                     double sea_km);
 // Lava rises through the broad lows of the great basins, up to `volcanism` of
 // the world; with `dichotomy`, the lowlands become a plain. `buried`, when
 // given: where either covers the ground (0 to 1). (Here for tests.)
