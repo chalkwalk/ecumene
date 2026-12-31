@@ -10,6 +10,10 @@ Unity and Unreal **have not been tried**. If you load a world into one, please
 [say how it went](https://github.com/chalkwalk/ecumene/issues).
 :::
 
+Six worlds' `.glb` files opened in Blender, just as they were written:
+
+![Blender's renders of an Earth-like world, a moon, an ice shell, a lava world, a ringed giant and a world of bare iron](/img/manual/blender-glb.jpg)
+
 ## The short way: one file
 
 ```bash

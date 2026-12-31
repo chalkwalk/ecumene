@@ -39,6 +39,10 @@ build/ecumene bake my_world.toml --size 512 --glb -o out/my_world
 can edit. `bake` runs the world and writes its maps. Open `out/my_world/`'s `.glb` in
 Blender, or load the maps as [In an engine](./engines.md) says.
 
+This is what those commands make:
+
+![The world drawn from seed 12: seas, storms, and continents dry in the middle](/img/gallery/wet.jpg)
+
 How long a bake takes depends on the world: seconds for a bare rock, minutes for one with
 seas, weather and a long history. Try a world at `--size 128`, then bake it large.
 

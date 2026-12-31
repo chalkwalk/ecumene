@@ -24,6 +24,8 @@ spectral_type = "K4"      # an orange star: russet plants
 water = 1.8               # kilometres, spread evenly; Earth has 2.7
 ```
 
+![The world this file makes: brown and russet land, a long range under ice, seas and thin cloud](/img/manual/haven.jpg)
+
 Leave a key out and Ecumene works it out from the others, or draws it from the seed.
 
 ## Three ways to start
@@ -51,6 +53,23 @@ Leave a key out and Ecumene works it out from the others, or draws it from the s
 [Every key](https://github.com/chalkwalk/ecumene/blob/main/docs/parameters.md) is listed
 with its unit, range and effect; `ecumene params` prints the same. Beyond these there are
 `rock.*` and `giant.*` keys, which set directly what would otherwise be worked out.
+
+## What a key does
+
+The same world given less sunlight, and more. Nothing else in its file changes:
+
+![Four globes of one world: frozen over, two with land and sea, and one hidden in blue and white steam](/img/manual/light.jpg)
+
+Too little, and it freezes from pole to pole; too much, and its seas boil into a sky of steam.
+
+And the same description from other seeds:
+
+![Three globes from three seeds: two with different continents, and one frozen over](/img/manual/seeds.jpg)
+
+A seed fills in what the file leaves out, not only the shape of the land. Here that includes
+the day: seed 9 drew one of 13 hours, which leaves the poles colder, and this world is near
+enough to the edge that ice took all of it. `ecumene derive` would have shown a mean of 238 K.
+Set `body.rotation_hours` to hold the day still.
 
 ## Before you bake
 

@@ -48,6 +48,15 @@ own, `ecumene presets` lists starting points, `docs/parameters.md` every key, an
 `ecumene sweep` shows what one key does. `--profile` writes the maps under another
 engine's names and layout (`profiles/`).
 
+One world under more and more sunlight, nothing else in its file changed:
+
+![Four globes of one world: frozen over, two with land and sea, and one hidden in steam](website/static/img/manual/light.jpg)
+
+What a bake writes, some of it: colour, normals, height, occlusion with roughness and metal,
+cloud cover, and where each close-up detail tile goes.
+
+![Six maps of one world laid flat](website/static/img/manual/maps.jpg)
+
 The height map casts no shadows by itself, and at the edge of night a planet looks
 flat without them: use it in your shader if you can (`docs/conventions.md`).
 

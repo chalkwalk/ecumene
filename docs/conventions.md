@@ -76,6 +76,8 @@ and for engines that want it; the cube faces are the primary output.
 
 ## Maps
 
+![Six maps of one world laid flat](../website/static/img/manual/maps.jpg)
+
 | Map | PNG | EXR | Values |
 |---|---|---|---|
 | `albedo` | 8-bit sRGB RGB | linear RGB | Diffuse reflectance, no lighting or occlusion baked in |

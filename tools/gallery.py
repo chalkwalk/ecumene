@@ -4,7 +4,9 @@
     tools/gallery.py ECUMENE BAKES      # BAKES: a folder for the bakes (about 50 MB each); one there is used again
 
 Writes website/docs/gallery.md, website/static/gallery/NAME.toml, website/static/img/gallery/NAME.jpg and the
-montage website/static/img/hero.jpg (and the site's icon and card). Needs numpy and Pillow. To show the worlds as
+montage website/static/img/hero.jpg (and the site's icon and card), and the manual's pictures in
+website/static/img/manual/: the world its "Making a world" page describes, that world with other light and other
+seeds, and one world's maps laid out. (blender-glb.jpg there is made with tools/glb_preview.py.) Needs numpy and Pillow. To show the worlds as
 a newer look draws them, give an empty BAKES. Each bake takes a minute or few.
 """
 import glob
@@ -17,11 +19,13 @@ from multiprocessing import Pool
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import globe
-from PIL import Image
+import numpy as np
+from PIL import Image, ImageDraw, ImageFont
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SITE = ROOT + '/website'
 SIZE = 900
+LIGHTS = (0.7, 1.15, 1.5)
 BARE = {'neptune'}   # drawn without their ring: it is too faint to see, and shrinks the globe
 
 # name, world file or seed, longitude and tilt (radians), title, what the picture shows; the hero's twelve are marked *
@@ -70,14 +74,83 @@ def picture(job):
     black.save(f'{SITE}/static/img/gallery/{name}.jpg', quality=88)
 
 
+def bake_once(path, bake):
+    if not glob.glob(f'{bake}/*_world.json'):
+        subprocess.run([ECUMENE, 'bake', path, '--size', '512', '--no-exr', '-o', bake], check=True)
+
+
+def lit(bake, n, lon=0.6):
+    world = os.path.basename(glob.glob(f'{bake}/*_world.json')[0])[:-len('_world.json')]
+    return globe.globe(bake, world, n=n, lon0=lon, tilt=0.3)
+
+
+def strip(pictures, words, path, gap=12, foot=44):
+    n = pictures[0].width
+    out = Image.new('RGB', (len(pictures) * (n + gap) + gap, n + 2 * gap + foot))
+    draw, font = ImageDraw.Draw(out), ImageFont.load_default(24)
+    for i, (img, text) in enumerate(zip(pictures, words)):
+        x = gap + i * (n + gap)
+        out.paste(img, (x, gap), img if img.mode == 'RGBA' else None)
+        draw.text((x + n // 2, n + gap + foot // 2), text, fill=(225, 220, 215), font=font, anchor='mm')
+    out.save(path, quality=88)
+
+
+def manual():
+    """The manual's pictures: its example world, that world under other light and from other seeds, and a world's maps."""
+    img = f'{SITE}/static/img/manual'
+    os.makedirs(img, exist_ok=True)
+    example = open(f'{SITE}/docs/worlds.md').read().split('```toml\n')[1].split('```')[0]
+    light, seed = 'insolation = 0.9 ', 'seed = 7'
+    assert light in example and seed in example
+
+    def variant(name, text):
+        os.makedirs(BAKES, exist_ok=True)
+        path = f'{BAKES}/{name}.toml'
+        open(path, 'w').write(text)
+        bake_once(path, f'{BAKES}/{name}')
+        return f'{BAKES}/{name}'
+    haven = variant('haven', example)
+    suns = [(k, variant(f'sun{k}', example.replace(light, f'insolation = {k} '))) for k in LIGHTS]
+    seeds = [(k, variant(f'seed{k}', example.replace(seed, f'seed = {k}'))) for k in (8, 9)]
+    lit_haven = lit(haven, 900)
+    black = Image.new('RGB', lit_haven.size)
+    black.paste(lit_haven, (0, 0), lit_haven)
+    black.save(f'{img}/haven.jpg', quality=88)
+    row = sorted(suns + [(0.9, haven)])
+    strip([lit(b, 380) for _, b in row], [f'insolation = {k}' for k, _ in row], f'{img}/light.jpg')
+    row = [(7, haven)] + seeds
+    strip([lit(b, 380) for _, b in row], [f'seed = {k}' for k, _ in row], f'{img}/seeds.jpg')
+
+    bake, world = f'{BAKES}/earth-like', 'earth_twin'
+    w, h, gap, foot = 620, 310, 12, 40
+    sheet = Image.new('RGB', (2 * w + 3 * gap, 3 * (h + foot) + gap))
+    draw, font = ImageDraw.Draw(sheet), ImageFont.load_default(24)
+    for i, name in enumerate(('albedo', 'normal', 'height', 'orm', 'clouds', 'detail_mask')):
+        a = Image.open(f'{bake}/{world}_{name}_equirect.png')
+        if name == 'height':        # 16 bits
+            a = Image.fromarray((np.asarray(a, float) / 257).astype(np.uint8))
+        elif name == 'normal':      # a globe's true slopes are gentle: eight times steeper here, to be seen in a small picture
+            v = (np.asarray(a.convert('RGB'), float) / 127.5 - 1) * (8, 8, 1)
+            v /= np.linalg.norm(v, axis=-1, keepdims=True)
+            a, name = Image.fromarray(((v + 1) * 127.5).astype(np.uint8)), 'normal (slopes x 8, to show here)'
+        elif name == 'clouds':      # its cover, white on black
+            a = a.convert('RGBA').getchannel('A')
+        elif name == 'detail_mask':  # rock, soil, ice; grass, in alpha, as yellow-green
+            m = np.asarray(a.convert('RGBA'), float)
+            a = Image.fromarray(np.clip(m[..., :3] + m[..., 3:] * (0.6, 0.8, 0.1), 0, 255).astype(np.uint8))
+        x, y = gap + i % 2 * (w + gap), gap + i // 2 * (h + foot)
+        sheet.paste(a.convert('RGB').resize((w, h), Image.LANCZOS), (x, y))
+        draw.text((x + w // 2, y + h + foot // 2 - 4), name, fill=(225, 220, 215), font=font, anchor='mm')
+    sheet.save(f'{img}/maps.jpg', quality=88)
+
+
 def main():
     jobs = []
     for d in ('gallery', 'img/gallery'):
         os.makedirs(f'{SITE}/static/{d}', exist_ok=True)
     for name, source, lon, tilt, *_ in WORLDS:
         path, bake = world_file(source, name), f'{BAKES}/{name}'
-        if not glob.glob(f'{bake}/*_world.json'):
-            subprocess.run([ECUMENE, 'bake', path, '--size', '512', '--no-exr', '-o', bake], check=True)
+        bake_once(path, bake)
         jobs.append((name, lon, tilt, bake))
     with Pool(4) as pool:
         pool.map(picture, jobs)
@@ -116,3 +189,4 @@ if __name__ == '__main__':
         sys.exit(__doc__)
     ECUMENE, BAKES = sys.argv[1:]
     main()
+    manual()

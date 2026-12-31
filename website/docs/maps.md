@@ -7,6 +7,8 @@ sidebar_position: 4
 `ecumene bake` writes these for each world, as six cube faces (`px nx py ny pz nz`) and one
 flat map (`equirect`), in 8- or 16-bit PNG and, unless you say `--no-exr`, OpenEXR.
 
+![Six maps of one world laid flat: colour, normals, height, occlusion with roughness and metal, cloud cover, and where each close-up tile goes](/img/manual/maps.jpg)
+
 | Map | Holds |
 |---|---|
 | `albedo` | Colour, sRGB, with no light or shadow in it |
