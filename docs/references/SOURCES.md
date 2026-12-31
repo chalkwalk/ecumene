@@ -153,3 +153,9 @@ and summaries, not in full, except where a figure is given.
 - Sromovsky, L. et al. (2017). A possibly universal red chromophore for modeling color
   variations on Jupiter (arXiv:1706.02779). A thin stain over the cloud, made of ammonia by
   sunlight. Read as a summary: that belts over water cloud have three quarters as much is ours.
+- Dadic, R. et al. (2013). Effects of bubbles, cracks, and volcanic tephra on the spectral
+  albedo of bare ice near the Transantarctic Mountains: implications for sea glaciers on
+  Snowball Earth. Snow 0.80 and bare blue ice 0.57 under a clear sky. Read as a summary: how
+  much of the sea is bare, and its cracks and ridges, are ours.
+- Mars wind streaks against the heights of what casts them (NTRS 19840015418). Read as a
+  summary: that small obstacles cast relatively longer tails; the lengths here are ours.

@@ -387,13 +387,18 @@ erosion, dust and ice.
 - **Still to come**: aeolian smoothing and dune fields, glacial carving, impacts
   interleaved with the epochs, and once-wet worlds (phases 2 to 5 of the design above).
 
+**A sea frozen for good** (`ice_cracks`, derived from the mean temperature, size and
+water) is not a white sheet: where it is warmest and windiest ice goes off faster than
+snow falls and bare blue ice shows (albedo ~0.57 against snow's 0.80), long cracks
+cross it, and plates meet in ridges and hummocks (`pack_relief`).
+
 Outputs: height, and material fractions (fresh rock, weathered rock, regolith,
 lava, sand, ice, salt) that the materials layer reads (§6.7).
 
 Two of a dry world's covers already follow the ground (`rock_surface.comp`,
 `lava_flows`). **Dust** stays on high ground, where the air is too thin to lift
-it again, and in the lee of what stands up; dark sand gathers in hollows; slopes
-shed both; the great winds favour some regions. **Lava** of the last few hundred
+it again, and in tails downwind of craters' rims and hills (`wind_at`, looking upwind a
+texel at a time so no rim is missed); dark sand gathers in hollows; slopes shed both; the great winds favour some regions. **Lava** of the last few hundred
 Myr runs down from the volcanoes and from fissures, as many flows as the world's
 heat makes (its cube), later ones round earlier; on a hot young lid it is the
 whole surface. Each runs in fingers from its vent down the steepest way, and what

@@ -263,6 +263,11 @@ std::map<std::string, double> derive_rock_knobs(const World &world)
     const double shell = smooth01((ice - SHELL_ICE) / SHELL_ICE_SPAN) * smooth01(tidal / SHELL_TIDES) *
                          (1 - smooth01((t0 - SHELL_MELTS_K) / SHELL_MELT_SPAN));
     k["lineae"] = std::round(std::min(600.0, LINEAE_EUROPA * std::pow(radius / EUROPA_KM, 0.6) * shell));
+    // A sea frozen over is cracked by tides, by its own flow and by the seasons' cold.
+    constexpr double SEA_CRACKS = 100, SEA_CRACKS_K = 274;   // on a frozen world of Earth's size; the mean below which seas freeze over (ours)
+    const double under_air = mean_surface_k(physical(world, "star.insolation"), bar);
+    k["ice_cracks"] = std::round(std::min(200.0, SEA_CRACKS * std::pow(radius / 6371, 0.6) * smooth01((SEA_CRACKS_K - under_air) / 12) *
+                                                     smooth01(physical(world, "composition.water") / 0.05)));
     k["chaos"] = CHAOS_MAX * shell * smooth01(tidal / CHAOS_TIDES);
     k["nitrogen"] = NITROGEN_MAX * smooth01((NITROGEN_K - t0) / NITROGEN_SPAN) * smooth01(ice / 0.4) *
                     smooth01(radius / NITROGEN_KM);

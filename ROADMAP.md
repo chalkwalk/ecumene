@@ -54,7 +54,11 @@ photographs: real ones for real bodies, Nano Banana's for invented ones. Researc
 - [x] A hot giant's night side is dark rock cloud, glowing where it parts (Gemini 16)
 - [ ] `tools/globe.py` shows a hot world's glow by day as if it had Earth's sunlight: far too bright
 - [x] A dry cold world's snow and bare ice lay in patches everywhere: one ragged cap where it is coldest (Gemini 18)
-- [ ] That world keeps a few specks of open water at 190 K (its deepest pits' lakes)
+- [x] That world kept specks of open water at 190 K, and the snowball sooty pools: the noise that frays a sea ice edge
+  opened them in seas frozen all year
+- [x] The snowball was a blank ball: wind-swept blue ice, long cracks, ridges and hummocks (Gemini 11; `ice_cracks`)
+- [x] Dust lies in tails behind craters' rims: the look upwind stepped over the rims (Gemini 18; test look streaks)
+- [ ] The snowball's climate takes over 80 s of CPU even at size 128
 - [x] Io's vents lie in what their plumes threw: dark ash close in, a ring of pale frost 100 to 300 km out (test look plumes)
 - [x] Lava flows were round puddles: now fingers running downhill from their vents, busy vents building fields
 - [x] Clear air was 1.6 times too bright (it now sends back what Rayleigh scattering does: Earth's 7%), and a dry

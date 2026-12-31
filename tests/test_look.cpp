@@ -1031,6 +1031,40 @@ void dust(Device &device, const std::string &worlds)
     CHECK(red > 2.5);
 }
 
+// dust_trails_craters: bright dust lies in tails downwind of the rims of craters
+// (Mars's bright streaks), so in the trades, which blow from the east, ground
+// goes with what stands within 200 km to its east, and not to its west.
+void streaks(Device &device, const std::string &worlds)
+{
+    rock::RockyDescription d = rocky_description(load_world(worlds + "/twins/mars_twin.toml"));
+    d.values["salt"] = 0, d.values["caps"] = 0, d.values["clouds"] = 0, d.values["dust_storms"] = 0;
+    const int n = 256;
+    const BakedWorld b = rock::bake_rocky(device, d, n);
+    auto height_at = [&](double lat, double lon) {
+        const FacePoint p = cube_face_point({std::cos(lat) * std::sin(lon), std::sin(lat), std::cos(lat) * std::cos(lon)});
+        const int i = std::clamp(int((p.a * 0.5 + 0.5) * n), 0, n - 1), j = std::clamp(int((p.b * 0.5 + 0.5) * n), 0, n - 1);
+        return double(b.height[(std::size_t(p.face * n + j) * n + std::size_t(i)) * 4]) / 1000;
+    };
+    std::vector<double> tone, more_east;
+    each_texel(n, [&](std::size_t t, const Vec3 &v, double) {
+        const double lat = std::asin(v.y), lon = std::atan2(v.x, v.z), here = b.height[t * 4] / 1000;
+        if (std::abs(lat) > 0.35)
+            return;
+        // What stands over the ground on both its sides, east and west of here.
+        double east = 0, west = 0;
+        for (double km = 25; km <= 150; km += 15) {
+            const double off = km / 3390 / std::cos(lat), past = (km + 60) / 3390 / std::cos(lat);
+            east = std::max(east, height_at(lat, lon + off) - std::max(here, height_at(lat, lon + past)));
+            west = std::max(west, height_at(lat, lon - off) - std::max(here, height_at(lat, lon - past)));
+        }
+        tone.push_back(b.albedo[t * 4] * 0.2126 + b.albedo[t * 4 + 1] * 0.7152 + b.albedo[t * 4 + 2] * 0.0722);
+        more_east.push_back(std::min(east, 0.3) - std::min(west, 0.3));
+    });
+    const double r = correlation(tone, more_east);
+    std::fprintf(stderr, "streaks: brightness against what stands upwind less what stands downwind, %.2f\n", r);
+    CHECK(r > 0.05);   // 0.01 when rims fell between the looks upwind
+}
+
 // ice_in_craters: a few degrees short of a dry world's cap, the deep craters
 // keep ice (Mars's Korolev, 73 N: cold air pools in them) and the open ground
 // has none.
@@ -1238,6 +1272,106 @@ void lava_crust(Device &device, const std::string &worlds)
     CHECK(at(light, 0.5) < 0.08);                  // most of it still dark crust
 }
 
+// giant_bands: a giant's belts and zones outlast the eddies that stir them.
+// Of the variation in Jupiter's brightness within 50 degrees of its equator,
+// 0.77 goes with latitude alone on Cassini's map of 2000 and 0.76 on Hubble's
+// (OPAL). A pale cold giant's bands show too, though its eddies are as wide.
+void giant_bands(Device &device, const std::string &worlds)
+{
+    const int n = 256;
+    struct Bands { double share, contrast; };
+    auto bands = [&](const World &world) {
+        const BakedWorld w = bake_world(device, world, n);
+        std::vector<double> sum(100), area(100);
+        double all = 0, mean = 0, square = 0, zonal = 0;
+        auto each = [&](auto &&f) {
+            each_texel(n, [&](std::size_t t, const Vec3 &d, double a) {
+                if (std::abs(lat_deg(d)) < 50)
+                    f(std::min(std::size_t(lat_deg(d) + 50), std::size_t(99)), a,
+                      0.2126 * w.albedo[t * 4] + 0.7152 * w.albedo[t * 4 + 1] + 0.0722 * w.albedo[t * 4 + 2]);
+            });
+        };
+        each([&](std::size_t k, double a, double l) { sum[k] += a * l, area[k] += a, all += a, mean += a * l; });
+        mean /= all;
+        each([&](std::size_t k, double a, double l) { square += a * (l - mean) * (l - mean), zonal += a * std::pow(sum[k] / area[k] - mean, 2); });
+        return Bands{zonal / square, std::sqrt(zonal / all) / mean};
+    };
+    const Bands jove = bands(load_world(worlds + "/giants/jupiter.toml"));
+    const Bands cold = bands(parse_world("look = 1\nseed = 22\n[star]\nspectral_type = \"K6\"\ninsolation = 0.00995\n[body]\nradius_km = 71492\n"
+                                         "gravity = 81.4\nage_gyr = 3.74\nrotation_hours = 16.4\nobliquity_deg = 2.5\ntidally_locked = false\n", "cold"));
+    std::fprintf(stderr, "giant_bands: %.2f of Jupiter's variation goes by latitude (%.3f of the mean); a cold pale giant's %.2f (%.3f)\n",
+                 jove.share, jove.contrast, cold.share, cold.contrast);
+    CHECK(jove.share > 0.70 && jove.share < 0.86);
+    CHECK(cold.share > 0.42 && cold.contrast > 0.07);
+}
+
+// hot_night: a giant hot enough for clouds of rock is dark on its night side,
+// as those clouds' tops are near 1100 K whatever lies below (Keating et al.
+// 2019; Gao and Powell 2021), and glows red where they part.
+void hot_night(Device &device, const std::string &worlds)
+{
+    const int n = 256;
+    const BakedWorld w = bake_world(device, load_world(worlds + "/catalogue/hot_jupiter.toml"), n);
+    std::vector<std::pair<double, double>> glow;   // red light, solid angle
+    double all = 0, red = 0, green = 0;
+    each_texel(n, [&](std::size_t t, const Vec3 &, double a) {
+        glow.push_back({w.emission[t * 4], a}), all += a, red += a * w.emission[t * 4], green += a * w.emission[t * 4 + 1];
+    });
+    std::sort(glow.begin(), glow.end());
+    const double most = glow[glow.size() * 99 / 100].first;
+    double dark = 0, open = 0;
+    for (const auto &[g, a] : glow)
+        dark += g < 0.05 * most ? a : 0, open += g > 0.3 * most ? a : 0;
+    std::fprintf(stderr, "hot_night: %.2f of it dark, %.2f open and glowing (%.3f), red over green %.1f\n", dark / all, open / all, most, red / green);
+    CHECK(dark / all > 0.5);
+    CHECK(open / all > 0.04 && open / all < 0.25);
+    CHECK(red > 1.5 * green);
+}
+
+// frozen_sea: a sea frozen over is not one flat white. Where more ice goes to
+// vapour than falls as snow, bare blue ice shows (0.57 in clear light, snow
+// 0.80: Dadic et al. 2013), it is cracked from end to end, and its
+// ridges stand up in low sun.
+void frozen_sea(Device &device, const std::string &worlds)
+{
+    const int n = 256;
+    World world = load_world(worlds + "/catalogue/snowball.toml");
+    world.numbers["rock.clouds"] = 0;
+    const BakedWorld w = bake_world(device, world, n);
+    world.numbers["rock.ice_cracks"] = 0;
+    const BakedWorld whole = bake_world(device, world, n);
+    // The sea's level: the height most of the world lies at.
+    std::vector<float> h;
+    for (std::size_t t = 0; t < whole.height.size(); t += 4)
+        h.push_back(whole.height[t]);
+    std::sort(h.begin(), h.end());
+    const float level = h[h.size() / 4];
+    double sea = 0, blue = 0, sloped = 0, cracked = 0, land = 0, moved = 0, bare = 0, open = 0;
+    each_texel(n, [&](std::size_t t, const Vec3 &, double a) {
+        const float *c = &w.albedo[t * 4], *was = &whole.albedo[t * 4];
+        const double light = 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2], before = 0.2126 * was[0] + 0.7152 * was[1] + 0.0722 * was[2];
+        if (std::abs(whole.height[t * 4] - level) > 400) {
+            land += a, moved = std::max(moved, double(std::abs(w.height[t * 4] - whole.height[t * 4])));
+            return;
+        }
+        sea += a, open += a * w.detail2[t * 4 + 1];
+        if (light > 0.52 && light < 0.65 && c[2] > 1.1 * c[0])
+            blue += a, bare += a * light;
+        sloped += std::hypot(w.normal[t * 4], w.normal[t * 4 + 1]) > 0.01 ? a : 0;
+        cracked += light < 0.52 && light < 0.8 * before ? a : 0;   // darker than bare ice
+    });
+    std::fprintf(stderr, "frozen_sea: %.2f of the world; %.2f of it bare blue ice (%.2f), %.2f cracked, %.2f sloping; land moved %.0f m\n", sea / (sea + land),
+                 blue / sea, bare / blue, cracked / sea, sloped / sea, moved);
+    std::fprintf(stderr, "frozen_sea: %.4f of it open water\n", open / sea);
+    CHECK(open / sea < 1e-4);   // no lone pool stays open in a sea frozen for good
+    CHECK(sea > land);
+    CHECK(blue / sea > 0.08 && blue / sea < 0.45);
+    CHECK(std::abs(bare / blue - 0.57) < 0.06);
+    CHECK(cracked / sea > 0.03 && cracked / sea < 0.30);
+    CHECK(sloped / sea > 0.15);
+    CHECK(moved == 0);
+}
+
 int main(int argc, char **argv)
 {
     const std::string worlds = argc > 1 ? argv[1] : "worlds", part = argc > 2 ? argv[2] : "";
@@ -1273,6 +1407,12 @@ int main(int argc, char **argv)
         scarce_snow(*device);
     if (on("lava_crust"))
         lava_crust(*device, worlds);
+    if (on("giant_bands"))
+        giant_bands(*device, worlds);
+    if (on("hot_night"))
+        hot_night(*device, worlds);
+    if (on("frozen_sea"))
+        frozen_sea(*device, worlds);
     if (on("weather"))
         weather(*device);
     if (on("clouds"))
@@ -1297,6 +1437,8 @@ int main(int argc, char **argv)
         sand(*device, worlds, true);
     if (on("dust"))
         dust(*device, worlds);
+    if (on("streaks"))
+        streaks(*device, worlds);
     if (on("slopes"))
         slopes(*device, worlds);
     if (on("small_seas"))

@@ -159,6 +159,9 @@ const std::vector<RockParam> PARAMS = {
     {"sulfur", 0, 0, 0, 0, 1, false, false, true, "A tidally heated volcanic surface: yellow, white and orange sulfur compounds."},
     {"paterae", 0, 0, 0, 0, 600, false, true, true, "Dark volcanic calderas; some ringed by red plume fall."},
     {"lineae", 0, 0, 0, 0, 600, false, true, true, "Broad cracks in an ice shell over an ocean, along the tides' stress; about a hundred finer ones follow each."},
+    {"ice_cracks", 0, 0, 0, 0, 200, false, true, true,
+     "Great cracks across a sea that is frozen over, about a hundred finer ones to each; with them its pressure ridges, "
+     "and bare blue ice where more goes to vapour than falls as snow. 0: smooth and white."},
     {"chaos", 0, 0, 0, 0, 1, false, false, true, "Mottled regions where the shell broke up."},
     // Ecumene's own, beyond rocky_planet.py: the ices of the outer worlds.
     {"nitrogen", 0, 0, 0, 0, 0.5, false, false, true,
@@ -227,7 +230,7 @@ class Rng {
     uint64_t s_;
 };
 
-enum Stream : uint64_t { POLE = 1, LATTICE_STREAM, CRATER_SHELL, RAY_STREAM, SHIELDS_UNUSED, RIFT_UNUSED, VALLEYS, CALDERAS, LINEAE, CLOUDS, LAVA_FLOWS, WEATHER, WORN_GROUND };
+enum Stream : uint64_t { POLE = 1, LATTICE_STREAM, CRATER_SHELL, RAY_STREAM, SHIELDS_UNUSED, RIFT_UNUSED, VALLEYS, CALDERAS, LINEAE, CLOUDS, LAVA_FLOWS, WEATHER, WORN_GROUND, SEA_ICE };
 
 uint64_t stream(uint32_t seed, uint64_t purpose, uint64_t index = 0)
 {
@@ -2238,6 +2241,25 @@ BakedWorld bake_rocky(Device &device, const RockyDescription &desc, int size, Ro
         polar.run_all_faces(b, n);
         report("polar ice");
     }
+    // A frozen sea's cracks, on a sheet of their own: the ground beneath and the land are not theirs.
+    constexpr double CRACKED_AS_KM = 2000;
+    const bool pack = climate > 0 && d("ice_cracks") > 0 && d("lineae") <= 0;
+    if (pack) {
+        Fields sheet_ice;
+        sheet_ice.n = n;
+        sheet_ice.height.assign(texels, 0.0f);
+        sheet_ice.marks.assign(texels * 4, 0.0f);
+        sheet_ice.more.assign(texels * 4, 0.0f);
+        auto rng = std::make_shared<Rng>(stream(desc.seed, SEA_ICE));
+        StampRandom draw{[rng] { return rng->uniform(); }, [rng] { return rng->normal(); }};
+        // As long against the world as Europa's are, and so wider: belts of broken ice, frozen again (ours).
+        lineae(sheet_ice, R / std::max(1.0, R / CRACKED_AS_KM), int(d("ice_cracks")), draw);
+        std::vector<float> m = more.read<float>();
+        for (std::size_t t = 0; t < texels; t++)
+            m[t * 4 + 1] = sheet_ice.more[t * 4 + 1], m[t * 4 + 2] = sheet_ice.height[t];
+        more.upload(m);
+        report("sea ice");
+    }
     const double ground_mean = d("albedo") * (1 - 0.5 * fresh_mean * (1 - climate) * (1 - 0.5 * d("dust")));   // fresh basalt ~0.05
     bool painted = false;   // every material at its own albedo already
     Cube albedo(device, n, Format::RGBA32F), normal(device, n, Format::RGBA32F), hcube(device, n, Format::RGBA32F),
@@ -2258,6 +2280,7 @@ BakedWorld bake_rocky(Device &device, const RockyDescription &desc, int size, Ro
             float air_bar, star_disc, organics, methane;
             float space, ammonia, rain_kept, sand;
             float metal, film, sea_rough, crust_relief;
+            float pack, pad[3];
         } u = {float(R), float(d("iron")), float(d("mare_dark")), float(d("ice")), float(d("dust")), float(d("rust")),
                float(d("sulfur")), float(d("lineae")), float(d("chaos")), float(d("caps")), float(d("tholins")),
                float(rivers_on ? 1 : 0),
@@ -2271,7 +2294,7 @@ BakedWorld bake_rocky(Device &device, const RockyDescription &desc, int size, Ro
                float(std::clamp(d("albedo") / SOIL_ROCK_ALBEDO, 0.6, 1.5)), float(d("atmosphere_bar")),
                float(std::clamp(0.00465 * std::sqrt(d("insolation")) * std::pow(5772 / d("star_temp_k"), 2), 0.001, 0.5)), float(d("organics")), float(d("methane")),
                float((1 - smooth01(d("atmosphere_bar") / 1e-3)) * std::clamp(std::sqrt(d("insolation")), 0.5, 3.0)), float(d("ammonia")), float(rain_kept), float(sand_table.empty() ? 0 : 1),
-               float(d("metal")), float(d("film")), float(sea_roughness(d("wind_ms"))), float(std::clamp(9.8 / d("gravity"), 0.3, 4.0))};
+               float(d("metal")), float(d("film")), float(sea_roughness(d("wind_ms"))), float(std::clamp(9.8 / d("gravity"), 0.3, 4.0)), float(pack ? 1 : 0), {}};
         Kernel::Layout layout;
         layout.read_buffers = 8;
         layout.written = 8;

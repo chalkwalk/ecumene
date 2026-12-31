@@ -17,7 +17,7 @@
 layout(local_size_x = 8, local_size_y = 8) in;
 layout(std430, set = 0, binding = 1) readonly buffer Height { float height[]; };   // km
 layout(std430, set = 0, binding = 2) readonly buffer Marks { vec4 marks[]; };      // mare, fresh, dark, pit
-layout(std430, set = 0, binding = 3) readonly buffer More { vec4 more[]; };        // plume, lines, low, wobble
+layout(std430, set = 0, binding = 3) readonly buffer More { vec4 more[]; };        // plume, lines, low (on a frozen sea, its cracks' relief, km), wobble
 layout(std430, set = 0, binding = 4) readonly buffer Flood { vec4 flood[]; };      // x: moisture, y: rivers, z: nitrogen sheet, w: its troughs
 layout(std430, set = 0, binding = 5) readonly buffer Climate { vec4 climate[]; };  // x: K warmer, y: rain's factor, z: monsoon rain (rock_moisture.comp)
 layout(std430, set = 0, binding = 6) readonly buffer ClimateTable { vec4 ctable[]; };
@@ -76,6 +76,7 @@ layout(set = 2, binding = 1) uniform Surface {
     float uFilm;       // a thin film's strength
     float uSeaRough;   // the sea's roughness, from its waves
     float uCrustRelief;   // the height a crust's strength holds up, over that at Earth's gravity
+    float uPack;       // 1: seas frozen over are cracked, ridged and part bare (rock.ice_cracks)
 };
 
 float lat_of(vec3 d) { return degrees(asin(clamp(d.y, -1.0, 1.0))); }
@@ -221,6 +222,28 @@ float g_sand = 0.0;   // this texel's share under loose sand
 vec3 g_soil = vec3(0.0);   // the bare ground here, before plants and snow (climate_colour sets it)
 float g_loose = 0.0;       // how much lies over that ground: dust, salt
 
+vec2 rafts(vec3 d, float f, vec3 bend, uint kind);
+vec3 raft_bend(vec3 d);
+float g_blue_ice = 0.0;   // bare ice on a frozen sea
+// Where a frozen sea's snow is gone: in the warmest belts, where more ice goes to
+// vapour than falls (Dadic et al. 2013), and in streaks along the wind.
+float blue_ice(vec3 d, float T)
+{
+    vec3 along = vec3(d.x, 2.6 * d.y, d.z);
+    float mean = uModel > 0.5 ? uLifeK : uTmean;
+    return smooth01((0.40 * clamp((T - mean) / 12.0, -1.5, 1.2) + 1.1 * fbm(along + vec3(3.7), 2.4, 9, 0.68) - 0.50) / 0.55 + 0.5);
+}
+// Its relief, km: ridges where great plates were pushed together, the plates at
+// their own heights, hummocks between, and the cracks (rocky.cpp's own sheet).
+float pack_relief(vec3 d, float cracks)
+{
+    vec3 bend = raft_bend(d);
+    vec2 great = rafts(d, 6.0, bend, 5u), small_ = rafts(d, 19.0, bend, 6u);
+    float pushed = smooth01(0.4 + 1.8 * fbm(d + vec3(8.8), 5.0, 4, 0.6));
+    float jag = clamp(0.55 + 1.3 * fbm(d + vec3(2.2), 30.0, 6, 0.65), 0.0, 1.6);
+    return cracks + pushed * jag * (0.40 * exp(-great.x * uR / 24.0) + 0.24 * exp(-small_.x * uR / 14.0)) +
+           0.10 * (great.y - 0.5) + 0.16 * fbm(d + vec3(4.4), 26.0, 8, 0.62);
+}
 vec3 climate_colour(vec3 d, uint i, float grain, float steep)
 {
     float h = height[i];
@@ -434,14 +457,26 @@ vec3 climate_colour(vec3 d, uint i, float grain, float steep)
         vec4 ice = model_cube(d, 1);
         sea_ice = uSeasonStep >= 0.0 ? smooth01((271.35 - T_sea) / 4.0)
                                      : smooth01((ice.x - 0.06 * stray - ice.y) / 0.2 + 0.5) * smooth01(ice.x / 0.1);
+        // Eddies fray an edge; they open no pool in a sea frozen all the year.
+        if (uSeasonStep < 0.0)
+            sea_ice = max(sea_ice, smooth01((ice.x - 0.9) / 0.09));
         // Lakes and gulfs inside a continent freeze hard and thaw each summer:
         // over the year they are drawn open, as the land beside them is drawn bare.
         if (uSeasonStep < 0.0)
             sea_ice *= 1.0 - smooth01((model_map(d).z - uLapse * max(h - uSurfaceKm, 0.0) - 277.0) / 6.0);
     }
-    ocean = mix(ocean, vec3(0.90, 0.92, 0.94) * uIceTone, sea_ice);
+    vec3 pack = vec3(0.90, 0.92, 0.94) * uIceTone;
+    if (uPack > 0.5 && sea_ice > 0.0) {
+        // Snow 0.80, bare blue ice 0.57 (Dadic et al. 2013), and as blue in the
+        // cracks, where it froze again with no snow on it yet.
+        vec3 blue = vec3(0.47, 0.585, 0.675) * (1.0 + 0.10 * tanh(1.5 * fbm(d + vec3(1.4), 9.0, 7, 0.65)));   // older ice, fewer bubbles, darker
+        g_blue_ice = blue_ice(d, T_sea) * sea_ice;
+        pack = mix(pack * (1.0 + 0.05 * tanh(1.5 * fbm(d + vec3(6.6), 4.0, 7, 0.6))), blue, g_blue_ice);
+        pack = mix(pack, 0.72 * blue, clamp(2.4 * more[i].y, 0.0, 0.9));
+    }
+    ocean = mix(ocean, pack, sea_ice);
     float sea = smooth01(depth / 0.02);
-    g_rough = mix(rough_land, mix(uSeaRough, 0.46, sea_ice), sea);
+    g_rough = mix(rough_land, mix(uSeaRough, mix(0.46, 0.30, g_blue_ice), sea_ice), sea);
     g_damp = max(0.5 * delta, 0.75 * smooth01((river - 0.5) / 0.5)) * (1.0 - snow) * (1.0 - sea);
     g_grass = veg * (1.0 - treed) * (1.0 - snow);
     g_forest = veg * treed * (1.0 - snow);
@@ -593,7 +628,7 @@ float pit_at(vec3 d, float h)
 }
 
 // How the wind treats the ground at d, on a dry world under thin air. x: the
-// lee, 0 to 1 -- how high the ground stands upwind (out to ~400 km), where the
+// lee, 0 to 1 -- how high the ground stands upwind (out to ~300 km), where the
 // wind drops what it carries: tails behind rims and mountains. y: the hollow,
 // km below the ground round it (~40 to 160 km), where sand gathers.
 vec2 wind_at(vec3 d, uint i)
@@ -603,18 +638,23 @@ vec2 wind_at(vec3 d, uint i)
     vec3 north = cross(d, east);
     // The prevailing wind, as rock_moisture.comp's upwind(): easterly trades
     // blowing in toward the equator, westerlies past the Hadley cell's edge.
-    float lat = lat_of(d), a = abs(lat), hemi = lat < 0.0 ? -1.0 : 1.0;
+    float lat = lat_of(d), a = abs(lat), hemi = clamp(lat / 6.0, -1.0, 1.0);
     float zonal = 1.0 - 2.0 * smooth01((a - uHadley + 4.0) / 8.0) + 2.0 * smooth01((a - 2.0 * uHadley + 4.0) / 8.0);
     float meridional = 0.6 * hemi * (1.0 - smooth01((a - uHadley + 4.0) / 8.0));
     vec3 from = zonal * east + meridional * north;
     // Eddies turn it, and keep it blowing where the cells meet.
     from = normalize(from + 0.5 * fbm(d, 2.2, 3, 0.5) * north + 0.35 * fbm(d + vec3(5.7), 2.2, 3, 0.5) * east + 1e-3 * east);
     float h = height[i], lee = 0.0;
-    float km = 18.0;
-    for (int k = 0; k < 14; k++) {
-        float rise = ground_at(normalize(d + km / uR * from)) - h;
-        lee = max(lee, rise / 0.8 * exp(-km / 160.0));   // a km-high rim's tail runs a few hundred km
-        km *= 1.27;
+    // Upwind a texel at a time (5 km on a fine map), so that no crater's rim, a
+    // texel wide, falls between two looks: each leaves its own tail, 100 km
+    // and more behind a rim that stands 250 m (Mars's run ten times the rim's width).
+    float texel_km = uR * 1.5707963 / float(size), km = 1.2 * texel_km;
+    for (int k = 0; k < 64 && km < 320.0; k++) {
+        float up = ground_at(normalize(d + km / uR * from));
+        // Over the ground on both its sides: a long slope is no shelter.
+        float behind = ground_at(normalize(d + (km + 60.0) / uR * from));
+        lee = max(lee, (up - max(h, behind) - 0.07) / 0.16 * exp(-km / 140.0));
+        km += max(0.9 * texel_km, 5.0);
     }
     return vec2(smooth01(lee), hollow_at(d, h));
 }
@@ -668,7 +708,7 @@ vec3 albedo(vec3 d, uint i, float steep)
         vec3 blown = sand_at(d, i, steep);
         float sand = uSand > 0.5 ? 0.18 + 0.6 * smooth01(1.6 * blown.y - 0.2) : 0.18 + 0.6 * smooth01(0.4 - 1.1 * field);
         float fine = fbm(d + vec3(4.7), 14.0, 5, 0.65);
-        float budget = 0.45 + 0.75 * field + 0.21 * clamp(height[i] - uSurfaceKm, -4.0, 6.0) + 0.7 * wind.x - sand * clamp(wind.y, -0.6, 1.2) -
+        float budget = 0.45 + 0.75 * field + 0.25 * clamp(height[i] - uSurfaceKm, -4.0, 6.0) + 1.7 * wind.x * (1.0 - 0.7 * smooth01(wind.y / 0.8)) - sand * clamp(wind.y, -0.6, 1.2) -
                        0.35 * steep;
         float cover = smooth01(0.5 + 0.75 * (budget - 0.5) + 0.22 * fine) * uDust * (1.0 - 0.85 * young) * (1.0 - 0.9 * blown.x);
         float tone = 0.8 + 0.4 * smooth01(0.5 + 0.8 * fbm(d, 2.5, 7, 0.62));
@@ -983,6 +1023,17 @@ void main()
     float h_out = mix(height[i], max(height[i], g_water), max(uClimate, lying()));
     vec3 surface_albedo = albedo(d, i, steep);   // sets g_rough where there is a climate
     tangent = normalize(mix(tangent, vec3(0.0, 0.0, 1.0), 0.6 * g_sand));   // sand lies smooth over what it buries
+    float packed = uPack * g_wet * g_sea * g_sea_ice;
+    if (packed > 0.0) {   // the ice's own relief, drawn as steep as the land's
+        float r[4];
+        const ivec2 o[4] = ivec2[4](ivec2(1, 0), ivec2(-1, 0), ivec2(0, 1), ivec2(0, -1));
+        for (int k = 0; k < 4; k++)
+            r[k] = pack_relief(d_at(t, o[k]), more[grid_index(grid_offset(t, o[k], size), size)].z);
+        float along_a = (bb * (r[0] - r[1]) - ab * (r[2] - r[3])) / det, along_b = (aa * (r[2] - r[3]) - ab * (r[0] - r[1])) / det;
+        vec3 m = -(along_a * a + along_b * b) * packed * 2.5;
+        tangent = normalize(tangent + vec3(dot(m, east), dot(m, north), 0.0));
+        h_out += packed * pack_relief(d, more[i].z);
+    }
     imageStore(uAlbedo, t.xy, vec4(surface_albedo, 1.0));
     imageStore(uNormal, t.xy, vec4(tangent, 0.0));
     imageStore(uHeight, t.xy, vec4(h_out * 1000.0, 0.0, 0.0, 0.0));
@@ -1024,14 +1075,14 @@ void main()
     // Physical clear coat: smooth bare ice (Europa shells, Pluto N2 glaciers),
     // wind-scoured sea ice, liquid water, and fresh glassy lava skin; matte snow stays 0.
     float coat = clamp(max(max(max(max(0.60 * g_smooth_ice * (1.0 - g_wet), 0.55 * open_sea),
-                                   0.22 * sea_ice_w), 0.65 * marks[i].w * uSulfur), 0.85 * g_open * uHeatOn),
+                                   mix(0.22, 0.60, g_blue_ice) * sea_ice_w), 0.65 * marks[i].w * uSulfur), 0.85 * g_open * uHeatOn),
                        0.0, 1.0);
     imageStore(uDetail, t.xy, mask1);
     // The coat map: a smooth clear layer over a rougher body, each of its
     // kinds with its own polish. A sea has none: its surface is its own, already
     // in the roughness. The film lies on whatever is smooth.
     vec2 coats[5] = vec2[5](vec2(0.60 * g_smooth_ice * (1.0 - g_wet), 0.18),   // clear ice over cracked, bubbly ice
-                            vec2(0.22 * sea_ice_w, 0.35),
+                            vec2(mix(0.22, 0.60, g_blue_ice) * sea_ice_w, mix(0.35, 0.18, g_blue_ice)),
                             vec2(0.65 * marks[i].w * uSulfur, 0.22),              // glassy skins of lava
                             vec2(0.85 * g_open * uHeatOn, 0.15),
                             vec2(g_wet * g_damp, 0.15));                       // standing water in marsh and rivers
