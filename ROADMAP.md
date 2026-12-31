@@ -67,6 +67,8 @@ photographs: real ones for real bodies, Nano Banana's for invented ones. Researc
   Now by the showers' own cloud water, with fields of small cumulus between: 0.15 and 0.05 (test look clouds). Of their
   variation 0.34 is over 1500 km across (0.41 before, by the same measure, four seeds); VIIRS's days have 0.2 to 0.4.
   The old target, 0.27, came from a map with its thin cloud cut away
+- [x] High ice cloud was noise stretched east to west wherever the air was damp, which read as a stretched picture: now the
+  weather carries it off deep cloud's tops, its fibres along the wind (test look weather)
 - [ ] Rain forests are no cloudier than the sea beside them; on Earth they are among the cloudiest places
 - [ ] Low cloud over the highs lies in the same places whatever the weather's seed
 - [x] Chequered false islands in shallow seas on maps finer than 256: land and deep floor were put back by one mean

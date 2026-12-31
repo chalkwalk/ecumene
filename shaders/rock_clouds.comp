@@ -23,8 +23,10 @@ layout(std430, set = 0, binding = 4) readonly buffer ClimateTable { vec4 ctable[
 #include "climate_table.glsl"
 layout(std430, set = 0, binding = 5) readonly buffer Weather { vec2 air[]; };   // the simulated weather: cloud and moisture against its latitude's, in standard deviations
 GRID_SAMPLER(air_at, air, vec2)
-layout(std430, set = 0, binding = 6) readonly buffer Towers { float tower[]; };   // its cloud water, the square root: the tropics' showers
-GRID_SAMPLER(tower_at, tower, float)
+layout(std430, set = 0, binding = 6) readonly buffer Towers { vec2 tower[]; };   // its cloud water, the square root: the tropics' showers; the ice cloud carried from them
+GRID_SAMPLER(tower_at, tower, vec2)
+layout(std430, set = 0, binding = 7) readonly buffer Wind { vec4 wind[]; };   // xyz m/s
+GRID_SAMPLER(wind_at, wind, vec4)
 layout(set = 1, binding = 0, rgba32f) uniform writeonly image2D uCloudsOut;
 layout(set = 2, binding = 1) uniform Clouds {
     float uClouds, uCaps;
@@ -47,6 +49,7 @@ layout(set = 2, binding = 1) uniform Clouds {
     float uRust;      // how red the dust is, as the ground's (rock_surface.comp)
     int uAirN;        // the weather's cells a face edge; 0: none was run
     float uRain;      // the model's mean rain over the whole world, as the table's (1: the equator's 2 m a year; Earth's mean ~0.41)
+    int uWindN;       // the wind's cells a face edge
 };
 
 // Cloud's own detail from `f` to a radian down to the texel, each octave 0.79 of the
@@ -80,6 +83,24 @@ float cloud_cover(vec3 d, float x)
     x += 0.15 * fine * smooth01((x + 0.05) / 0.2);   // its edges are ragged at every scale too
     float tau = 64.0 * pow(max(x, 0.0), 1.8) * lumps;
     return tau / (tau + 13.0);
+}
+
+// Ice cloud's fibres: noise smeared along the wind that drew it out, so that they
+// bend as it does. From -1 to 1 or so. From `f` to a radian, `reach` radians each way.
+float fibres_along_wind(vec3 d, float f, float reach, int steps)
+{
+    float s = 0.0, whole = 0.0;
+    for (int way = -1; way <= 1; way += 2) {
+        vec3 p = d;
+        for (int k = 0; k < steps; k++) {
+            float w = 1.0 - float(k) / float(steps);
+            if (k > 0 || way > 0)
+                s += w * fbm(p, f, 4, 0.7), whole += w * w;
+            vec3 u = wind_at(p, uWindN).xyz;
+            p = normalize(p + float(way) * reach / float(steps) * u / (length(u) + 3.0));   // hardly drawn out where it is calm
+        }
+    }
+    return s / sqrt(whole);
 }
 
 // The share of sea within some 4 degrees of d, on three rings, each turned.
@@ -159,7 +180,7 @@ float weather(vec3 d, uint i)
         belt = 1.0 - smooth01((abs(lat - uShift) - 0.6 * H) / (0.5 * H));   // as weather_place.comp's
         for (int k = 0; k < uCyclones; k++)
             belt *= 1.0 - exp(-pow(angle_between(d, uCyclone[k].xyz) / (1.2 * abs(uCyclone[k].w)), 4.0));
-        x = mix(x, 1.6 * tower_at(torn, uAirN) * smooth01(uClouds * 2.0) - 0.06 + 0.12 * tufts, belt);
+        x = mix(x, 1.6 * tower_at(torn, uAirN).x * smooth01(uClouds * 2.0) - 0.06 + 0.12 * tufts, belt);
     }
     float out_c = cloud_cover(d, x);
     if (uAirN > 0) {
@@ -177,11 +198,17 @@ float weather(vec3 d, uint i)
     // High ice cloud: thin sheets blown out of the rain belt and ahead of the
     // storm tracks, drawn along the winds.
     float veil = fbm(q * vec3(1.0, 3.0, 1.0) + vec3(5.5), 3.1 / e, 6, 0.62);
-    if (uAirN > 0)
-        veil = 0.5 * now.y + 0.3 * veil;
     float ice_x = max(0.1 + 0.55 * veil + 0.25 * (rising + tracks) - 0.2 * highs, 0.0);
     float fibres = exp(0.7 * fbm(q * vec3(1.0, 5.0, 1.0) - vec3(8.2), 9.0 / e, 5, 0.65));
     float ice_tau = 3.0 * ice_x * ice_x * fibres * smooth01(uClouds * 2.0);
+    if (uAirN > 0) {   // blown off the tops of the weather's own deep cloud
+        float aloft = tower_at(torn, uAirN).y;
+        float threads = 0.5 * fibres_along_wind(d, 26.0 / e, 0.066 * e, 6);
+        float seen = smooth01((float(size) / 0.6 / 300.0 - 0.7) / 0.6);   // fine ones, as sharp as the map can show
+        if (seen > 0.0 && aloft > 0.01)
+            threads += 0.28 * seen * fibres_along_wind(d, 80.0, 0.08, 14);
+        ice_tau = 3.6 * aloft * exp(threads + 0.45 * billows(d + vec3(5.5), 9.0 / e)) * smooth01(uClouds * 2.0);
+    }
     float cirrus = ice_tau / (ice_tau + 6.0);   // no edge and no plateau: it thins away
     out_c = 1.0 - (1.0 - out_c) * (1.0 - cirrus);
     // Tropical cyclones: a dense central overcast about a third of the storm's

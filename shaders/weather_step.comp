@@ -16,8 +16,8 @@
 layout(local_size_x = 8, local_size_y = 8) in;
 layout(std430, set = 0, binding = 0) readonly buffer Place { vec4 place[]; };   // weather_place.comp
 layout(std430, set = 0, binding = 1) readonly buffer Wind { vec4 wind[]; };     // xyz radians per time unit
-layout(std430, set = 0, binding = 2) readonly buffer Old { vec2 old[]; };       // vapour, cloud water: 1 = what 288 K air holds
-layout(std430, set = 1, binding = 0) writeonly buffer New { vec2 new_[]; };
+layout(std430, set = 0, binding = 2) readonly buffer Old { vec4 old[]; };       // vapour, cloud water: 1 = what 288 K air holds; ice cloud aloft, 0 to 1
+layout(std430, set = 1, binding = 0) writeonly buffer New { vec4 new_[]; };
 layout(set = 2, binding = 1) uniform Step {
     int uWindN;
     float uDays;     // this step, in days of 86400 s
@@ -55,7 +55,7 @@ vec3 sample_wind(vec3 d, int N)
 
 // Catmull and Rom's cubic, held between its four nearest cells: a linear
 // lookup would blur a front away in a day.
-vec2 carried(vec3 d)
+vec4 carried(vec3 d)
 {
     vec3 fp = cube_face_point(d);
     vec2 x = (fp.yz * 0.5 + 0.5) * float(size) - 0.5;
@@ -63,10 +63,10 @@ vec2 carried(vec3 d)
     vec2 f = x - vec2(i0);
     vec2 w[4] = vec2[](f * (-0.5 + f * (1.0 - 0.5 * f)), 1.0 + f * f * (-2.5 + 1.5 * f),
                        f * (0.5 + f * (2.0 - 1.5 * f)), f * f * (-0.5 + 0.5 * f));
-    vec2 s = vec2(0.0), lo = vec2(1e9), hi = vec2(-1e9);
+    vec4 s = vec4(0.0), lo = vec4(1e9), hi = vec4(-1e9);
     for (int j = 0; j < 4; j++)
         for (int i = 0; i < 4; i++) {
-            vec2 v = old[grid_index(grid_offset(ivec3(i0, int(fp.x)), ivec2(i - 1, j - 1), size), size)];
+            vec4 v = old[grid_index(grid_offset(ivec3(i0, int(fp.x)), ivec2(i - 1, j - 1), size), size)];
             s += w[i].x * w[j].y * v;
             if ((i == 1 || i == 2) && (j == 1 || j == 2))
                 lo = min(lo, v), hi = max(hi, v);
@@ -110,7 +110,7 @@ void main()
     uint i = grid_index(c, size);
     vec3 d = grid_dir(c, size);
     vec3 mid = normalize(d - 0.5 * uUnits * sample_wind(d, uWindN).xyz);
-    vec2 s = carried(normalize(d - uUnits * sample_wind(mid, uWindN).xyz));
+    vec4 s = carried(normalize(d - uUnits * sample_wind(mid, uWindN).xyz));
     vec4 here = place[i];
     float most = exp(here.x), q = s.x, cloud = s.y;
     // In the storm belts air on its way poleward slides up over the colder air
@@ -143,5 +143,10 @@ void main()
     float back = min(cloud, max(most - q, 0.0) * (1.0 - exp(-uDays / 0.6)));
     q += back, cloud -= back;
     cloud *= exp(-uDays / 0.5);   // rained out
-    new_[i] = vec2(q, cloud);
+    // Tops of deep cloud spread ice aloft. It falls out slowly and little of it goes
+    // back to vapour, so the wind has some days to draw it out into streaks,
+    // long after the shower that made it (its life is ours).
+    float ice = s.z * exp(-uDays / 2.5);
+    ice += (1.0 - ice) * (1.0 - exp(-uDays / 0.25 * smooth01(cloud / most / 0.12)));
+    new_[i] = vec4(q, cloud, ice, 0.0);
 }

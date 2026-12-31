@@ -858,6 +858,27 @@ void weather(Device &device)
     std::sort(local.begin(), local.end());
     std::fprintf(stderr, "weather: cloud's spread within 900 km in the storm belts: %.2f sd in the middling place, %.2f in the calmest tenth\n",
                  local[local.size() / 2], local[local.size() / 10]);
+    // ice_trails_from_storms: high cloud is what the wind has carried off deep cloud's
+    // tops: over more of the tropics than the showers are, but none far from all of them.
+    // (It was noise drawn out along the latitudes, wherever the air was damp.)
+    std::vector<float> showers(c0.size());
+    for (std::size_t t = 0; t < c0.size(); t++)
+        showers[t] = one.towers[t * 2] > 0.1f;
+    const std::vector<float> near = box_faces(showers, one.n, 41);   // ~1600 km
+    double wet = 0, icy = 0, area = 0, by[2] = {}, by_area[2] = {};
+    each_texel(one.n, [&](std::size_t t, const Vec3 &d, double w) {
+        const double ice = one.towers[t * 2 + 1];
+        CHECK(ice >= 0 && ice <= 1);
+        if (std::abs(lat_deg(d)) > 20)
+            return;
+        area += w, wet += w * showers[t], icy += w * (ice > 0.1);
+        const int far = near[t] < 1e-4f;
+        by[far] += w * ice, by_area[far] += w;
+    });
+    std::fprintf(stderr, "weather: in the tropics showers over %.2f, ice cloud over %.2f; its mean %.3f near showers, %.3f far from any\n",
+                 wet / area, icy / area, by[0] / by_area[0], by_area[1] > 0 ? by[1] / by_area[1] : 0.0);
+    CHECK(icy > 1.2 * wet);
+    CHECK(by_area[1] == 0 || by[1] / by_area[1] < 0.3 * by[0] / by_area[0]);
     CHECK(local[local.size() / 2] > 0.25);   // 0.15 when one spread, the whole world's, set the scale
     CHECK(one.eddy_ms > 6 && one.eddy_ms < 20);   // Earth's transient eddies ~10 to 15 m/s aloft
     CHECK(std::abs(alike) < 0.3);

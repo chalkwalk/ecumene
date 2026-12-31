@@ -88,7 +88,7 @@ Weather run_weather(Device &device, const WeatherInput &in)
 
     const std::size_t cells = std::size_t(6) * AIR_N * AIR_N;
     Buffer place(device, cells * 16);
-    std::unique_ptr<Buffer> air[2] = {std::make_unique<Buffer>(device, cells * 8), std::make_unique<Buffer>(device, cells * 8)};
+    std::unique_ptr<Buffer> air[2] = {std::make_unique<Buffer>(device, cells * 16), std::make_unique<Buffer>(device, cells * 16)};
     {
         Kernel::Layout l;
         l.read_buffers = 4, l.buffers = 1, l.uniforms = 1;
@@ -103,9 +103,9 @@ Weather run_weather(Device &device, const WeatherInput &in)
         b.uniforms = {{&u, sizeof u}};
         kernel.run_all_faces(b, AIR_N);
         const std::vector<float> p = place.read<float>();
-        std::vector<float> start(cells * 2, 0.0f);
+        std::vector<float> start(cells * 4, 0.0f);
         for (std::size_t t = 0; t < cells; t++)
-            start[t * 2] = 0.6f * std::exp(p[t * 4]);
+            start[t * 4] = 0.6f * std::exp(p[t * 4]);
         air[0]->upload(start);
     }
     Kernel::Layout l;
@@ -155,14 +155,14 @@ Weather run_weather(Device &device, const WeatherInput &in)
     constexpr int BANDS = 45;
     double sum[2][BANDS] = {}, square[2][BANDS] = {}, area[BANDS] = {}, whole_mean[2] = {};
     std::vector<double> where(cells);
-    w.cloud.resize(cells * 2), w.towers.resize(cells);
+    w.cloud.resize(cells * 2), w.towers.resize(cells * 2);
     std::size_t t = 0;
     for (int f = 0; f < 6; f++)
         for (int j = 0; j < AIR_N; j++)
             for (int i = 0; i < AIR_N; i++, t++) {
                 const Vec3 d = cube_texel_direction(f, i, j, AIR_N);
-                const double most = std::exp(p[t * 4]), rh = a[t * 2] / most, cloud = a[t * 2 + 1] / most;
-                w.towers[t] = float(std::sqrt(cloud));
+                const double most = std::exp(p[t * 4]), rh = a[t * 4] / most, cloud = a[t * 4 + 1] / most;
+                w.towers[t * 2] = float(std::sqrt(cloud)), w.towers[t * 2 + 1] = a[t * 4 + 2];
                 w.cloud[t * 2] = float(rh + 1.5 * std::sqrt(cloud)), w.cloud[t * 2 + 1] = float(rh);
                 where[t] = std::clamp((std::asin(std::clamp(d.y, -1.0, 1.0)) / PI + 0.5) * BANDS - 0.5, 0.0, BANDS - 1.001);
                 const double s = cube_texel_solid_angle(i, j, AIR_N);
@@ -217,9 +217,10 @@ Weather run_weather(Device &device, const WeatherInput &in)
             whole += total[t] * total[t], own += eddies[t] * eddies[t];
     const double to_ms = in.radius_km * 1000 / unit_s, count = double(total.size() / 4);
     w.wind_ms = std::sqrt(whole / count) * to_ms, w.eddy_ms = std::sqrt(own / count) * to_ms;
-    w.wind_n = WIND_N, w.wind = eddies;
-    for (float &v : w.wind)
-        v *= float(to_ms);
+    w.wind_n = WIND_N, w.wind = eddies, w.whole_wind = total;
+    for (std::vector<float> *u : {&w.wind, &w.whole_wind})
+        for (float &v : *u)
+            v *= float(to_ms);
     return w;
 }
 

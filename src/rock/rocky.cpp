@@ -2449,7 +2449,9 @@ BakedWorld bake_rocky(Device &device, const RockyDescription &desc, int size, Ro
             int32_t commas;
             float model, rust;
             int32_t air_n;
-            float rain, pad[3];
+            float rain;
+            int32_t wind_n;
+            float pad[2];
         } u = {};
         double rain = 0, area = 0;   // the model's, over the whole world
         for (int k = 0; k < CLIMATE_BANDS; k++) {
@@ -2550,24 +2552,26 @@ BakedWorld bake_rocky(Device &device, const RockyDescription &desc, int size, Ro
             for (int k = 0; k < u.cyclones; k++)
                 wi.cyclones.push_back({{u.cyclone[k][0], u.cyclone[k][1], u.cyclone[k][2]}, u.cyclone[k][3]});
             air = run_weather(device, wi);
-            u.air_n = air.n, u.commas = 0;   // the flow makes its own fronts
+            u.air_n = air.n, u.wind_n = air.wind_n, u.commas = 0;   // the flow makes its own fronts
             st.wind_ms = air.wind_ms, st.eddy_ms = air.eddy_ms;
             report("weather");
         } else {
-            air.cloud.assign(2, 0.0f), air.towers.assign(1, 0.0f);
+            air.cloud.assign(2, 0.0f), air.towers.assign(2, 0.0f), air.whole_wind.assign(4, 0.0f);
         }
         Buffer air_buf(device, air.cloud.size() * sizeof(float));
         air_buf.upload(air.cloud);
         Buffer tower_buf(device, air.towers.size() * sizeof(float));
         tower_buf.upload(air.towers);
+        Buffer wind_buf(device, air.whole_wind.size() * sizeof(float));
+        wind_buf.upload(air.whole_wind);
         Cube clouds(device, n, Format::RGBA32F);
         Kernel::Layout layout;
-        layout.read_buffers = 7;
+        layout.read_buffers = 8;
         layout.written = 1;
         layout.uniforms = 1;
         Kernel kernel(device, "rock_clouds", layout);
         Bindings b;
-        b.read_buffers = {&lattice, &height, &noise, &climate_buf, &cloud_table, &air_buf, &tower_buf};
+        b.read_buffers = {&lattice, &height, &noise, &climate_buf, &cloud_table, &air_buf, &tower_buf, &wind_buf};
         b.written = {&clouds};
         b.uniforms = {{&u, sizeof u}};
         kernel.run_faces(b);

@@ -489,7 +489,9 @@ longest. The ridges' height and the share of pale ground are ours.
   place is goes half by its own surroundings, a storm's reach about it, so each storm's
   arms show against its own clear air. In the tropics' rising belt cloud is the showers' own
   water, not the damp air's: their towers and tops in clumps, with scattered cumulus and mostly clear sea between, as from
-  orbit (VIIRS over the Pacific; test look clouds). Easterly waves bend the rain belt, which stands where the season has
+  orbit (VIIRS over the Pacific; test look clouds). High ice cloud is carried too: deep cloud's tops
+  give it out, it thins away over some days, and its fibres are drawn along the wind that
+  bore it, so it trails from storms and bends round the lows. Easterly waves bend the rain belt, which stands where the season has
   it: the seed's, where none is given. Over open sea under the highs lies low
   cloud, decks and scattered cumulus, still from noise. The world's cloud in all
   follows its mean rain. Tropical cyclones only over sea warmer than 26.5 C at
