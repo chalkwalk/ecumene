@@ -25,7 +25,7 @@ layout(std430, set = 0, binding = 5) readonly buffer Weather { vec2 air[]; };   
 GRID_SAMPLER(air_at, air, vec2)
 layout(std430, set = 0, binding = 6) readonly buffer Towers { vec2 tower[]; };   // its cloud water, the square root: the tropics' showers; the ice cloud carried from them
 GRID_SAMPLER(tower_at, tower, vec2)
-layout(std430, set = 0, binding = 7) readonly buffer Wind { vec4 wind[]; };   // xyz m/s
+layout(std430, set = 0, binding = 7) readonly buffer Wind { vec4 wind[]; };   // xyz m/s; w, on a locked world, its air rising (+) or sinking
 GRID_SAMPLER(wind_at, wind, vec4)
 layout(set = 1, binding = 0, rgba32f) uniform writeonly image2D uCloudsOut;
 layout(set = 2, binding = 1) uniform Clouds {
@@ -38,7 +38,7 @@ layout(set = 2, binding = 1) uniform Clouds {
     float uHadley;    // the Hadley cell's edge, degrees of latitude
     float uShift;     // degrees the rain belt has moved north with the sun
     float uMonsoon;   // the season's monsoon: +1 the north's, -1 the south's, 0 the year's mean
-    float uTidalLock; // 1: sub-stellar convective cloud anvil centered on +x
+    float uTidalLock; // 1: one face to its star, which stands over +x
     int uCyclones;
     float uEddy;      // the size of its weather systems against Earth's, both over their worlds' radii (the deformation radius)
     vec4 uCyclone[4]; // xyz center, w signed angular radius (+N CCW, -S CW)
@@ -74,6 +74,7 @@ float billows(vec3 d, float f)
 // tau / (tau + 13) for water cloud (two-stream, forward-scattering g ~0.85).
 // Its lumps are finer than its shape: cells, streets, billows.
 vec3 g_drawn = vec3(0.0);   // how far the wind has drawn the fine cloud out along the weather's own lines (weather() sets it)
+float g_water = 1.0;   // a cloud's water against a warm place's: cold air has little to give (weather() sets it)
 float cloud_cover(vec3 d, float x)
 {
     if (x < -0.05)
@@ -81,7 +82,7 @@ float cloud_cover(vec3 d, float x)
     float fine = billows(d + g_drawn + vec3(9.1), 19.0);
     float lumps = exp(0.35 * fine);
     x += 0.15 * fine * smooth01((x + 0.05) / 0.2);   // its edges are ragged at every scale too
-    float tau = 64.0 * pow(max(x, 0.0), 1.8) * lumps;
+    float tau = 64.0 * pow(max(x, 0.0), 1.8) * lumps * g_water;
     return tau / (tau + 13.0);
 }
 
@@ -146,18 +147,6 @@ float wound_bands(vec3 d, vec4 storm)
 // Weather cloud's cover at d (texel i).
 float weather(vec3 d, uint i)
 {
-    if (uTidalLock > 0.5) {
-        // Permanent sub-stellar convective cloud anvil & radial outflow bands
-        // over the hot eye (+x), thinning into wispy streaks across the terminator.
-        float ang = acos(clamp(d.x, -1.0, 1.0));   // 0 at sub-stellar point, pi/2 at terminator
-        float eye = exp(-pow(ang / 0.78, 2.0));
-        float ring = 0.35 * exp(-pow((ang - 1.35) / 0.38, 2.0));
-        vec3 q = d + 0.28 * vec3(fbm(d, 2.2, 4, 0.5), fbm(d + vec3(4.1), 2.2, 4, 0.5), fbm(d - vec3(3.7), 2.2, 4, 0.5));
-        float body = fbm(q, 3.0, 6, 0.58);
-        float tufts = fbm(d, 14.0, 3, 0.5) * (0.4 + eye);
-        float share = 0.12 + 0.92 * eye + ring + 0.5 * (uClouds - 0.5);
-        return cloud_cover(d, share - 0.42 + 0.42 * body + 0.14 * tufts);
-    }
     float lat = degrees(asin(clamp(d.y, -1.0, 1.0))), a = abs(lat), H = uHadley;
     vec4 cl = climate[i];
     float moist = flood[i].x;
@@ -168,6 +157,15 @@ float weather(vec3 d, uint i)
     float rising = exp(-pow((lat - uShift) / (0.3 * H), 2.0));
     float tracks = exp(-pow((a - 1.75 * H) / (0.5 * H), 2.0)) * (1.0 - smooth01((1.75 * H - 80.0) / 10.0));
     float highs = exp(-pow((a - 0.8 * H) / (0.35 * H), 2.0));
+    bool locked = uTidalLock > 0.5 && uWindN > 0;
+    float rise = 0.0, warm_sea = 1.0;
+    if (locked) {   // no belts: air rises about noon, as its heat and the spin have it, and sinks slowly everywhere else
+        rise = wind_at(d, uWindN).w;
+        rising = smooth01(rise / 0.45), highs = smooth01(-rise / 0.2);
+        tracks *= 1.0 - rising;
+        g_water = min(exp(0.062 * (model_map(d).x - 280.0)), 1.0);   // 6 % a kelvin, as what its air holds
+        warm_sea = smooth01((d.x + 0.35) / 0.35);   // the night's sea is ice: no low cloud rises off it
+    }
     float share = 0.5 + 0.3 * rising + 0.3 * tracks - 0.16 * highs + 0.8 * (uClouds - 0.6);
     if (uModel > 0.5) {   // the model's rain, its belts and its total (Earth's near the old curve)
         float rain = model_row(lat - uShift, CLIMATE_STEPS).z;
@@ -205,7 +203,7 @@ float weather(vec3 d, uint i)
         // tops, and the damp air between them is mostly clear. (By its damp, as the storm
         // belts' is drawn, the whole rain belt was one broad sheet.) A cyclone's
         // damp air is all rising, and winds into its arms.
-        belt = 1.0 - smooth01((abs(lat - uShift) - 0.6 * H) / (0.5 * H));   // as weather_place.comp's
+        belt = locked ? smooth01((rise + 0.02) / 0.2) : 1.0 - smooth01((abs(lat - uShift) - 0.6 * H) / (0.5 * H));   // as weather_place.comp's
         for (int k = 0; k < uCyclones; k++)
             belt *= 1.0 - exp(-pow(angle_between(d, uCyclone[k].xyz) / (1.2 * abs(uCyclone[k].w)), 4.0));
         x = mix(x, 1.6 * tower_at(torn, uAirN).x * smooth01(uClouds * 2.0) - 0.06 + 0.12 * tufts, belt);
@@ -233,7 +231,7 @@ float weather(vec3 d, uint i)
         // Fair-weather cumulus stands over nearly all of a warm sea, small and
         // scattered, gathered into fields with clearer sea between.
         shallow = mix(shallow, 0.32 * field + 0.26 * cells - 0.03, belt);
-        out_c = 1.0 - (1.0 - out_c) * (1.0 - cloud_cover(d, min(shallow, 0.32) * smooth01(uClouds * 2.0) * open_sea));
+        out_c = 1.0 - (1.0 - out_c) * (1.0 - cloud_cover(d, min(shallow, 0.32) * smooth01(uClouds * 2.0) * open_sea * warm_sea));
         // Where the tropics' land is rained on, the sun warms it and it gives its water back
         // as cumulus over nearly all of it by day: rain forests are twice as cloudy as the
         // sea beside them. By the rain that grows them, as rock_surface.comp has it.
@@ -261,6 +259,7 @@ float weather(vec3 d, uint i)
             threads += 0.28 * seen * fibres_along_wind(d, 80.0, 0.08, 14);
         ice_tau = 3.6 * aloft * exp(threads + 0.45 * billows(d + vec3(5.5), 9.0 / e)) * smooth01(uClouds * 2.0);
     }
+    ice_tau *= g_water;
     float cirrus = ice_tau / (ice_tau + 6.0);   // no edge and no plateau: it thins away
     out_c = 1.0 - (1.0 - out_c) * (1.0 - cirrus);
     // Tropical cyclones: a dense central overcast about a third of the storm's

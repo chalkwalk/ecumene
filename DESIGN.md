@@ -497,8 +497,13 @@ longest. The ridges' height and the share of pale ground are ours.
   cloud, decks and scattered cumulus, still from noise: the weather's seed's, not the ground's. The world's cloud in all
   follows its mean rain. Tropical cyclones only over sea warmer than 26.5 C at
   5-20 degrees, a wind that winds the showers round it (too small for the weather's cells, so its bands are
-  cloud noise carried round by that wind for six hours), with an eye 15-30 km across. Not yet:
-  locked worlds, whose cloud is still set by the distance from noon.
+  cloud noise carried round by that wind for six hours), with an eye 15-30 km across.
+  A locked world has no such belts. The steady wind its noon heat drives is solved first
+  (`src/rock/locked_air.*`: damped shallow water on the turning sphere, heated as its star stands; Matsuno 1966, Gill
+  1980): air rises by day, blows out aloft to the night and sinks there. Showers stand where it rises, and it carries
+  their ice and some of their vapour, besides the eddies and an eastward equator. So a slow spinner has a broad
+  shield of cloud under its star, and a fast one storms, its cloud blown toward evening (Yang et al. 2014); cold night
+  air holds little water, so its cloud is thin (test look locked_clouds). How fast its eddies and equator blow is ours.
 - **Later**: a 2-D model (the user's choice after this one), a runaway or moist
   greenhouse past ~340 K (with the composition stage), and the sea's own
   circulation in place of the gyres' parametrisation.

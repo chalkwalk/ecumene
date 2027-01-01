@@ -17,6 +17,7 @@ layout(local_size_x = 8, local_size_y = 8) in;
 layout(std430, set = 0, binding = 0) readonly buffer Place { vec4 place[]; };   // weather_place.comp
 layout(std430, set = 0, binding = 1) readonly buffer Wind { vec4 wind[]; };     // xyz radians per time unit
 layout(std430, set = 0, binding = 2) readonly buffer Old { vec4 old[]; };       // vapour, cloud water: 1 = what 288 K air holds; ice cloud aloft, 0 to 1
+layout(std430, set = 0, binding = 3) readonly buffer Steady { vec4 steady[]; };   // a locked world's wind aloft from noon, m/s (one cell, still, on any other)
 layout(std430, set = 1, binding = 0) writeonly buffer New { vec4 new_[]; };
 layout(set = 2, binding = 1) uniform Step {
     int uWindN;
@@ -28,10 +29,13 @@ layout(set = 2, binding = 1) uniform Step {
     int uCyclones;
     float uGrown;    // how far those have grown, 0 to 1
     float uMs;       // a metre a second, in radians per time unit
+    float uLocked;   // 1: one face to its star
+    float uSpun;     // how far its spin makes storm belts, 0 to 1 (1 on other worlds)
     vec4 uCyclone[4];   // centre, signed angular radius (+ north)
 };
 
 GRID_SAMPLER(sample_grid, wind, vec4)
+GRID_SAMPLER(sample_steady, steady, vec4)
 
 // The wind, and tropical cyclones' own, too small for its cells: round each
 // some 40 m/s at a quarter of its cloud's radius, with a few inward, which
@@ -111,13 +115,20 @@ void main()
     vec3 d = grid_dir(c, size);
     vec3 mid = normalize(d - 0.5 * uUnits * sample_wind(d, uWindN).xyz);
     vec4 s = carried(normalize(d - uUnits * sample_wind(mid, uWindN).xyz));
+    if (uLocked > 0.5) {
+        // Noon's wind blows out aloft and home along the ground. The ice rides it whole;
+        // the vapour, most of it low, goes out with a little of it (the share is ours).
+        vec3 out_ = uUnits * uMs * sample_steady(d, size).xyz;
+        s.z = carried(normalize(d - uUnits * sample_wind(mid, uWindN).xyz - out_)).z;
+        s.xy = carried(normalize(d - uUnits * sample_wind(mid, uWindN).xyz - 0.3 * out_)).xy;
+    }
     vec4 here = place[i];
     float most = exp(here.x), q = s.x, cloud = s.y;
     // In the storm belts air on its way poleward slides up over the colder air
     // ahead, and lifted it holds less; coming back it sinks and clears: the
     // cloudy warm side of every storm, and its dry slot (the rate is ours).
     float poleward = sign(d.y) * sample_wind(d, uWindN).y / max(sqrt(1.0 - d.y * d.y), 0.1) / uMs;
-    most *= exp(-0.02 * clamp(poleward, -15.0, 15.0) * smooth01((abs(d.y) - 0.35) / 0.25));
+    most *= exp(-0.02 * clamp(poleward, -15.0, 15.0) * smooth01((abs(d.y) - 0.35) / 0.25) * uSpun);
     // Turbulence and showers lift vapour off the sea within days.
     q += max(0.8 * most - q, 0.0) * here.y * (1.0 - exp(-uDays / 6.0));
     q *= exp(-uDays * (1.0 / 25.0 + here.w / 5.0));
@@ -129,6 +140,7 @@ void main()
     float sway = 0.45 * (shifting(d, 0.09 * uCells, 5.0, uSeed + 21u) - 0.5);
     float deep = place[grid_index(grid_texel(normalize(d + vec3(0.0, sway, 0.0)), size), size)].z;
     float gathered = shifting(d * vec3(1.0, 1.4, 1.0), 0.07 * uCells, 8.0, uSeed + 9u);
+    gathered = mix(gathered, 0.5, 0.5 * uLocked);   // noon's air flows in without a pause
     float fires = smooth01((cluster + 0.9 * (gathered - 0.5) + 0.2 * (deep - 1.2) - 0.66) / 0.12) *
                   smooth01((rh - 0.35) / 0.35) * min(deep, 1.0);
     for (int k = 0; k < uCyclones; k++) {   // rising air: a solid core, showers round it

@@ -311,7 +311,10 @@ looking different (`out/review-2026-12-24/REVIEW.md`). In its order, on branch `
       `2026-12-26-clouds-and-dust`: new 5 of 7, the old for Earth and its 10 h
       day, whose fronts low cloud hid; since sharpened, and the total follows the
       rain again. The judge had no real worlds to go by: weak votes)
-- [ ] A locked world's clouds from the flow too
+- [x] A locked world's clouds from the flow too: they were one round patch of noise about noon at any spin. Noon's own
+      wind (`src/rock/locked_air.*`) and the eddies carry them now: a shield on a slow spinner, storms and cloud blown
+      toward evening on a fast one (test look locked_clouds)
+- [ ] A locked world's rain falls by distance from noon alone (`rain_field`, rock_moisture.comp), not where its air rises
 - [ ] Snow on a mountain range at low bake sizes is a ruled zigzag (earth_twin, lon 4.8)
 - [ ] A climate on a map, heat and rain (user's choice, 2026-12-26;
       `docs/superpowers/specs/2026-12-26-climate-map-design.md`):

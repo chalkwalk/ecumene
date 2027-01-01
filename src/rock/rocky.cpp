@@ -25,13 +25,13 @@
 #include "rock/history.hpp"
 #include "rock/state.hpp"
 #include "rock/stamps.hpp"
+#include "rock/locked_air.hpp"
 #include "rock/weather.hpp"
 
 namespace ecumene::rock {
 
 constexpr double SALT_SEA_KM = 0.08;   // the old sea at rock.salt = 1, km over the world
 constexpr double SAME_COASTS = 0.005;     // of the world: two seas whose cover differs by less make one climate
-constexpr double WAVE_M_S = 50;            // the tropics' gravity waves, which spread a locked world's heat
 constexpr double SALT_BURIED_KM = 0.05;    // ground dug or raised by this much shows no salt (a crust is metres thick)
 constexpr double GRANITE_WATER_KM = 0.1;   // water enough, over the world, to make a continent's light crust
 constexpr double FLOWS_SHOW_MYR = 300, FLOWS_FADE_MYR = 100;   // lava shows this long, its darkness fading by this e-fold (weathering)
@@ -2304,7 +2304,7 @@ BakedWorld bake_rocky(Device &device, const RockyDescription &desc, int size, Ro
                float(sea), float(climate), float(tmean), float(hadley), 1, float(LAVA_CRUST_ALBEDO), float(lapse), float(surface_km),
                float(sky.tilt), float(sky.on), float(sky.season), float(sky.shift),
                float(d("tidally_locked") > 0.5 ? 1.0 : 0.0), float(d("star_temp_k")), float(d("salt") * (1 - climate)),
-               float(std::sqrt(WAVE_M_S * d("rotation_h") * 3600 / (4 * PI * R * 1000))),
+               float(wave_reach(R, d("rotation_h"))),
                float(model_on ? 1 : 0), float(season_step),
                float(d("daily_swing_k")), float(model_on ? st.climate_mean_k : 288.0),
                float(d("boiling_k")), 0, float(ICE_LOOK_ALBEDO / 0.95), float(sheet), float(polar_turn), float(d("life")), 1,
@@ -2557,14 +2557,25 @@ BakedWorld bake_rocky(Device &device, const RockyDescription &desc, int size, Ro
             }
         }
         Weather air;
+        const bool locked = d("tidally_locked") > 0.5;
+        if (locked)   // its warmth as the ground has it, for what its air can hold
+            for (int f = 0, t = 0; f < 6; f++)
+                for (int j = 0; j < CLIMATE_MAP_N; j++)
+                    for (int i = 0; i < CLIMATE_MAP_N; i++, t++) {
+                        const Vec3 v = cube_texel_direction(f, i, j, CLIMATE_MAP_N);
+                        const double k = locked_k(tmean, d("atmosphere_bar"), v.x) +
+                                         locked_spun_k(tmean, d("atmosphere_bar"), wave_reach(R, d("rotation_h")), std::asin(std::clamp(v.y, -1.0, 1.0)) * 180 / PI, std::atan2(-v.z, v.x) * 180 / PI);
+                        table[MAP_AT + std::size_t(t) * 4] = table[MAP_AT + std::size_t(t) * 4 + 1] = float(k);
+                    }
         Buffer cloud_table(device, table.size() * sizeof(float));
         cloud_table.upload(table);
-        if (model_on && climate > 0 && d("clouds") > 0 && d("tidally_locked") < 0.5) {
+        if (climate > 0 && d("clouds") > 0) {
             WeatherInput wi;
+            wi.locked = locked, wi.insolation = d("insolation"), wi.bar = d("atmosphere_bar");
             wi.seed = stream(desc.weather_seed.value_or(desc.seed), WEATHER);
             wi.n = n, wi.radius_km = R, wi.rotation_h = d("rotation_h");
             wi.hadley_deg = hadley, wi.shift_deg = sky.shift, wi.monsoon = u.monsoon, wi.season_step = season_step;
-            if (!sky.on) {
+            if (!sky.on && !locked) {
                 // The ground shows the year's mean, but weather is one moment's:
                 // the seed says when, and the rain belt has followed the sun there.
                 Rng when(stream(desc.weather_seed.value_or(desc.seed), WEATHER) + 1);

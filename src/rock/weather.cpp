@@ -8,6 +8,7 @@
 #include "core/cube.hpp"
 #include "flow/flow_model.hpp"
 #include "flow/solver.hpp"
+#include "rock/locked_air.hpp"
 
 namespace ecumene::rock {
 
@@ -47,8 +48,11 @@ Weather run_weather(Device &device, const WeatherInput &in)
     flow::FlowParams fp;
     fp.seed = uint32_t(in.seed ^ (in.seed >> 32));
     double fastest = 0;
+    const double wave = wave_reach(in.radius_km, in.rotation_h), spun = in.locked ? spin_rules(wave) : 1;
     for (int lat = -90; lat <= 90; lat += 3) {
-        const double u = steering_wind(lat - in.shift_deg * 0.5, in.hadley_deg, in.contrast);
+        double u = steering_wind(lat - in.shift_deg * 0.5, in.hadley_deg, in.contrast);
+        if (in.locked)   // no trades: storm belts if it spins fast enough, and an equator the waves from noon drive eastward (Showman and Polvani 2011; its speed is ours)
+            u = spun * std::max(u, 0.0) + (3 + 9 * spun) * std::exp(-std::pow(lat * PI / 180 / std::clamp(1.2 * wave, 0.25, 1.0), 2)) * std::cos(lat * PI / 180);
         fp.jetStops.push_back({float(lat), float(u)});
         fastest = std::max(fastest, std::abs(u));
     }
@@ -58,12 +62,14 @@ Weather run_weather(Device &device, const WeatherInput &in)
     fp.storms = 0, fp.smallVortices = 0;
     fp.eddySize = float(std::clamp(1.2 * in.eddy, 0.5, 4.0));   // cells of the storm tracks, ~1000 km on Earth
     fp.eddyAmp = float(18 / fastest);
+    if (in.locked)   // a slow spinner has no storm belts to make them, and broad ones gather more speed for the same push
+        fp.eddyAmp *= float((0.3 + 0.7 * spun) / std::max(1.0, in.eddy * in.eddy));
     fp.eddyRate = 0.8f;
     fp.eddySizeTail = 0.5f;
     fp.intermittency = 0.5f;
     // Easterly waves in the trades, some 3000 km long on Earth, drifting west
     // with them: they bend the rain belt and draw its cloud out north and south.
-    for (int s = -1; s <= 1; s += 2) {
+    for (int s = -1; s <= 1 && !in.locked; s += 2) {
         const double lat = in.shift_deg + s * 0.3 * in.hadley_deg, turn = 2 * PI * std::cos(lat * PI / 180);
         for (int k = 0; k < 2; k++) {
             const double m = std::max(1.0, std::round(turn / (0.5 * in.eddy) * (k ? 0.6 : 1.0) + (s > 0 ? 1 : 0)));
@@ -87,18 +93,26 @@ Weather run_weather(Device &device, const WeatherInput &in)
     palette.upload(model.paletteTable());
 
     const std::size_t cells = std::size_t(6) * AIR_N * AIR_N;
-    Buffer place(device, cells * 16);
+    Buffer place(device, cells * 16), steady(device, in.locked ? cells * 16 : 16);
+    LockedAir noon;
+    if (in.locked) {
+        noon = locked_air({in.radius_km, in.rotation_h, in.insolation, in.bar}, AIR_N);
+        steady.upload(noon.aloft);
+    } else {
+        steady.upload(std::vector<float>(4, 0.0f));
+    }
     std::unique_ptr<Buffer> air[2] = {std::make_unique<Buffer>(device, cells * 16), std::make_unique<Buffer>(device, cells * 16)};
     {
         Kernel::Layout l;
-        l.read_buffers = 4, l.buffers = 1, l.uniforms = 1;
+        l.read_buffers = 5, l.buffers = 1, l.uniforms = 1;
         Kernel kernel(device, "weather_place", l);
         struct {
             int32_t n;
-            float sea, hadley, shift, monsoon, season_step;
-        } u{in.n, float(in.sea_km), float(in.hadley_deg), float(in.shift_deg), float(in.monsoon), float(in.season_step)};
+            float sea, hadley, shift, monsoon, season_step, locked;   // locked: how fast its air sinks, 5 days being 1
+            float pad = 0;
+        } u{in.n, float(in.sea_km), float(in.hadley_deg), float(in.shift_deg), float(in.monsoon), float(in.season_step), float(in.locked ? 5 * noon.rise_per_day : 0)};
         Bindings b;
-        b.read_buffers = {in.height, in.flood, in.climate, in.table};
+        b.read_buffers = {in.height, in.flood, in.climate, in.table, &steady};
         b.buffers = {&place};
         b.uniforms = {{&u, sizeof u}};
         kernel.run_all_faces(b, AIR_N);
@@ -109,7 +123,7 @@ Weather run_weather(Device &device, const WeatherInput &in)
         air[0]->upload(start);
     }
     Kernel::Layout l;
-    l.read_buffers = 3, l.buffers = 1, l.uniforms = 1;
+    l.read_buffers = 4, l.buffers = 1, l.uniforms = 1;
     Kernel kernel(device, "weather_step", l);
     const int steps = int(DAYS / STEP_DAYS), substeps = std::max(1, int(std::ceil(STEP_DAYS / unit_days / 0.03)));
     int cur = 0;
@@ -130,24 +144,24 @@ Weather run_weather(Device &device, const WeatherInput &in)
             float days, units, time, cells;
             uint32_t seed;
             int32_t cyclones;
-            float grown, ms, pad[3];
+            float grown, ms, locked, spun, pad;
             float cyclone[4][4];
         } u{WIND_N, float(STEP_DAYS), float(STEP_DAYS / unit_days), float(s * STEP_DAYS), float(in.radius_km / 260), fp.seed,
             int32_t(std::min<std::size_t>(in.cyclones.size(), 4)), float(std::clamp((s * STEP_DAYS - (DAYS - CYCLONE_DAYS)) / 2, 0.0, 1.0)),
-            float(unit_s / (in.radius_km * 1000)), {}, {}};
+            float(unit_s / (in.radius_km * 1000)), float(in.locked ? 1 : 0), float(spun), 0, {}};
         for (int k = 0; k < u.cyclones; k++) {
             const auto &c = in.cyclones[std::size_t(k)];
             u.cyclone[k][0] = float(c.c.x), u.cyclone[k][1] = float(c.c.y), u.cyclone[k][2] = float(c.c.z), u.cyclone[k][3] = float(c.radius);
         }
         Bindings b;
-        b.read_buffers = {&place, &solver.wind(), air[cur].get()};
+        b.read_buffers = {&place, &solver.wind(), air[cur].get(), &steady};
         b.buffers = {air[1 - cur].get()};
         b.uniforms = {{&u, sizeof u}};
         kernel.run_all_faces(b, AIR_N);
         cur = 1 - cur;
     }
 
-    // How each place stands against its latitude: the climate says how cloudy
+    // How each place stands against its latitude (on a locked world, its distance from noon): the climate says how cloudy
     // a belt is (rock_clouds.comp), the weather where in it the cloud lies.
     Weather w;
     w.n = AIR_N;
@@ -164,7 +178,7 @@ Weather run_weather(Device &device, const WeatherInput &in)
                 const double most = std::exp(p[t * 4]), rh = a[t * 4] / most, cloud = a[t * 4 + 1] / most;
                 w.towers[t * 2] = float(std::sqrt(cloud)), w.towers[t * 2 + 1] = a[t * 4 + 2];
                 w.cloud[t * 2] = float(rh + 1.5 * std::sqrt(cloud)), w.cloud[t * 2 + 1] = float(rh);
-                where[t] = std::clamp((std::asin(std::clamp(d.y, -1.0, 1.0)) / PI + 0.5) * BANDS - 0.5, 0.0, BANDS - 1.001);
+                where[t] = std::clamp((std::asin(std::clamp(in.locked ? d.x : d.y, -1.0, 1.0)) / PI + 0.5) * BANDS - 0.5, 0.0, BANDS - 1.001);
                 const double s = cube_texel_solid_angle(i, j, AIR_N);
                 const int k = int(where[t] + 0.5);
                 area[k] += s;
@@ -221,6 +235,11 @@ Weather run_weather(Device &device, const WeatherInput &in)
     for (std::vector<float> *u : {&w.wind, &w.whole_wind})
         for (float &v : *u)
             v *= float(to_ms);
+    if (in.locked) {
+        const LockedAir aloft = locked_air({in.radius_km, in.rotation_h, in.insolation, in.bar}, WIND_N);
+        for (t = 0; t < aloft.aloft.size(); t++)
+            w.whole_wind[t] = (t % 4 == 3 ? 0 : w.whole_wind[t]) + aloft.aloft[t];
+    }
     return w;
 }
 

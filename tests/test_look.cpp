@@ -15,6 +15,7 @@
 #include "core/cube.hpp"
 #include "core/gpu.hpp"
 #include "core/world.hpp"
+#include "rock/locked_air.hpp"
 #include "rock/rocky.hpp"
 #include "rock/stamps.hpp"
 #include "rock/weather.hpp"
@@ -1026,6 +1027,82 @@ void cloud_edges(Device &device, const std::string &worlds)
     CHECK(most < 0.02);
 }
 
+// locked_air_follows_gill: heat at noon lifts air there and blows it out aloft, the same every way on a
+// world that hardly turns; the spin keeps it near the equator and its cloud east of noon (Gill 1980).
+void noon_air()
+{
+    const int n = 48;
+    double high_share[2], east_of_noon[2], uneven[2];
+    for (int k = 0; k < 2; k++) {
+        const rock::LockedAir air = rock::locked_air({6800, k ? 2400.0 : 24.0, 0.74, 0.9}, n);
+        double mean = 0, all = 0, rise = 0, high = 0, east = 0, out = 0, round_ = 0;
+        each_texel(n, [&](std::size_t t, const Vec3 &d, double a) {
+            const float *v = &air.aloft[t * 4];
+            CHECK(std::abs(v[0] * d.x + v[1] * d.y + v[2] * d.z) < 1e-3);   // level
+            mean += a * v[3], all += a;
+            if (v[3] > 0)
+                rise += a * v[3], high += a * v[3] * (std::abs(lat_deg(d)) > 35), east += a * v[3] * (-d.z);
+            if (d.x > 0.3 && d.x < 0.9) {   // the wind away from noon, and across that
+                const double s = std::sqrt(1 - d.x * d.x);
+                const double away = (-v[0] * (1 - d.x * d.x) + d.x * (v[1] * d.y + v[2] * d.z)) / s;
+                out += a * away, round_ += a * std::abs(std::sqrt(v[0] * v[0] + v[1] * v[1] + v[2] * v[2]) - std::abs(away));
+            }
+        });
+        CHECK(std::abs(mean / all) < 0.01);   // as much sinks as rises
+        CHECK(out > 0);
+        high_share[k] = high / rise, east_of_noon[k] = east / rise, uneven[k] = round_ / out;
+        std::fprintf(stderr, "noon air: turning in %d days, %.1f m/s at most; %.2f of its rising past 35 degrees, %.2f east of noon; %.2f of its wind not straight out\n",
+                     k ? 100 : 1, air.fastest_ms, high_share[k], east_of_noon[k], uneven[k]);
+        CHECK(air.fastest_ms > 4 && air.fastest_ms < 40);
+    }
+    CHECK(high_share[0] < 0.6 * high_share[1]);
+    CHECK(east_of_noon[0] > 0.02 && std::abs(east_of_noon[1]) < 0.02);
+    CHECK(uneven[1] < 0.5 * uneven[0]);
+}
+
+// locked_clouds_by_spin: under its star a slow spinner has a thick shield of cloud, a fast one less, its
+// cloud blown toward evening; cold night air has little to make cloud of (Yang et al. 2014, whose models
+// turn back far more light the slower they turn); and the weather's seed moves it all.
+void locked_clouds(Device &device, const std::string &worlds)
+{
+    World w = load_world(worlds + "/twins/earth_twin.toml");
+    w.numbers["composition.water"] = 6;
+    rock::RockyDescription d = rocky_description(w);
+    d.values["tidally_locked"] = 1, d.values["insolation"] = 0.8, d.values["clouds"] = 0.55;
+    d.values["erosion"] = 0, d.values["continents"] = 0;
+    const int n = 64;
+    double noon[3], night[3], day[3];
+    std::vector<double> seeds[2];
+    for (int k = 0; k < 4; k++) {   // 1, 6 and 40 days; then 40 again in another weather
+        const double days[] = {1, 6, 40, 40};
+        const double size[] = {1, 2.5, 2.5, 2.5};
+        d.values["rotation_h"] = days[k] * 24, d.values["eddy"] = size[k];
+        d.weather_seed = k == 3 ? 99 : 7;
+        rock::RockyStats st;
+        const BakedWorld b = rock::bake_rocky(device, d, n, &st);
+        double c[3] = {}, a[3] = {};
+        each_texel(n, [&](std::size_t t, const Vec3 &v, double area) {
+            const double cover = b.clouds[t * 4 + 3];
+            const bool in[3] = {v.x > 0.87, v.x < -0.5, v.x > 0.5};
+            for (int z = 0; z < 3; z++)
+                c[z] += area * cover * in[z], a[z] += area * in[z];
+            if (k >= 2 && v.x > 0)
+                seeds[k - 2].push_back(cover);
+        });
+        std::fprintf(stderr, "locked clouds: turning in %.0f days, %.2f covered near noon, %.2f by day, %.2f by night; eddies %.1f m/s\n", days[k], c[0] / a[0],
+                     c[2] / a[2], c[1] / a[1], st.eddy_ms);
+        CHECK(st.eddy_ms > 1 && st.eddy_ms < 22);
+        if (k < 3)
+            noon[k] = c[0] / a[0], night[k] = c[1] / a[1], day[k] = c[2] / a[2];
+    }
+    for (int k = 0; k < 3; k++)
+        CHECK(day[k] > 1.5 * night[k]);
+    CHECK(noon[2] > 1.3 * noon[0] && noon[2] > 0.5);
+    const double alike = correlation(seeds[0], seeds[1]);
+    std::fprintf(stderr, "locked clouds: two seeds' days alike %.2f\n", alike);
+    CHECK(alike < 0.8);
+}
+
 // ice_ages_leave_lakes: hollows their glaciers dug hold water, mostly in the
 // cold, and too little of the world for any but the largest to show at this size.
 World cool_world(double sun, double tilt, double water, uint32_t seed, double radius_km, double hours)
@@ -1606,6 +1683,8 @@ int main(int argc, char **argv)
         frozen_sea(*device, worlds);
     if (on("cloud_edges"))
         cloud_edges(*device, worlds);
+    if (on("locked_clouds"))
+        noon_air(), locked_clouds(*device, worlds);
     if (on("weather_seed"))
         weather_seed(*device, worlds);
     if (on("weather"))

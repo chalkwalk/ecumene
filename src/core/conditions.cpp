@@ -166,6 +166,18 @@ double locked_k(double mean_k, double bar, double mu, double disc)
     return under_air + (bare - under_air) * thin;
 }
 
+double locked_spun_k(double mean_k, double bar, double wave, double lat_deg, double east_deg)
+{
+    auto smooth01 = [](double x) {
+        x = std::clamp(x, 0.0, 1.0);
+        return x * x * (3 - 2 * x);
+    };
+    const double lat = lat_deg * M_PI / 180, hot = smooth01((mean_k - 350) / 300);
+    const double tongue = std::exp(-lat * lat / (wave * wave) - std::pow((east_deg - 70) / 50, 2));
+    const double lobes = std::exp(-std::pow((std::abs(lat) - 1.2 * wave) / (0.6 * wave), 2) - std::pow((east_deg + 60) / 40, 2));
+    return (0.0556 + 0.0044 * hot) * mean_k * (1 - smooth01((wave - 0.6) / 0.6)) * smooth01(bar / 0.15) * (tongue + 0.8 * lobes - 0.25) / (1 + 0.02 / std::max(bar, 1e-9));
+}
+
 double surface_k(const World &world, const Conditions &c, double lat_deg)
 {
     const double h = hadley_edge_deg(spin(world).rotation_h, physical(world, "star.insolation"));

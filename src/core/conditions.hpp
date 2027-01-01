@@ -23,6 +23,9 @@ double lock_chance(double year_days, bool giant);
 // spin's waves and height.
 // star_disc: the star's radius over its distance, whose edge softens a bare world's sunset.
 double locked_k(double mean_k, double atmosphere_bar, double mu, double star_disc = 0.0047);
+// What the spin adds to it at a place, the noon point at longitude 0 (degrees, + east): a warm tongue east of noon
+// along the equator and a lobe either side west of it, `wave` radians the waves' reach (rock_surface.comp's `spun`).
+double locked_spun_k(double mean_k, double atmosphere_bar, double wave, double lat_deg, double east_deg);
 // The surface's conditions, which every pass reads: what the light, the air,
 // the day and the year make of the ground.
 struct Conditions {

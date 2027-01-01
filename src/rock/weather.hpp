@@ -21,6 +21,8 @@ struct WeatherInput {
     double eddy = 1;           // its weather systems' size over its radius, Earth's 1
     double contrast = 1;       // equator to pole, over Earth's: what drives the westerlies
     double sea_km = 0;
+    bool locked = false;       // one face to its star, which stands over +x: its big wind is the one noon's heat drives (locked_air.hpp)
+    double insolation = 1, bar = 1;
     struct Cyclone {
         Vec3 c;
         double radius = 0;     // of its cloud, radians; + north of the equator, - south
@@ -39,7 +41,7 @@ struct Weather {
     std::vector<float> towers;
     int wind_n = 0;
     std::vector<float> wind;   // four a cell of wind_n: xyz the eddies' wind, m/s
-    std::vector<float> whole_wind;   // the same, the steering wind with it
+    std::vector<float> whole_wind;   // the same, the steering wind with it, as it blows aloft; w, on a locked world, the air rising or sinking (LockedAir::aloft)
     double wind_ms = 0, eddy_ms = 0;   // rms of the whole wind and of the eddies'
 };
 
