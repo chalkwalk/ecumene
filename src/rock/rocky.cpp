@@ -2595,7 +2595,10 @@ BakedWorld bake_rocky(Device &device, const RockyDescription &desc, int size, Ro
         layout.uniforms = 1;
         Kernel kernel(device, "rock_clouds", layout);
         Bindings b;
-        b.read_buffers = {&lattice, &height, &noise, &climate_buf, &cloud_table, &air_buf, &tower_buf, &wind_buf};
+        // The clouds' own noise is the weather's, not the ground's: another weather seed moves all of them.
+        Buffer cloud_lattice(device, std::size_t(LATTICE) * LATTICE * LATTICE * sizeof(float));
+        cloud_lattice.upload(make_lattice(desc.weather_seed.value_or(desc.seed)));
+        b.read_buffers = {&cloud_lattice, &height, &noise, &climate_buf, &cloud_table, &air_buf, &tower_buf, &wind_buf};
         b.written = {&clouds};
         b.uniforms = {{&u, sizeof u}};
         kernel.run_faces(b);

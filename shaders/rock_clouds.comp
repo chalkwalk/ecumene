@@ -242,7 +242,8 @@ float weather(vec3 d, uint i)
         float forest = belt * smooth01((falls - 0.4) / 0.5) * (1.0 - sea);
         if (forest > 0.0) {   // toward dry land the clouds grow fewer, not fainter; the weather gathers them
             float coast = smooth01(sea_around(d) / 0.6);   // the sea's cooler air keeps them down
-            float raised = 0.34 * field + 0.36 * cells + 0.08 * now.y - 0.24 + 0.42 * forest - 0.14 * coast;
+            float raised = 0.34 * field + 0.36 * cells + 0.08 * now.y - 0.24 + 0.42 * forest - 0.14 * coast
+                         - 1.2 * (1.0 - smooth01(forest / 0.3));   // the last of them gone before the belt's edge, not cut off there
             out_c = 1.0 - (1.0 - out_c) * (1.0 - cloud_cover(d, min(raised, 0.42) * smooth01(uClouds * 2.0)));
         }
     }

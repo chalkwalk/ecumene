@@ -494,7 +494,7 @@ longest. The ridges' height and the share of pale ground are ours.
   bore it, so it trails from storms and bends round the lows. Wet tropical land raises
   cumulus over nearly all of it, twice the sea's cloud. Easterly waves bend the rain belt, which stands where the season has
   it: the seed's, where none is given. Over open sea under the highs lies low
-  cloud, decks and scattered cumulus, still from noise. The world's cloud in all
+  cloud, decks and scattered cumulus, still from noise: the weather's seed's, not the ground's. The world's cloud in all
   follows its mean rain. Tropical cyclones only over sea warmer than 26.5 C at
   5-20 degrees, a wind that winds the showers round it (too small for the weather's cells, so its bands are
   cloud noise carried round by that wind for six hours), with an eye 15-30 km across. Not yet:

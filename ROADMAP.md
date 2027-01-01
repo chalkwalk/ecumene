@@ -76,7 +76,10 @@ photographs: real ones for real bodies, Nano Banana's for invented ones. Researc
 - [x] A world's tropical cyclones lay elsewhere at another bake size, drawn from a list of its warm sea texels: they are
   drawn on the globe now, over open sea. Most of the sea had been taken for land, by the rounding of its level; now that
   it counts, one storm to 5e7 km2 of it, as Earth has (test rocky_cyclones)
-- [ ] Low cloud over the highs lies in the same places whatever the weather's seed
+- [x] Low cloud over the highs lay in the same places whatever the weather's seed, its noise the ground's: the clouds'
+  noise is drawn from the weather's seed now (places there alike by 0.05 from seed to seed, 0.57 before; test look weather_seed)
+- [x] Cumulus over land was cut off dead straight at the rain belt's edge where the noise ran high: it thins out before
+  it (test look cloud_edges)
 - [x] Chequered false islands in shallow seas on maps finer than 256: land and deep floor were put back by one mean
   (test landscape coasts_hold)
 - [x] Sea ice breaks into floes along its edge (Gemini 21; test look floes)

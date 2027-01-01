@@ -951,6 +951,81 @@ void clouds(Device &device, const std::string &worlds)
     CHECK(apart[1] / apart[0] > 1.3 && apart[1] / apart[0] < 1.9);
 }
 
+// low_cloud_follows_the_weather: another weather seed moves all a world's cloud, the low cloud
+// under the highs too, and none of its ground. Places there, each against its latitude's
+// mean, are hardly more alike than chance; what likeness is left is the coasts' and the cold currents'.
+void weather_seed(Device &device, const std::string &worlds)
+{
+    const int n = 128, seeds = 2, rows = 30;   // two: a minute each, nearly all of it the same ground
+    std::vector<BakedWorld> b;
+    for (int k = 0; k < seeds; k++) {
+        World w = load_world(worlds + "/twins/earth_twin.toml");
+        w.numbers["seeds.weather"] = 101 + k;
+        b.push_back(bake_world(device, w, n, BakeOptions{}));
+        CHECK(b.back().height == b[0].height);
+    }
+    std::vector<std::vector<double>> off(seeds);   // each place's cloud against its latitude's
+    for (int k = 0; k < seeds; k++) {
+        std::vector<double> mean(rows), count(rows);
+        for (int pass = 0; pass < 2; pass++)
+            each_texel(n, [&](std::size_t t, const Vec3 &d, double) {
+                const double lat = lat_deg(d);
+                if (std::abs(lat) < 18 || std::abs(lat) >= 33 || b[0].height[t * 4] > b[0].sea_level_m + 1)
+                    return;
+                const int row = int(std::abs(lat) - 18) + (lat < 0 ? 15 : 0);
+                if (pass == 0)
+                    mean[std::size_t(row)] += b[std::size_t(k)].clouds[t * 4 + 3], count[std::size_t(row)]++;
+                else
+                    off[std::size_t(k)].push_back(b[std::size_t(k)].clouds[t * 4 + 3] - mean[std::size_t(row)] / count[std::size_t(row)]);
+            });
+    }
+    double alike = 0;
+    int pairs = 0;
+    for (int i = 0; i < seeds; i++)
+        for (int j = i + 1; j < seeds; j++, pairs++) {
+            double ij = 0, ii = 0, jj = 0;
+            for (std::size_t t = 0; t < off[std::size_t(i)].size(); t++) {
+                const double x = off[std::size_t(i)][t], y = off[std::size_t(j)][t];
+                ij += x * y, ii += x * x, jj += y * y;
+            }
+            alike += ij / std::sqrt(ii * jj);
+        }
+    alike /= pairs;
+    std::fprintf(stderr, "weather seed: cloud over the highs' sea alike by %.2f from one seed to another\n", alike);
+    CHECK(alike < 0.15);
+}
+
+// no_cloud_ends_on_a_parallel: nowhere does thick cloud over land give way to clear sky all along
+// one latitude. (Cumulus over the rain forests did at the rain belt's edge, 27 south in this weather.)
+void cloud_edges(Device &device, const std::string &worlds)
+{
+    const int n = 512, across = 4 * n, rows = 120 * n / 90;   // rows a texel apart, 60 south to 60 north
+    World w = load_world(worlds + "/twins/earth_twin.toml");
+    w.numbers["seeds.weather"] = 102;
+    const BakedWorld b = bake_world(device, w, n, BakeOptions{});
+    const auto texel = [&](int row, int i) {
+        const double lat = (row * 90.0 / n - 60) * M_PI / 180, lon = (i + 0.5) * 2 * M_PI / across;
+        const FacePoint p = cube_face_point(Vec3{std::cos(lat) * std::cos(lon), std::sin(lat), std::cos(lat) * std::sin(lon)});
+        const int x = std::clamp(int((p.a * 0.5 + 0.5) * n), 0, n - 1), y = std::clamp(int((p.b * 0.5 + 0.5) * n), 0, n - 1);
+        return (std::size_t(p.face) * std::size_t(n) + std::size_t(y)) * std::size_t(n) + std::size_t(x);
+    };
+    double most = 0, at = 0;
+    for (int row = 0; row + 2 < rows; row++) {
+        int ends = 0;   // going north, less those going south
+        for (int i = 0; i < across; i++) {
+            const std::size_t south = texel(row, i), north = texel(row + 2, i);
+            if (std::min(b.height[south * 4], b.height[north * 4]) < b.sea_level_m + 1)
+                continue;
+            const float s = b.clouds[south * 4 + 3], t = b.clouds[north * 4 + 3];
+            ends += s > 0.2f && t < 0.03f ? 1 : t > 0.2f && s < 0.03f ? -1 : 0;
+        }
+        if (std::abs(ends) > most * across)
+            most = std::abs(ends) / double(across), at = (row + 1) * 90.0 / n - 60;
+    }
+    std::fprintf(stderr, "cloud edges: thick cloud over land ends together along %.4f of a parallel at most, at %.1f\n", most, at);
+    CHECK(most < 0.02);
+}
+
 // ice_ages_leave_lakes: hollows their glaciers dug hold water, mostly in the
 // cold, and too little of the world for any but the largest to show at this size.
 World cool_world(double sun, double tilt, double water, uint32_t seed, double radius_km, double hours)
@@ -1529,6 +1604,10 @@ int main(int argc, char **argv)
         floes(*device, worlds);
     if (on("frozen_sea"))
         frozen_sea(*device, worlds);
+    if (on("cloud_edges"))
+        cloud_edges(*device, worlds);
+    if (on("weather_seed"))
+        weather_seed(*device, worlds);
     if (on("weather"))
         weather(*device);
     if (on("clouds"))
