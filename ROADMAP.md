@@ -73,8 +73,9 @@ photographs: real ones for real bodies, Nano Banana's for invented ones. Researc
   raises cumulus over nearly all of it (about 0.3 covered, 0.14 before; VIIRS 0.37 over four forests; test look clouds)
 - [x] Tropical cyclones were neat discs with a pinhole eye, too small for the weather's cells: their own wind now winds
   their showers into bands, clear air wound in between (test rocky_cyclones)
-- [ ] A world's tropical cyclones lie elsewhere, and may be more or fewer, at another bake size: they are drawn from a list
-  of warm sea texels, whose length is the size's (Earth twin: one at 512, two at 1024)
+- [x] A world's tropical cyclones lay elsewhere at another bake size, drawn from a list of its warm sea texels: they are
+  drawn on the globe now, over open sea. Most of the sea had been taken for land, by the rounding of its level; now that
+  it counts, one storm to 5e7 km2 of it, as Earth has (test rocky_cyclones)
 - [ ] Low cloud over the highs lies in the same places whatever the weather's seed
 - [x] Chequered false islands in shallow seas on maps finer than 256: land and deep floor were put back by one mean
   (test landscape coasts_hold)

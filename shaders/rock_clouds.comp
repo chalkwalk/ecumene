@@ -211,14 +211,15 @@ float weather(vec3 d, uint i)
         x = mix(x, 1.6 * tower_at(torn, uAirN).x * smooth01(uClouds * 2.0) - 0.06 + 0.12 * tufts, belt);
     }
     for (int k = 0; k < uCyclones && uAirN > 0; k++) {
-        // A tropical cyclone, too small for the weather's cells: a solid core, and
+        // A tropical cyclone, too small for the weather's cells: a solid core, as deep as
+        // cloud gets (so no thin patch of the noise shows the sea through it), and
         // round it showers its wind has wound into bands, clear air wound in between.
         float R = abs(uCyclone[k].w), far = angle_between(d, uCyclone[k].xyz) / R, own = exp(-pow(far / 1.15, 6.0));
         if (own < 0.01)
             continue;
         float bands = wound_bands(d, uCyclone[k]);
         float core = exp(-pow(far / 0.36, 3.0)), showers = exp(-pow(far / 0.9, 3.0));
-        x = mix(x, 0.75 * core + showers * (1.0 - core) * (0.12 + 0.55 * bands + 0.08 * now.x) - 0.06 * (1.0 - core), own);
+        x = mix(x, 1.1 * core + showers * (1.0 - core) * (0.12 + 0.55 * bands + 0.08 * now.x) - 0.06 * (1.0 - core), own);
         g_drawn = mix(g_drawn, unwound(d, uCyclone[k], 0.4) - d, own);
     }
     float out_c = cloud_cover(d, x);

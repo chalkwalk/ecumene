@@ -229,7 +229,7 @@ class Rng {
     uint64_t s_;
 };
 
-enum Stream : uint64_t { POLE = 1, LATTICE_STREAM, CRATER_SHELL, RAY_STREAM, SHIELDS_UNUSED, RIFT_UNUSED, VALLEYS, CALDERAS, LINEAE, CLOUDS, LAVA_FLOWS, WEATHER, WORN_GROUND, SEA_ICE };
+enum Stream : uint64_t { POLE = 1, LATTICE_STREAM, CRATER_SHELL, RAY_STREAM, SHIELDS_UNUSED, RIFT_UNUSED, VALLEYS, CALDERAS, LINEAE, CLOUDS, LAVA_FLOWS, WEATHER, WORN_GROUND, SEA_ICE, CYCLONES };
 
 uint64_t stream(uint32_t seed, uint64_t purpose, uint64_t index = 0)
 {
@@ -2486,30 +2486,53 @@ BakedWorld bake_rocky(Device &device, const RockyDescription &desc, int size, Ro
             // Tropical cyclones (Gray 1968; Emanuel 1986): over sea warmer than
             // 26.5 C in its warm season, 5 to 20 degrees from the equator,
             // more with more warm sea; cloud 300 to 600 km in radius, eyes 15 to 30 km.
-            std::vector<Vec3> sites;
+            const float water = float(sea * 1000.0) + 0.5f;   // the sea stands at its level, give or take its rounding
+            const auto warm_sea = [&](const Vec3 &dir, std::size_t t) {
+                const double lat = std::asin(std::clamp(dir.y, -1.0, 1.0)) * 180 / PI;
+                const auto b = std::size_t(std::clamp(int((lat + 90) / 180 * CLIMATE_BANDS), 0, CLIMATE_BANDS - 1));
+                return std::abs(lat) >= 5 && std::abs(lat) <= 20 && out.height[t * 4] <= water &&
+                       table[(b * TABLE_ROWS + CLIMATE_STEPS + 1) * 4] > 299.65f;
+            };
             double warm_km2 = 0;
             for (int f = 0, t = 0; f < 6; f++)
                 for (int j = 0; j < n; j++)
-                    for (int i = 0; i < n; i++, t++) {
-                        const Vec3 dir = cube_texel_direction(f, i, j, n);
-                        const double lat = std::asin(std::clamp(dir.y, -1.0, 1.0)) * 180 / PI;
-                        if (std::abs(lat) < 5 || std::abs(lat) > 20 || out.height[std::size_t(t) * 4] > float(sea * 1000.0))
-                            continue;
-                        const auto b = std::size_t(std::clamp(int((lat + 90) / 180 * CLIMATE_BANDS), 0, CLIMATE_BANDS - 1));
-                        if (table[(b * TABLE_ROWS + CLIMATE_STEPS + 1) * 4] <= 299.65f)
-                            continue;
-                        sites.push_back(dir);
-                        warm_km2 += cube_texel_solid_angle(i, j, n) * R * R;
-                    }
-            const int want = sites.empty() ? 0 : std::clamp(int(std::lround(warm_km2 / 2.5e7)), 1, 4);
-            for (int tries = 0; tries < 200 && u.cyclones < want; tries++) {
-                const Vec3 c = sites[std::size_t(rng.uniform(0.0, double(sites.size()) - 1e-9))];
+                    for (int i = 0; i < n; i++, t++)
+                        if (warm_sea(cube_texel_direction(f, i, j, n), std::size_t(t)))
+                            warm_km2 += cube_texel_solid_angle(i, j, n) * R * R;
+            const auto texel = [&](const Vec3 &dir) {
+                const FacePoint p = cube_face_point(dir);
+                const auto at = [&](double x) { return std::size_t(std::clamp(int((x * 0.5 + 0.5) * n), 0, n - 1)); };
+                return (std::size_t(p.face) * std::size_t(n) + at(p.b)) * std::size_t(n) + at(p.a);
+            };
+            const auto open_sea = [&](const Vec3 &c) {   // and 200 km about: no storm is born in a bay or a lake
+                const double level = std::hypot(c.x, c.z);
+                const Vec3 east{c.z / level, 0, -c.x / level};
+                const Vec3 north{c.y * east.z - c.z * east.y, c.z * east.x - c.x * east.z, c.x * east.y - c.y * east.x};
+                for (int k = 0; k < 8; k++) {
+                    const double x = 200 / R * std::cos(k * PI / 4), y = 200 / R * std::sin(k * PI / 4);
+                    if (out.height[texel({c.x + x * east.x + y * north.x, c.y + x * east.y + y * north.y, c.z + x * east.z + y * north.z}) * 4] > water)
+                        return false;
+                }
+                return true;
+            };
+            // One to 5e7 km2: Earth has some 85 a year, a week each, so one or two at a time, over about 7e7.
+            // Places drawn on the globe, not from the map's texels, and as many draws for one
+            // refused as for one kept: so the storms are the same at every size of map.
+            Rng born(stream(desc.weather_seed.value_or(desc.seed), CYCLONES));
+            const int want = warm_km2 > 0 ? std::clamp(int(std::lround(warm_km2 / 5e7)), 1, 4) : 0;
+            const double low = std::sin(5 * PI / 180), high = std::sin(20 * PI / 180);
+            for (int tries = 0; tries < 2000 && u.cyclones < want; tries++) {
+                const double lon = born.uniform(0.0, 2 * PI), up = born.uniform(-1.0, 1.0);
+                const double radius_km = born.uniform(300, 600), eye_km = born.uniform(15, 30);
+                const double y = (up < 0 ? -1 : 1) * (low + (high - low) * std::abs(up)), across = std::sqrt(1 - y * y);
+                const Vec3 c{across * std::cos(lon), y, across * std::sin(lon)};
+                if (!warm_sea(c, texel(c)) || !open_sea(c))
+                    continue;
                 bool far = true;
                 for (int j = 0; j < u.cyclones; j++)
                     far = far && angle_between(c, Vec3{u.cyclone[j][0], u.cyclone[j][1], u.cyclone[j][2]}) > 2500 / R;
                 if (!far)
                     continue;
-                const double radius_km = rng.uniform(300, 600), eye_km = rng.uniform(15, 30);
                 const int idx = u.cyclones++;
                 u.cyclone[idx][0] = float(c.x), u.cyclone[idx][1] = float(c.y), u.cyclone[idx][2] = float(c.z);
                 u.cyclone[idx][3] = float((c.y >= 0 ? 1 : -1) * radius_km / R);

@@ -699,9 +699,30 @@ void storm_tests(Device &device, const std::string &worlds)
 // A tropical cyclone's cloud, at a size too coarse for its bands and at one that shows them.
 void cyclone_tests(Device &device, const std::string &worlds)
 {
+    // cyclones_stay_put: a world's storms are in the same places, as big, at any size. A coast
+    // may move by a texel and take one storm or add one, so all but one of them.
+    std::vector<rock::RockyStats> sizes(3);
+    for (int k = 0; k < 2; k++)
+        rock::bake_rocky(device, earth_at(worlds, 1.0), 128 << k, &sizes[std::size_t(k)]);
+    const auto shared = [](const rock::RockyStats &a, const rock::RockyStats &b) {
+        int same = 0;
+        for (std::size_t i = 0; i < a.cyclone_at.size(); i++)
+            for (std::size_t j = 0; j < b.cyclone_at.size(); j++)
+                same += std::hypot(a.cyclone_at[i].x - b.cyclone_at[j].x, a.cyclone_at[i].y - b.cyclone_at[j].y, a.cyclone_at[i].z - b.cyclone_at[j].z) < 1e-6 && std::abs(a.cyclone_radius[i] - b.cyclone_radius[j]) < 1e-6;
+        return same;
+    };
+    const auto stay = [&](const char *what, const rock::RockyStats &a, const rock::RockyStats &b) {
+        const int most = std::max(a.cyclones, b.cyclones), same = shared(a, b);
+        std::fprintf(stderr, "cyclones: %s, %d and %d storms, %d the same\n", what, a.cyclones, b.cyclones, same);
+        CHECK(same >= 1 && same >= most - 1);
+    };
+    stay("at 128 and 256", sizes[0], sizes[1]);
     for (int n : {512, 1024}) {
-        rock::RockyStats st;
+        rock::RockyStats &st = n == 512 ? sizes[2] : sizes[0];
+        const rock::RockyStats before = n == 512 ? sizes[1] : sizes[2];
+        st = {};
         const BakedWorld b = rock::bake_rocky(device, earth_at(worlds, 1.0), n, &st);
+        stay(n == 512 ? "at 256 and 512" : "at 512 and 1024", before, st);
         const auto turned = [](double far) {   // as rock_clouds.comp's unwound()
             const double x = std::max(far / 0.25, 0.05);
             return 6.9 * 2 / (1 + x * x) * std::exp(-x * x / 60);
