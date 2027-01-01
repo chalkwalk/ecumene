@@ -311,6 +311,10 @@ looking different (`out/review-2026-12-24/REVIEW.md`). In its order, on branch `
       `2026-12-26-clouds-and-dust`: new 5 of 7, the old for Earth and its 10 h
       day, whose fronts low cloud hid; since sharpened, and the total follows the
       rain again. The judge had no real worlds to go by: weak votes)
+- [x] Since the tropics' sheet was broken up, cloud was tufts strewn evenly, with no rain band, and the storm belts
+      never had fronts (the user's eye, 2027-01-01; then VIIRS beside it). Long waves, fronts and a narrow meeting of
+      the trades: how banded, tropics 0.28 to 0.38 (Earth 0.40), storm belts 0.39 to 0.43 (Earth 0.50)
+- [ ] Cloud still varies less than Earth's under 80 km, and the subtropics' low decks are a little few (0.14 to 0.19)
 - [x] A locked world's clouds from the flow too: they were one round patch of noise about noon at any spin. Noon's own
       wind (`src/rock/locked_air.*`) and the eddies carry them now: a shield on a slow spinner, storms and cloud blown
       toward evening on a fast one (test look locked_clouds)

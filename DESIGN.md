@@ -498,6 +498,10 @@ longest. The ridges' height and the share of pale ground are ours.
   follows its mean rain. Tropical cyclones only over sea warmer than 26.5 C at
   5-20 degrees, a wind that winds the showers round it (too small for the weather's cells, so its bands are
   cloud noise carried round by that wind for six hours), with an eye 15-30 km across.
+  Cloud gathers into long bands, as Earth's does (VIIRS; test look cloud_systems). Waves thousands of km long run
+  along the storm belts; the wind carries the air's warmth as well as its vapour, and where that squeezes warm and cold together
+  the warm air rises all along the line: a front. In the tropics showers stand where both sides' trades meet, a line
+  some 10 degrees across over the sea, broader over land. How much a front's lift wrings out is ours.
   A locked world has no such belts. The steady wind its noon heat drives is solved first
   (`src/rock/locked_air.*`: damped shallow water on the turning sphere, heated as its star stands; Matsuno 1966, Gill
   1980): air rises by day, blows out aloft to the night and sinks there. Showers stand where it rises, and it carries

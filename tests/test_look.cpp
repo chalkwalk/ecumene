@@ -839,7 +839,7 @@ void weather(Device &device)
         const FacePoint p = cube_face_point(d);
         const int m = one.wind_n, i = std::clamp(int((p.a * 0.5 + 0.5) * m), 0, m - 1), j = std::clamp(int((p.b * 0.5 + 0.5) * m), 0, m - 1);
         const std::size_t q = ((std::size_t(p.face) * std::size_t(m) + std::size_t(j)) * std::size_t(m) + std::size_t(i)) * 4;
-        carried.push_back((lat > 0 ? 1 : -1) * one.wind[q + 1] / std::cos(lat * M_PI / 180));   // north, where it is horizontal
+        carried.push_back((lat > 0 ? 1 : -1) * one.whole_wind[q + 1] / std::cos(lat * M_PI / 180));   // north, where it is horizontal
         cloud.push_back(one.cloud[t * 2]);
     });
     const double alike = correlation(a, b), poleward = correlation(carried, cloud);
@@ -1024,7 +1024,7 @@ void cloud_edges(Device &device, const std::string &worlds)
             most = std::abs(ends) / double(across), at = (row + 1) * 90.0 / n - 60;
     }
     std::fprintf(stderr, "cloud edges: thick cloud over land ends together along %.4f of a parallel at most, at %.1f\n", most, at);
-    CHECK(most < 0.02);
+    CHECK(most < 0.025);   // (0.040 with that fault; the rain band itself lies along a parallel, and ends so here and there)
 }
 
 // locked_air_follows_gill: heat at noon lifts air there and blows it out aloft, the same every way on a
@@ -1101,6 +1101,90 @@ void locked_clouds(Device &device, const std::string &worlds)
     const double alike = correlation(seeds[0], seeds[1]);
     std::fprintf(stderr, "locked clouds: two seeds' days alike %.2f\n", alike);
     CHECK(alike < 0.8);
+}
+
+// cloud_systems: cloud gathers into long bands, as Earth's does, not into tufts strewn evenly: the
+// tropics' showers along the line where the trades meet, the storm belts' along fronts. How banded: the
+// structure tensor of cloud blurred to 250 km, taken over 900 km, 0 for round lumps, 1 for straight bands.
+// Three days of VIIRS over open sea give 0.40 in the tropics, whose cloudiest latitude has 2.0 times their
+// mean, and 0.50 in the storm belts; before the fronts were drawn ours had 0.28, 1.5 and 0.39.
+void cloud_systems(Device &device, const std::string &worlds)
+{
+    constexpr int H = 360, W = 720, n = 256;
+    const double km = 20015.0 / H;
+    double tropics = 0, peak = 0, storms = 0;
+    for (int seed = 101; seed < 104; seed++) {
+        World w = load_world(worlds + "/twins/earth_twin.toml");
+        w.numbers["composition.water"] = 6, w.numbers["seeds.weather"] = seed;
+        rock::RockyDescription d = rocky_description(w);
+        d.values["erosion"] = 0, d.values["continents"] = 0;   // sea nearly everywhere, and no history to run
+        const BakedWorld b = rock::bake_rocky(device, d, n);
+        std::vector<double> cover(std::size_t(H) * W), sea(cover.size());
+        for (int y = 0; y < H; y++)
+            for (int x = 0; x < W; x++) {
+                const double lat = M_PI / 2 - (y + 0.5) * M_PI / H, lon = (x + 0.5) * 2 * M_PI / W;
+                const FacePoint p = cube_face_point(Vec3{std::cos(lat) * std::cos(lon), std::sin(lat), std::cos(lat) * std::sin(lon)});
+                const int i = std::clamp(int((p.a * 0.5 + 0.5) * n), 0, n - 1), j = std::clamp(int((p.b * 0.5 + 0.5) * n), 0, n - 1);
+                const std::size_t t = (std::size_t(p.face) * std::size_t(n) + std::size_t(j)) * std::size_t(n) + std::size_t(i);
+                cover[std::size_t(y) * W + std::size_t(x)] = b.clouds[t * 4 + 3];
+                sea[std::size_t(y) * W + std::size_t(x)] = b.detail2[t * 4 + 1] > 0.9 ? 1 : 0;
+            }
+        const auto banded = [&](int lat0, int lat1, double *row_peak) {
+            const int top = (90 - lat1) * H / 180, rows = (lat1 - lat0) * H / 180;
+            const double squeeze = std::cos((lat0 + lat1) * 0.5 * M_PI / 180);
+            double sum = 0, count = 0, most = 0;
+            for (int y = 0; y < rows; y++) {
+                double s = 0, c = 1e-9;
+                for (int x = 0; x < W; x++)
+                    s += cover[std::size_t(top + y) * W + std::size_t(x)] * sea[std::size_t(top + y) * W + std::size_t(x)], c += sea[std::size_t(top + y) * W + std::size_t(x)];
+                sum += s, count += c, most = std::max(most, s / c);
+            }
+            if (row_peak)
+                *row_peak += most / (sum / count) / 3;
+            const auto blur = [&](std::vector<double> v, double wide_km) {
+                const double sy = wide_km / km / 2.355, sx = sy / squeeze;
+                std::vector<double> o(v.size());
+                const auto pass = [&](double s, bool along) {
+                    const int reach = int(3 * s) + 1;
+                    for (int y = 0; y < rows; y++)
+                        for (int x = 0; x < W; x++) {
+                            double a = 0, c = 0;
+                            for (int k = -reach; k <= reach; k++) {
+                                const double g = std::exp(-0.5 * k * k / (s * s));
+                                a += g * (along ? v[std::size_t(y) * W + std::size_t((x + k + W) % W)] : v[std::size_t(std::clamp(y + k, 0, rows - 1)) * W + std::size_t(x)]), c += g;
+                            }
+                            o[std::size_t(y) * W + std::size_t(x)] = a / c;
+                        }
+                    v.swap(o);
+                };
+                pass(sx, true), pass(sy, false);
+                return v;
+            };
+            std::vector<double> f(std::size_t(rows) * W);
+            for (std::size_t t = 0; t < f.size(); t++)
+                f[t] = (cover[std::size_t(top) * W + t] - sum / count) * sea[std::size_t(top) * W + t];
+            f = blur(f, 250);
+            std::vector<double> xx(f.size()), yy(f.size()), xy(f.size());
+            for (int y = 0; y < rows; y++)
+                for (int x = 0; x < W; x++) {
+                    const auto at = [&](int j, int i) { return f[std::size_t(std::clamp(j, 0, rows - 1)) * W + std::size_t((i + W) % W)]; };
+                    const double gx = (at(y, x + 1) - at(y, x - 1)) / 2 / squeeze, gy = (at(y + 1, x) - at(y - 1, x)) / 2;
+                    const std::size_t t = std::size_t(y) * W + std::size_t(x);
+                    xx[t] = gx * gx, yy[t] = gy * gy, xy[t] = gx * gy;
+                }
+            xx = blur(xx, 900), yy = blur(yy, 900), xy = blur(xy, 900);
+            double one_way = 0, all = 0;
+            for (std::size_t t = 0; t < f.size(); t++)
+                one_way += std::hypot(xx[t] - yy[t], 2 * xy[t]), all += xx[t] + yy[t];
+            return one_way / all;
+        };
+        tropics += banded(-15, 15, &peak) / 3;
+        storms += (banded(36, 58, nullptr) + banded(-58, -36, nullptr)) / 6;
+    }
+    std::fprintf(stderr, "cloud systems: the tropics' cloud %.2f banded, its cloudiest latitude %.2f times their mean; the storm belts' %.2f banded\n", tropics, peak, storms);
+    CHECK(tropics > 0.34 && tropics < 0.55);
+    CHECK(peak > 1.6 && peak < 2.6);
+    CHECK(storms > 0.40);
 }
 
 // ice_ages_leave_lakes: hollows their glaciers dug hold water, mostly in the
@@ -1685,6 +1769,8 @@ int main(int argc, char **argv)
         cloud_edges(*device, worlds);
     if (on("locked_clouds"))
         noon_air(), locked_clouds(*device, worlds);
+    if (on("cloud_systems"))
+        cloud_systems(*device, worlds);
     if (on("weather_seed"))
         weather_seed(*device, worlds);
     if (on("weather"))

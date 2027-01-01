@@ -170,7 +170,7 @@ float weather(vec3 d, uint i)
     if (uModel > 0.5) {   // the model's rain, its belts and its total (Earth's near the old curve)
         float rain = model_row(lat - uShift, CLIMATE_STEPS).z;
         if (uAirN > 0)   // the weather places its own belts: the total counts in full, the bands little
-            rain = 0.25 + uRain + 0.14 * (rain - uRain) - 0.2 * tracks;   // clear air between the fronts
+            rain = 0.25 + uRain + 0.14 * (rain - uRain) - 0.08 * tracks;   // clear air between the fronts
         share = 0.35 + 0.35 * rain + 0.8 * (uClouds - 0.6);
     }
     share *= mix(0.15, 1.1, moist * moist) * mix(cl.y, 1.0, sea);
@@ -196,7 +196,7 @@ float weather(vec3 d, uint i)
         q = d;
         g_drawn = 0.09 * vec3(now.x, 0.6 * now.y, -now.x);   // a tracer stirred by the wind lies along the lines of what else it stirs
     }
-    float x = share - 0.42 + 0.45 * body + 0.12 * tufts;
+    float x = share - 0.42 + (uAirN > 0 ? mix(0.45, 0.75, tracks) : 0.45) * body + 0.12 * tufts;
     float belt = 0.0;
     if (uAirN > 0) {
         // Where the tropics' air rises, it rises in showers: cloud is their towers and
@@ -225,12 +225,12 @@ float weather(vec3 d, uint i)
         // Under the sinking air of the highs, low cloud over open water: decks
         // of small cells off cold coasts, scattered trade cumulus beyond, in
         // fields as broad as the weather, thinnest where the air aloft is wettest.
-        float field = fbm(q * vec3(1.0, 1.7, 1.0) + vec3(12.7), 2.0 / e, 5, 0.6), cells = fbm(d - vec3(6.4), 48.0, 4, 0.65);
+        float field = fbm(q * vec3(1.0, 1.7, 1.0) + vec3(12.7), 2.0 / e, 5, 0.6), cells = 1.3 * billows(d - vec3(6.4), 90.0);
         float low = (0.6 * highs + 0.35 * (1.0 - highs)) * (1.0 - 0.8 * tracks) * sea + 0.35 * cl.w * sea;
-        float shallow = 0.5 * low + 0.45 * field + 0.2 * cells - 0.27 - 0.15 * tracks;
+        float shallow = 0.6 * low + 0.35 * field + 0.1 * now.y + 0.22 * cells - 0.27 - 0.25 * tracks;
         // Fair-weather cumulus stands over nearly all of a warm sea, small and
         // scattered, gathered into fields with clearer sea between.
-        shallow = mix(shallow, 0.32 * field + 0.26 * cells - 0.03, belt);
+        shallow = mix(shallow, 0.24 * field + 0.1 * now.y + 0.24 * cells - 0.07, belt);
         out_c = 1.0 - (1.0 - out_c) * (1.0 - cloud_cover(d, min(shallow, 0.32) * smooth01(uClouds * 2.0) * open_sea * warm_sea));
         // Where the tropics' land is rained on, the sun warms it and it gives its water back
         // as cumulus over nearly all of it by day: rain forests are twice as cloudy as the

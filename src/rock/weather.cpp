@@ -19,9 +19,46 @@ constexpr double DAYS = 45;          // from still, even air: eddies fill in som
 constexpr double STEP_DAYS = 0.05;
 constexpr double CYCLONE_DAYS = 5;   // a tropical cyclone's age
 constexpr double STORM_REACH = 0.14;  // radians, on Earth: some 900 km (as the eddies' size elsewhere)
-constexpr double OWN = 0.5;          // how far a place is judged by its surroundings, the rest by the world (ours)
+constexpr double OWN = 0.3;          // how far a place is judged by its surroundings, the rest by the world (ours)
 constexpr double CALM = 0.12;        // sd of the world's: less than this is calm air, and stays so (ours)
 constexpr float JET = 0.5f;          // the flow's fastest wind, radians per time unit
+
+// The mean over `width` cells each way, across the faces' edges: each face is read on a little beyond them.
+std::vector<float> smooth(const std::vector<float> &v, int n, int width)
+{
+    const int r = width / 2, m = n + 4 * r;   // room for two passes
+    std::vector<float> out(v.size()), a(std::size_t(m) * m), b(a.size());
+    for (int f = 0; f < 6; f++) {
+        for (int j = 0; j < m; j++)
+            for (int i = 0; i < m; i++) {
+                const int x = i - 2 * r, y = j - 2 * r;
+                int g = f, gi = x, gj = y;
+                if (x < 0 || y < 0 || x >= n || y >= n) {
+                    const FacePoint p = cube_face_point(cube_texel_direction(f, x, y, n));
+                    g = p.face, gi = std::clamp(int((p.a * 0.5 + 0.5) * n), 0, n - 1), gj = std::clamp(int((p.b * 0.5 + 0.5) * n), 0, n - 1);
+                }
+                a[std::size_t(j) * m + i] = v[(std::size_t(g) * n + gj) * n + gi];
+            }
+        for (int pass = 0; pass < 4; pass++) {   // along, across, and again, so the box leaves no edges of its own
+            const std::size_t step = pass % 2 ? m : 1, line = pass % 2 ? 1 : m;
+            for (int k = 0; k < m; k++) {
+                double s = 0;
+                const auto at = [&](int i) -> float & { return a[std::size_t(k) * line + std::size_t(std::clamp(i, 0, m - 1)) * step]; };
+                for (int i = -r; i <= r; i++)
+                    s += at(i);
+                for (int i = 0; i < m; i++) {
+                    b[std::size_t(k) * line + std::size_t(i) * step] = float(s / (2 * r + 1));
+                    s += at(i + r + 1) - at(i - r);
+                }
+            }
+            a.swap(b);
+        }
+        for (int j = 0; j < n; j++)
+            for (int i = 0; i < n; i++)
+                out[(std::size_t(f) * n + j) * n + i] = a[std::size_t(j + 2 * r) * m + i + 2 * r];
+    }
+    return out;
+}
 }   // namespace
 
 double steering_wind(double lat_deg, double hadley_deg, double contrast)
@@ -61,7 +98,7 @@ Weather run_weather(Device &device, const WeatherInput &in)
     fp.solver = true;
     fp.storms = 0, fp.smallVortices = 0;
     fp.eddySize = float(std::clamp(1.2 * in.eddy, 0.5, 4.0));   // cells of the storm tracks, ~1000 km on Earth
-    fp.eddyAmp = float(18 / fastest);
+    fp.eddyAmp = float(13 / fastest);
     if (in.locked)   // a slow spinner has no storm belts to make them, and broad ones gather more speed for the same push
         fp.eddyAmp *= float((0.3 + 0.7 * spun) / std::max(1.0, in.eddy * in.eddy));
     fp.eddyRate = 0.8f;
@@ -74,6 +111,16 @@ Weather run_weather(Device &device, const WeatherInput &in)
         for (int k = 0; k < 2; k++) {
             const double m = std::max(1.0, std::round(turn / (0.5 * in.eddy) * (k ? 0.6 : 1.0) + (s > 0 ? 1 : 0)));
             fp.waveTrains.push_back({float(lat), float(m), float((k ? 2.5 : 3.5) / fastest), 0.0f, float(0.35 * in.hadley_deg), 1.0f});
+        }
+    }
+    // The storm belts' long waves, some 4000 to 7000 km from trough to trough on Earth: the storms
+    // ride on them, and the air they draw poleward and back is drawn out into fronts. Three lengths at once, so they gather in some longitudes and die away in others.
+    for (int s = -1; s <= 1 && spun > 0.05; s += 2) {
+        const double lat = std::clamp(in.shift_deg * 0.3 + s * 1.5 * in.hadley_deg, -62.0, 62.0), turn = 2 * PI * std::cos(lat * PI / 180);
+        static constexpr double LONG[] = {1.0, 0.8, 0.55}, MS[] = {10, 9, 7};
+        for (int k = 0; k < 3; k++) {
+            const double m = std::max(2.0, std::round(turn / (0.95 * in.eddy * LONG[k])) + (s > 0 ? k : 0));
+            fp.waveTrains.push_back({float(lat), float(m), float(spun * MS[k] * std::sqrt(in.contrast) / fastest), 0.0f, float(0.6 * in.hadley_deg), float(0.45 + 0.1 * k)});
         }
     }
     fp.planetOmega = float(2 * PI / (in.rotation_h * 3600) * unit_s);
@@ -119,7 +166,7 @@ Weather run_weather(Device &device, const WeatherInput &in)
         const std::vector<float> p = place.read<float>();
         std::vector<float> start(cells * 4, 0.0f);
         for (std::size_t t = 0; t < cells; t++)
-            start[t * 4] = 0.6f * std::exp(p[t * 4]);
+            start[t * 4] = 0.6f * std::exp(p[t * 4]), start[t * 4 + 3] = p[t * 4];
         air[0]->upload(start);
     }
     Kernel::Layout l;
@@ -144,11 +191,11 @@ Weather run_weather(Device &device, const WeatherInput &in)
             float days, units, time, cells;
             uint32_t seed;
             int32_t cyclones;
-            float grown, ms, locked, spun, pad;
+            float grown, ms, locked, spun, reach;
             float cyclone[4][4];
         } u{WIND_N, float(STEP_DAYS), float(STEP_DAYS / unit_days), float(s * STEP_DAYS), float(in.radius_km / 260), fp.seed,
             int32_t(std::min<std::size_t>(in.cyclones.size(), 4)), float(std::clamp((s * STEP_DAYS - (DAYS - CYCLONE_DAYS)) / 2, 0.0, 1.0)),
-            float(unit_s / (in.radius_km * 1000)), float(in.locked ? 1 : 0), float(spun), 0, {}};
+            float(unit_s / (in.radius_km * 1000)), float(in.locked ? 1 : 0), float(spun), float(0.157 * in.eddy), {}};
         for (int k = 0; k < u.cyclones; k++) {
             const auto &c = in.cyclones[std::size_t(k)];
             u.cyclone[k][0] = float(c.c.x), u.cyclone[k][1] = float(c.c.y), u.cyclone[k][2] = float(c.c.z), u.cyclone[k][3] = float(c.radius);
@@ -216,8 +263,7 @@ Weather run_weather(Device &device, const WeatherInput &in)
         std::vector<float> v(cells), v2(cells);
         for (t = 0; t < cells; t++)
             v[t] = std::clamp(w.cloud[t * 2 + c], -2.5f, 3.0f), v2[t] = v[t] * v[t];
-        for (int pass = 0; pass < 2; pass++)   // twice, so the box leaves no edges of its own
-            v = box_faces(v, AIR_N, reach), v2 = box_faces(v2, AIR_N, reach);
+        v = smooth(v, AIR_N, reach), v2 = smooth(v2, AIR_N, reach);
         for (t = 0; t < cells; t++) {
             float &x = w.cloud[t * 2 + c];
             const double sd = std::sqrt(std::max(double(v2[t]) - double(v[t]) * v[t], 0.0) + CALM * CALM);

@@ -46,6 +46,10 @@ void main()
     float hold = 0.062 * (t - 288.0 - 1.5 * max(height[i] - max(uSea, -20.0), 0.0) * (1.0 - sea));
     float tropic = 1.0 - smooth01((abs(lat - uShift) - 0.6 * H) / (0.5 * H));
     float deep = clamp(rain * mix(0.35, 1.0, tropic) * mix(0.3, 1.0, wet) + cl.z * (1.0 + sign(lat) * uMonsoon) * (1.0 - sea), 0.0, 2.5);
+    // The trades of both sides meet in a narrow line, some 10 degrees across on Earth: over the sea it
+    // rains there and little elsewhere; land's own heat lifts its air more broadly.
+    float meet = exp(-pow((lat - uShift) / (0.2 * H), 2.0));
+    deep *= mix(1.0, mix(0.35, 1.3, mix(meet, 0.7, 0.6 * (1.0 - sea))), tropic);
     float a = abs(lat - 0.5 * uShift);
     float sink = exp(-pow((a - 0.8 * H) / (0.35 * H), 2.0));
     if (uLocked > 0.0) {   // it rises where noon's heat and the spin have it, and sinks slowly everywhere else
