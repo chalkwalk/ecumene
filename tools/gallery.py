@@ -31,7 +31,7 @@ BARE = {'neptune'}   # drawn without their ring: it is too faint to see, and shr
 # name, world file or seed, longitude and tilt (radians), title, what the picture shows; the hero's twelve are marked *
 WORLDS = [
     ('earth-like', 'worlds/twins/earth_twin.toml', 0.6, 0.3, 'Earth\'s twin*', "Earth's size, warmth, air and water, and continents of its own."),
-    ('jungle', 'worlds/catalogue/jungle.toml', 0.6, 0.3, 'Jungle', 'A warm, wet world larger than Earth, under heavy cloud.'),
+    ('jungle', 'worlds/catalogue/jungle.toml', 0.6, 0.3, 'Jungle', 'A warm, wet world larger than Earth, its forests under broken cloud.'),
     ('wet', 12, 0.6, 0.3, 'Drawn from seed 12*', 'Seas, storms, and continents dry in the middle.'),
     ('eyeball', 'worlds/catalogue/eyeball.toml', 0.6, 0.3, 'Eyeball*', 'One face always to a red star: open sea and dark red plants by day, ice for ever by night.'),
     ('ocean', 'worlds/catalogue/ocean.toml', 2.7, 0.3, 'Ocean', 'A world sea, with a few islands.'),

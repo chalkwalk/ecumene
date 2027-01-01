@@ -21,9 +21,9 @@ Earth's size, warmth, air and water, and continents of its own.
 
 ## Jungle
 
-![Jungle: A warm, wet world larger than Earth, under heavy cloud.](/img/gallery/jungle.jpg)
+![Jungle: A warm, wet world larger than Earth, its forests under broken cloud.](/img/gallery/jungle.jpg)
 
-A warm, wet world larger than Earth, under heavy cloud.
+A warm, wet world larger than Earth, its forests under broken cloud.
 
 [The world file](pathname:///gallery/jungle.toml)
 
