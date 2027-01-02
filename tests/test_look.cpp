@@ -169,17 +169,17 @@ void monsoon(Device &device)
     each_texel(n, [&](std::size_t t, const Vec3 &d, double) {
         h[t] = lat_deg(d) > 12 || lon_deg(d) > 0 ? 0.5f : -3.0f;
     });
-    Buffer height(device, texels * 4), near_sea(device, texels * 4), basins(device, texels * 4), flood(device, texels * 16), climate(device, texels * 16);
+    Buffer height(device, texels * 4), near_sea(device, texels * 4), basins(device, texels * 4), flood(device, texels * 16), climate(device, texels * 16), steady(device, 6 * 4 * 16);
     struct {
-        float sea, hadley, gyre, pad;
+        float sea, hadley, gyre, locked;
     } u = {0, 30, 0, 0};
     Kernel::Layout layout;
-    layout.read_buffers = 3;
+    layout.read_buffers = 4;
     layout.buffers = 2;
     layout.uniforms = 1;
     Kernel kernel(device, "rock_moisture", layout);
     Bindings b;
-    b.read_buffers = {&height, &near_sea, &basins};
+    b.read_buffers = {&height, &near_sea, &basins, &steady};
     b.buffers = {&flood, &climate};
     b.uniforms = {{&u, sizeof u}};
     auto run = [&](const std::vector<float> &ground) {
@@ -289,6 +289,33 @@ void monsoon(Device &device)
         }
     std::fprintf(stderr, "monsoon: with the gyres, warmth off its neighbours' mean by %.4f K\n", jump / seen);
     CHECK(jump / seen < 0.05);
+    // locked_rain_from_the_wind: on a world with one face to its star the ground's wind comes from where the
+    // wind aloft goes, and the shore it comes in over is the wet one; the rain is what that air was given.
+    each_texel(n, [&](std::size_t t, const Vec3 &d, double) {
+        h[t] = std::abs(lon_deg(d)) < 35 && std::abs(lat_deg(d)) < 50 ? 0.3f : -3.0f;
+    });
+    u.gyre = 0, u.locked = 2;
+    b.uniforms = {{&u, sizeof u}};
+    for (const float aloft : {8.0f, -8.0f}) {
+        std::vector<float> blows(6 * 4 * 4);
+        each_texel(2, [&](std::size_t t, const Vec3 &d, double) {
+            const double cl = std::hypot(d.x, d.z);
+            blows[t * 4] = float(aloft * d.z / cl), blows[t * 4 + 2] = float(-aloft * d.x / cl), blows[t * 4 + 3] = 0.7f;
+        });
+        steady.upload(blows);
+        run(h);
+        const std::vector<float> air = flood.read<float>(), given = climate.read<float>();
+        double shore[2] = {}, of[2] = {}, off = 0;
+        each_texel(n, [&](std::size_t t, const Vec3 &d, double) {
+            off = std::max(off, std::abs(given[t * 4 + 3] - 0.7));
+            if (std::abs(lat_deg(d)) < 25 && std::abs(std::abs(lon_deg(d)) - 27) < 4)
+                shore[lon_deg(d) > 0] += air[t * 4], of[lon_deg(d) > 0]++;
+        });
+        const double west = shore[0] / of[0], east_ = shore[1] / of[1];
+        std::fprintf(stderr, "moisture: locked, the wind aloft %s: %.2f inland of the west shore, %.2f of the east\n", aloft > 0 ? "eastward" : "westward", west, east_);
+        CHECK((aloft > 0 ? east_ - west : west - east_) > 0.15);
+        CHECK(off < 1e-4);
+    }
 }
 
 // locked_ice_frays: an ocean world that keeps one face to its star has its
@@ -317,6 +344,17 @@ void locked(Device &device, const std::string &worlds)
                  st.ocean_share, s / c, sd, c);
     CHECK(c > 50);
     CHECK(sd > 1.5);
+    // Its warm sea at noon is the bluest: plankton greens the cool water (that map's cold currents are a locked world's rain).
+    double noon[2] = {}, cool[2] = {};
+    each_texel(n, [&](std::size_t t, const Vec3 &v, double a) {
+        if (b.detail2[t * 4 + 1] < 0.9 || b.detail[t * 4 + 2] > 0.01)
+            return;
+        double *at = v.x > 0.9 ? noon : v.x < 0.45 ? cool : nullptr;
+        if (at)
+            at[0] += a * b.albedo[t * 4 + 1], at[1] += a * b.albedo[t * 4 + 2];
+    });
+    std::fprintf(stderr, "locked: the sea's green over its blue %.3f at noon, %.3f where it is cool\n", noon[0] / noon[1], cool[0] / cool[1]);
+    CHECK(noon[0] / noon[1] < 0.95 * cool[0] / cool[1]);
 }
 
 // locked_heat_by_spin: heat raised at noon spreads as waves the spin steers

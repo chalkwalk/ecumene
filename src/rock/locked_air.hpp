@@ -17,6 +17,7 @@ struct LockedAirInput {
 struct LockedAir {
     int n = 0;                  // cells a face edge
     std::vector<float> aloft;   // four a cell: xyz the wind aloft, m/s (the ground's blows the other way); w the air rising (+) or sinking, over what noon's heat would raise with no spin
+    std::vector<float> rain;    // one a cell: a year's, on rock_surface.comp's scale, its mean the same at any spin
     double rise_per_day = 0;    // w = 1 as a rate: the air a day's rising takes off, over the air there is
     double fastest_ms = 0;
 };

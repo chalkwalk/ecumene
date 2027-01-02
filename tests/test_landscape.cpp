@@ -13,6 +13,7 @@
 #include "check.hpp"
 #include "core/cube.hpp"
 #include "rock/landscape.hpp"
+#include "rock/locked_air.hpp"
 #include "rock/plates.hpp"
 #include "rock/basement.hpp"
 #include "rock/history.hpp"
@@ -655,7 +656,6 @@ HistoryInput earthlike(int n, int out_n)
     in.continents = 1;
     in.rain_strength = 1;
     in.hadley_deg = 30;
-    in.locked = false;
     in.history_n = n;
     in.out_n = out_n;
     Grid g = make_grid(n, in.radius_km);
@@ -857,7 +857,7 @@ void barely_wet()
     std::vector<float> h(g.dir.size()), sed(h.size(), 0), up(h.size(), 0), erod(h.size(), 1);
     for (std::size_t t = 0; t < h.size(); t++)
         h[t] = float(2 * std::sin(9 * g.dir[t].x) * std::cos(7 * g.dir[t].y + g.dir[t].z));
-    const std::vector<float> rain = rain_field(g, 3e-5, 30, false);
+    const std::vector<float> rain = rain_field(g, 3e-5, 30, {});
     Rates k;
     k.dt_myr = 0.67;
     k.sea_km = -1e9;
@@ -1055,20 +1055,32 @@ void history()
         std::fprintf(stderr, "history: dry plate world's highest point %.2f km\n", double(top));
         CHECK(finite && top < 12);
     }
-    // locked_rain_follows_star
+    // locked_rain_follows_air: as much falls at any spin, by day and not by night; a fast spin
+    // carries it past noon toward evening, as it does the rising air.
     {
         Grid g = make_grid(32, 6371);
-        std::vector<float> r = rain_field(g, 1, 30, true);
-        double near = 0, far = 0;
-        int kn = 0, kf = 0;
-        for (std::size_t t = 0; t < r.size(); t++) {
-            const double a = std::acos(std::clamp(g.dir[t].x, -1.0, 1.0)) * 180 / M_PI;
-            if (a < 30)
-                near += r[t], kn++;
-            else if (a > 120)
-                far += r[t], kf++;
+        double high[2], east[2];
+        for (int k = 0; k < 2; k++) {
+            const std::vector<float> r = rain_field(g, 1, 30, locked_air({6371, k ? 2400.0 : 24.0, 1, 1}, 64).rain);
+            double near = 0, far = 0, near_a = 0, far_a = 0, sum = 0, all = 0, top = 0;
+            high[k] = east[k] = 0;
+            for (std::size_t t = 0; t < r.size(); t++) {
+                const Vec3 &d = g.dir[t];
+                const double a = g.area_km2[t], fell = a * r[t];
+                sum += fell, all += a, top = std::max(top, double(r[t]));
+                high[k] += fell * (std::abs(d.y) > 0.57), east[k] += fell * -d.z;
+                if (d.x > 0.87)
+                    near += fell, near_a += a;
+                else if (d.x < -0.5)
+                    far += fell, far_a += a;
+            }
+            high[k] /= sum, east[k] /= sum;
+            std::fprintf(stderr, "locked rain: turning in %d days, mean %.3f, most %.2f, %.2f about noon, %.2f by night; %.2f of it past 35 degrees, %.3f toward evening\n",
+                         k ? 100 : 1, sum / all, top, near / near_a, far / far_a, high[k], east[k]);
+            CHECK(std::abs(sum / all - 0.48) < 0.01);
+            CHECK(near / near_a > 2 * far / far_a);
         }
-        CHECK(near / kn > 2 * far / kf);
+        CHECK(east[0] > 0.02 && std::abs(east[1]) < 0.01);
     }
 }
 
@@ -2243,7 +2255,7 @@ void coasts_hold()
     double worst = 0;
     for (uint32_t seed : {3u, 5u, 8u}) {
         HistoryInput in = earthlike(64, 128);
-        in.radius_km = 1600, in.seed = seed, in.locked = true;
+        in.radius_km = 1600, in.seed = seed, in.noon_rain = locked_air({1600, 24, 1, 1}, 64).rain;
         const History h = run_history(in);
         in.out_n = 64;
         const History base = run_history(in);

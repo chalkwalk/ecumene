@@ -18,9 +18,9 @@ namespace ecumene::rock {
 // The same lattice at any n, so each size samples one field.
 std::vector<float> erodibility(int n, uint32_t seed, double contrast);
 
-// Rain, relative: strength times the climate's belts by latitude, or, locked,
-// strength times (0.3 + 0.7 max(0, cos θ)) from the sub-stellar point (+x).
-std::vector<float> rain_field(const Grid &g, double strength, double hadley_deg, bool locked);
+// Rain, relative: strength times the climate's belts by latitude, or, on a world
+// that keeps one face to its star, times what its own air lets fall (LockedAir::rain, any size; empty: it turns).
+std::vector<float> rain_field(const Grid &g, double strength, double hadley_deg, const std::vector<float> &noon_rain);
 
 // The broad height the crust floats at: h smoothed over about 600 km (on
 // Earth's radius scale), with no kinks along any grid's lines. `n` is h's size.
@@ -91,7 +91,7 @@ struct HistoryInput {
     double hadley_deg = 30;
     double erodibility_contrast = 0.5;
     double ice = 0;                      // the crust's ice (rock.ice): 0.5 and over, an icy crust
-    bool locked = false;
+    std::vector<float> noon_rain;        // a tidally locked world's rain (LockedAir::rain); empty: it turns
     bool basement = false;               // pass 1: an older epoch of plates first (a plate regime then)
     std::vector<float> crust_256;        // the crust at history_n, km
     std::vector<Carve> carves;           // the big craters, by the clock they land at

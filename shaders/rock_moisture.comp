@@ -24,13 +24,14 @@ layout(local_size_x = 8, local_size_y = 8) in;
 layout(std430, set = 0, binding = 0) readonly buffer Height { float height[]; };   // km
 layout(std430, set = 0, binding = 1) readonly buffer Sea { float sea_share[]; };   // 0 land to 1 sea, averaged over a step
 layout(std430, set = 0, binding = 2) readonly buffer Basins { float basin[]; };   // the same, averaged over 2 degrees
+layout(std430, set = 0, binding = 3) readonly buffer Steady { vec4 steady[]; };   // a locked world's wind aloft from noon, m/s; w: its rain (src/rock/locked_air.hpp)
 layout(std430, set = 1, binding = 0) buffer Flood { vec4 flood[]; };               // x: moisture (out)
-layout(std430, set = 1, binding = 1) writeonly buffer Climate { vec4 climate[]; };  // x: K warmer, y: rain's factor, z: monsoon rain, w: cold current (out)
+layout(std430, set = 1, binding = 1) writeonly buffer Climate { vec4 climate[]; };  // x: K warmer, y: rain's factor, z: monsoon rain, w: cold current, or a locked world's rain (out)
 layout(set = 2, binding = 1) uniform Moisture {
     float uSea;      // sea level, km
     float uHadley;   // the Hadley cell's edge, degrees of latitude
     float uGyre;     // the gyres' strength: the model's equator-to-pole contrast over Earth's (0: none)
-    float uLocked;   // 1: tidally locked, noon fixed at +x
+    float uLocked;   // tidally locked, noon fixed at +x: the cells a face edge of steady[]; 0: it turns
 };
 
 // The height between texels, and the share of sea round a place, averaged over
@@ -39,6 +40,7 @@ layout(set = 2, binding = 1) uniform Moisture {
 GRID_SAMPLER(h_between, height, float)
 GRID_SAMPLER(sea_near, sea_share, float)
 GRID_SAMPLER(basin_at, basin, float)
+GRID_SAMPLER(steady_at, steady, vec4)
 
 float h_at(vec3 d) { return height[grid_index(grid_texel(d, size), size)]; }
 
@@ -156,12 +158,14 @@ void main()
     float speed = length(w);
     vec3 from = speed > 1e-3 ? normalize(w.x * east + w.y * north) : east;
     if (uLocked > 0.5) {
-        // The air rises at noon and sinks on the night side: at the ground it
-        // blows toward noon from all round, whatever the latitude.
-        vec3 night = d.x * d - vec3(1.0, 0.0, 0.0);
-        speed = length(night);   // calm under the sun, and at midnight
-        from = speed > 1e-3 ? night / speed : east;
-        speed = smooth01(speed / 0.3);
+        // What rises by day comes back along the ground, so the ground's wind
+        // comes from where the wind aloft goes: from all round toward noon on
+        // a slow spinner, bent along the equator by a fast one's spin.
+        vec3 aloft = steady_at(d, int(uLocked)).xyz;
+        aloft -= dot(aloft, d) * d;
+        speed = length(aloft);
+        from = speed > 1e-3 ? aloft / speed : east;
+        speed = smooth01(speed / 2.0);   // m/s; calm where it rises and where it sinks
     }
     float here = max(h_at(d) - uSea, 0.0);
     float fetch = 0.0, fetch_weight = 0.0, barrier = 0.0, near = here;
@@ -209,7 +213,7 @@ void main()
     flood[i].x = clamp(moist, 0.0, 1.0);
 
     if (uLocked > 0.5) {   // no belts, gyres or seasons' monsoon: no currents by latitude
-        climate[i] = vec4(0.0, 1.0, 0.0, 0.0);
+        climate[i] = vec4(0.0, 1.0, 0.0, steady_at(d, int(uLocked)).w);
         return;
     }
     float east_sea = sea_along(d, east, 0.012, 9.0);

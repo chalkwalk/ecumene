@@ -19,7 +19,7 @@ layout(std430, set = 0, binding = 1) readonly buffer Height { float height[]; };
 layout(std430, set = 0, binding = 2) readonly buffer Marks { vec4 marks[]; };      // mare, fresh, dark, pit
 layout(std430, set = 0, binding = 3) readonly buffer More { vec4 more[]; };        // plume, lines, low (on a frozen sea, its cracks' relief, km), wobble
 layout(std430, set = 0, binding = 4) readonly buffer Flood { vec4 flood[]; };      // x: moisture, y: rivers, z: nitrogen sheet, w: its troughs
-layout(std430, set = 0, binding = 5) readonly buffer Climate { vec4 climate[]; };  // x: K warmer, y: rain's factor, z: monsoon rain (rock_moisture.comp)
+layout(std430, set = 0, binding = 5) readonly buffer Climate { vec4 climate[]; };  // x: K warmer, y: rain's factor, z: monsoon rain, w: a locked world's rain (rock_moisture.comp)
 layout(std430, set = 0, binding = 6) readonly buffer ClimateTable { vec4 ctable[]; };
 layout(std430, set = 0, binding = 7) readonly buffer Lakes { vec4 lake[]; };      // z: how fresh the lava there is, 1 new to 0 weathered or none, w: packed bytes, that flow's own tone, how basaltic the bedrock is, how sedimentary, 0x30 where those are known (0x20: no history) plus how far it is a folded belt, 0 to 15; x: a crater lake's surface, km (-1e30: none); y: an old sea's depth where its salt shows, km
 #include "climate_table.glsl"
@@ -269,13 +269,8 @@ vec3 climate_colour(vec3 d, uint i, float grain, float steep)
     float rain = 0.2 + 0.85 * exp(-pow(lat_r / (0.43 * H), 2.0)) + storms * exp(-pow((abs(lat_r) - 1.57 * H) / (0.47 * H), 2.0));
     if (uModel > 0.5)
         rain = model_row(lat_r, CLIMATE_STEPS).z;   // the model's: its belts, widths and total
-    if (uTidalLock > 0.5) {
-        // Radial circulation: intense sub-stellar convection and a moist
-        // twilight convergence ring near the terminator, dry on the frozen night side.
-        float sub = smooth01((d.x - 0.25) / 0.55);
-        float twilight = exp(-pow((d.x - 0.12) / 0.32, 2.0));
-        rain = 0.15 + 0.75 * sub + 0.55 * twilight;
-    }
+    if (uTidalLock > 0.5)
+        rain = cl.w;   // where its own air rises (src/rock/locked_air.cpp)
     float monsoon = cl.z * (1.0 + sign(lat) * clamp(uSeasonOn * uSeason, -1.0, 1.0));   // summer's, not winter's
     float river = uRivers * flood[i].y * smooth01((T - 263.0) / 5.0);   // frozen: no running water
     float above_sea = max(h - g_water, 0.0);
@@ -286,7 +281,7 @@ vec3 climate_colour(vec3 d, uint i, float grain, float steep)
     // temperature (evaporative_demand in climate.cpp), over a warm savanna's
     // (299 K), where the plants' limits below were measured. A cool land needs
     // less rain for its forest than a hot one.
-    float demand = uModel > 0.5 ? max((1.0 + exp(-0.66)) / (1.0 + exp(-0.06 * (T - 288.0))), 0.05) : 1.0;
+    float demand = uModel > 0.5 || uTidalLock > 0.5 ? max((1.0 + exp(-0.66)) / (1.0 + exp(-0.06 * (T - 288.0))), 0.05) : 1.0;
     float falls = rain * (0.5 + 0.5 * flood[i].x) * cl.y + monsoon;
     // Rain climbs steeply with the moisture in the air over a place, so what is
     // halfway dry gets far less than half (the square is ours): without it
@@ -441,7 +436,7 @@ vec3 climate_colour(vec3 d, uint i, float grain, float steep)
     // of water, so deep water's colour is its own. Clear and blue where the
     // surface is warm and starved (the gyres' deserts), greener where plankton
     // is fed from below: cold seas, and the cold currents' upwelling. Eddies stir it.
-    float plankton = clamp(0.8 * smooth01((290.0 - T_sea) / 16.0) + 0.8 * cl.w + 0.35 * fbm(d - vec3(6.4), 5.0, 6, 0.6), 0.0, 1.0) * uLife;
+    float plankton = clamp(0.8 * smooth01((290.0 - T_sea) / 16.0) + 0.8 * (uTidalLock > 0.5 ? 0.0 : cl.w) + 0.35 * fbm(d - vec3(6.4), 5.0, 6, 0.6), 0.0, 1.0) * uLife;
     vec3 open_sea = mix(vec3(0.008, 0.044, 0.125), vec3(0.013, 0.060, 0.112), plankton);
     if (uMethane > 0.5) {   // clear, nearly black (Titan's seas reflect ~1-2 %), its floor brown in the shallows
         open_sea = vec3(0.012, 0.013, 0.014);

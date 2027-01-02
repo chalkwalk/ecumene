@@ -18,7 +18,7 @@
 layout(local_size_x = 8, local_size_y = 8) in;
 layout(std430, set = 0, binding = 1) readonly buffer Height { float height[]; };   // km
 layout(std430, set = 0, binding = 2) readonly buffer Flood { vec4 flood[]; };      // x: moisture
-layout(std430, set = 0, binding = 3) readonly buffer Climate { vec4 climate[]; };  // y: rain's factor, z: monsoon, w: cold current
+layout(std430, set = 0, binding = 3) readonly buffer Climate { vec4 climate[]; };  // y: rain's factor, z: monsoon, w: cold current, or a locked world's rain
 layout(std430, set = 0, binding = 4) readonly buffer ClimateTable { vec4 ctable[]; };
 #include "climate_table.glsl"
 layout(std430, set = 0, binding = 5) readonly buffer Weather { vec2 air[]; };   // the simulated weather: cloud and moisture against its latitude's, in standard deviations
@@ -158,6 +158,7 @@ float weather(vec3 d, uint i)
     float tracks = exp(-pow((a - 1.75 * H) / (0.5 * H), 2.0)) * (1.0 - smooth01((1.75 * H - 80.0) / 10.0));
     float highs = exp(-pow((a - 0.8 * H) / (0.35 * H), 2.0));
     bool locked = uTidalLock > 0.5 && uWindN > 0;
+    float cold = uTidalLock > 0.5 ? 0.0 : cl.w;
     float rise = 0.0, warm_sea = 1.0;
     if (locked) {   // no belts: air rises about noon, as its heat and the spin have it, and sinks slowly everywhere else
         rise = wind_at(d, uWindN).w;
@@ -174,7 +175,7 @@ float weather(vec3 d, uint i)
         share = 0.35 + 0.35 * rain + 0.8 * (uClouds - 0.6);
     }
     share *= mix(0.15, 1.1, moist * moist) * mix(cl.y, 1.0, sea);
-    share += 0.4 * cl.z * (1.0 + sign(lat) * uMonsoon) * (1.0 - sea) + 0.3 * cl.w * sea;
+    share += 0.4 * cl.z * (1.0 + sign(lat) * uMonsoon) * (1.0 - sea) + 0.3 * cold * sea;
     for (int k = 0; k < uCyclones && uAirN > 0; k++)   // a tropical cyclone brings its own rain, whatever its belt's
         share += 0.35 * exp(-pow(angle_between(d, uCyclone[k].xyz) / (0.75 * abs(uCyclone[k].w)), 4.0));
     // Swirled twice, drawn out along the winds in the westerlies and the
@@ -226,7 +227,7 @@ float weather(vec3 d, uint i)
         // of small cells off cold coasts, scattered trade cumulus beyond, in
         // fields as broad as the weather, thinnest where the air aloft is wettest.
         float field = fbm(q * vec3(1.0, 1.7, 1.0) + vec3(12.7), 2.0 / e, 5, 0.6), cells = 1.3 * billows(d - vec3(6.4), 90.0);
-        float low = (0.6 * highs + 0.35 * (1.0 - highs)) * (1.0 - 0.8 * tracks) * sea + 0.35 * cl.w * sea;
+        float low = (0.6 * highs + 0.35 * (1.0 - highs)) * (1.0 - 0.8 * tracks) * sea + 0.35 * cold * sea;
         float shallow = 0.6 * low + 0.35 * field + 0.1 * now.y + 0.22 * cells - 0.27 - 0.25 * tracks;
         // Fair-weather cumulus stands over nearly all of a warm sea, small and
         // scattered, gathered into fields with clearer sea between.
@@ -235,7 +236,7 @@ float weather(vec3 d, uint i)
         // Where the tropics' land is rained on, the sun warms it and it gives its water back
         // as cumulus over nearly all of it by day: rain forests are twice as cloudy as the
         // sea beside them. By the rain that grows them, as rock_surface.comp has it.
-        float falls = (uModel > 0.5 ? model_row(lat - uShift, CLIMATE_STEPS).z : rising) * (0.5 + 0.5 * flood[i].x) * cl.y +
+        float falls = (uModel > 0.5 ? model_row(lat - uShift, CLIMATE_STEPS).z : uTidalLock > 0.5 ? cl.w : rising) * (0.5 + 0.5 * flood[i].x) * cl.y +
                       cl.z * (1.0 + sign(lat) * uMonsoon);
         float forest = belt * smooth01((falls - 0.4) / 0.5) * (1.0 - sea);
         if (forest > 0.0) {   // toward dry land the clouds grow fewer, not fainter; the weather gathers them

@@ -919,6 +919,9 @@ BakedWorld bake_rocky(Device &device, const RockyDescription &desc, int size, Ro
     const double tmean = d("mean_k") > 0 ? d("mean_k") : mean_surface_k(d("insolation"), d("atmosphere_bar"));
     const double climate = climate_weight(weather_km(d("water_km"), d("methane") > 0.5), tmean);
     const double hadley = hadley_edge_deg(d("rotation_h"), d("insolation"));
+    LockedAir noon;   // a locked world's steady wind, and the rain it brings
+    if (d("tidally_locked") > 0.5)
+        noon = locked_air({R, d("rotation_h"), d("insolation"), d("atmosphere_bar")}, 64);
     // A lid world runs it too, dry or not, for its own processes (plumes,
     // contraction, tessera).
     const bool lid = d("continents") <= 0;
@@ -1024,7 +1027,7 @@ BakedWorld bake_rocky(Device &device, const RockyDescription &desc, int size, Ro
         in.rain_strength = d("erosion") * climate;
         in.hadley_deg = hadley;
         in.erodibility_contrast = d("erodibility_contrast");
-        in.locked = d("tidally_locked") > 0.5;
+        in.noon_rain = noon.rain;
         in.ice = d("ice");
         in.basement = d("basement_plates") > 0.5;   // pass 1: older plates under today's continents
         in.lid = lid;
@@ -1063,7 +1066,7 @@ BakedWorld bake_rocky(Device &device, const RockyDescription &desc, int size, Ro
             key = (key ^ b) * 1099511628211ull;
         };
         for (double v : {double(in.seed), in.radius_km, in.gravity, in.water_km, in.continents, d("erosion"),
-                         in.erodibility_contrast, in.ice, double(in.locked), double(in.basement), double(in.history_n),
+                         in.erodibility_contrast, in.ice, double(d("tidally_locked") > 0.5), double(in.basement), double(in.history_n),
                          double(in.out_n), d("age_gyr"), d("impact_rate"), d("craters"), d("crater_slope"),
                          d("largest_basin"), in.crust_formed_myr, double(in.lid), in.plumes, in.rift,
                          in.contraction_km, in.tessera, in.basement_continents, in.old_granite, in.heat})
@@ -1976,17 +1979,22 @@ BakedWorld bake_rocky(Device &device, const RockyDescription &desc, int size, Ro
             ocean[t] = h[t] < sea ? 1.0f : 0.0f;
         struct {
             float sea, hadley, gyre, locked;
-        } u = {float(sea), float(hadley), float(gyre), float(d("tidally_locked") > 0.5 ? 1 : 0)};
+        } u = {float(sea), float(hadley), float(gyre), float(noon.n)};
         Kernel::Layout layout;
-        layout.read_buffers = 3;
+        layout.read_buffers = 4;
         layout.buffers = 2;
         layout.uniforms = 1;
         Buffer near_sea(device, texels * sizeof(float)), basins(device, texels * sizeof(float));
         near_sea.upload(detail::moisture_sea(h, n, sea, detail::MOISTURE_STEP_RAD));
         basins.upload(detail::moisture_sea(h, n, sea, detail::BASIN_LAND_RAD));
+        std::vector<float> winds(noon.n ? noon.aloft : std::vector<float>(4, 0.0f));
+        for (std::size_t t = 0; t < noon.rain.size(); t++)
+            winds[t * 4 + 3] = noon.rain[t];
+        Buffer steady(device, winds.size() * sizeof(float));
+        steady.upload(winds);
         Kernel moisture(device, "rock_moisture", layout);
         Bindings b;
-        b.read_buffers = {&height, &near_sea, &basins};
+        b.read_buffers = {&height, &near_sea, &basins, &steady};
         b.buffers = {&noise, &climate_buf};
         b.uniforms = {{&u, sizeof u}};
         moisture.run_all_faces(b, n);
@@ -2011,7 +2019,7 @@ BakedWorld bake_rocky(Device &device, const RockyDescription &desc, int size, Ro
             std::vector<float> fl = noise.read<float>();
             const Grid g = make_grid(n, R);
             const std::vector<float> river =
-                rivers(g, h, rain_field(g, d("erosion") * climate, hadley, d("tidally_locked") > 0.5), sea,
+                rivers(g, h, rain_field(g, d("erosion") * climate, hadley, noon.rain), sea,
                        desc.seed + 1);
             for (std::size_t t = 0; t < texels; t++)
                 fl[t * 4 + 1] = river[t];
@@ -2153,13 +2161,15 @@ BakedWorld bake_rocky(Device &device, const RockyDescription &desc, int size, Ro
         auto wetness = [&](std::size_t t, const Vec3 &v, double t_k) {   // as rock_surface.comp's climate_colour, less its noise
             double rain;
             if (locked) {
-                rain = 0.15 + 0.75 * smooth01((v.x - 0.25) / 0.55) + 0.55 * std::exp(-std::pow((v.x - 0.12) / 0.32, 2));
+                rain = local[t * 4 + 3];
             } else {
                 rain = table[(std::size_t(climate_band(v.y)) * TABLE_ROWS + CLIMATE_STEPS) * 4 + 2];
             }
             double falls = rain * (0.5 + 0.5 * moist[t * 4]) * local[t * 4 + 1] + local[t * 4 + 2], demand = 1;
             if (model_on)
-                falls *= falls * rain_kept, demand = std::max((1 + std::exp(-0.66)) / (1 + std::exp(-0.06 * (t_k - 288))), 0.05);
+                falls *= falls * rain_kept;
+            if (model_on || locked)
+                demand = std::max((1 + std::exp(-0.66)) / (1 + std::exp(-0.06 * (t_k - 288))), 0.05);
             return falls / demand + 0.3 * (rivers_on ? moist[t * 4 + 1] : 0.0f);
         };
         std::size_t c = 0;

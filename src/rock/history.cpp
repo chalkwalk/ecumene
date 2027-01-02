@@ -449,12 +449,18 @@ std::vector<float> erodibility(int n, uint32_t seed, double contrast)
     return v;
 }
 
-std::vector<float> rain_field(const Grid &g, double strength, double hadley_deg, bool locked)
+std::vector<float> rain_field(const Grid &g, double strength, double hadley_deg, const std::vector<float> &noon_rain)
 {
     std::vector<float> r(g.dir.size());
+    if (!noon_rain.empty()) {
+        const int n = int(std::lround(std::sqrt(double(noon_rain.size()) / 6)));
+        r = n == g.n ? noon_rain : n < g.n ? upsample_faces(noon_rain, n, g.n) : downsample_faces(noon_rain, n, g.n);
+        for (float &v : r)
+            v *= float(strength);
+        return r;
+    }
     for (std::size_t t = 0; t < r.size(); t++)
-        r[t] = float(strength * (locked ? 0.3 + 0.7 * std::max(0.0, g.dir[t].x)
-                                        : rain_belts(latitude(g.dir[t]) * 180 / M_PI, hadley_deg)));
+        r[t] = float(strength * rain_belts(latitude(g.dir[t]) * 180 / M_PI, hadley_deg));
     return r;
 }
 
@@ -488,7 +494,7 @@ Basement run_basement(const HistoryInput &in, const std::vector<float> &land, st
         h[t] += crust[t];
     const std::vector<float> start = h;
     std::vector<float> standing = broad_height(g, h, m);
-    const std::vector<float> rain = rain_field(g, in.rain_strength, in.hadley_deg, in.locked);
+    const std::vector<float> rain = rain_field(g, in.rain_strength, in.hadley_deg, in.noon_rain);
     const std::vector<float> erod = erodibility(m, seed, in.erodibility_contrast);
     RockState state = initial_rock(old, T, in.ice);
     const Tectonics tec{&old, &windows, in.radius_km * M_PI / 2 / m};
@@ -542,7 +548,7 @@ Basement run_lid_basement(const HistoryInput &in, const std::vector<Plume> &p, s
     std::vector<float> h = m == n ? in.crust_256 : downsample_faces(in.crust_256, n, m), sediment(T, 0);
     const std::vector<float> start = h;
     std::vector<float> standing = broad_height(g, h, m);
-    const std::vector<float> rain = rain_field(g, in.rain_strength, in.hadley_deg, in.locked);
+    const std::vector<float> rain = rain_field(g, in.rain_strength, in.hadley_deg, in.noon_rain);
     const std::vector<float> erod = erodibility(m, in.seed ^ BASEMENT_SEED, in.erodibility_contrast);
     RockState state = initial_rock(make_plates(g, in.seed, 0), T, in.ice);
     std::fill(state.formed_myr.begin(), state.formed_myr.end(), float(in.crust_formed_myr));
@@ -697,7 +703,7 @@ History run_history(const HistoryInput &in)
         }
     }
     std::vector<float> standing = broad_height(g, h, n);
-    const std::vector<float> rain = rain_field(g, in.rain_strength, in.hadley_deg, in.locked);
+    const std::vector<float> rain = rain_field(g, in.rain_strength, in.hadley_deg, in.noon_rain);
     const std::vector<float> erod = erodibility(n, in.seed, in.erodibility_contrast);
     // Craters older than the run land on its start, worn for their age before
     // it; those in the basement's epoch landed there (on the continents it
@@ -797,7 +803,7 @@ History run_history(const HistoryInput &in)
                 dry[t] = double(settled[t]) > coast ? 1.0f : 0.0f;
             const std::vector<float> dry_share = downsample_faces(dry, m, kn);
             const Grid lg = make_grid(m, in.radius_km);
-            const std::vector<float> lrain = rain_field(lg, in.rain_strength, in.hadley_deg, in.locked);
+            const std::vector<float> lrain = rain_field(lg, in.rain_strength, in.hadley_deg, in.noon_rain);
             const std::vector<float> lerod = erodibility(m, in.seed, in.erodibility_contrast);
             std::vector<float> fixed = last;
             if (active > 0 && !plates.to_boundary_km.empty())
@@ -871,7 +877,7 @@ History run_history(const HistoryInput &in)
         }
     }
     out.sea_km = seas.now;
-    out.river = rivers(og, h, rain_field(og, in.rain_strength, in.hadley_deg, in.locked), out.sea_km, in.seed + 1);
+    out.river = rivers(og, h, rain_field(og, in.rain_strength, in.hadley_deg, in.noon_rain), out.sea_km, in.seed + 1);
     for (const Plume &p : plumes)
         out.vents.insert(out.vents.end(), p.vents.begin(), p.vents.end());
     out.fractures = std::move(fractures);

@@ -15,6 +15,7 @@ constexpr double NOON_W = 250;           // W/m2 left to lift air under Earth's 
 constexpr double STABLE_K = 30;          // how much warmer air must grow to rise through the layers over it
 constexpr double ALOFT = 0.2;            // the share of the air that the outflow fills
 constexpr double FASTEST = 40;           // m/s: beyond this the waves break, and a linear answer means nothing (ours)
+constexpr double RAIN = 0.48, DRIZZLE = 0.15;   // the world's mean rain, and what falls even where air sinks (rock_surface.comp's scale; ours)
 using Complex = std::complex<double>;
 }   // namespace
 
@@ -135,6 +136,19 @@ LockedAir locked_air(const LockedAirInput &in, int n)
                 out.aloft[t + 3] = float(std::max(d.x, 0.0) - 0.25 - e * height / (c2 * D));
                 out.fastest_ms = std::max(out.fastest_ms, held * speed);
             }
+    // Rain is what the sunlight evaporates and what the winds gather, both here as shares of noon's heat: most where
+    // air rises, next to none by night. The sunlight sets how much falls in all, the spin where.
+    const std::size_t cells = out.aloft.size() / 4;
+    out.rain.resize(cells);
+    double sum = 0, all = 0;
+    for (t = 0; t < cells; t++) {
+        const double a = cube_texel_solid_angle(int(t % std::size_t(n)), int(t / std::size_t(n) % std::size_t(n)), n);
+        const double lit = std::max(cube_texel_direction(int(t / (std::size_t(n) * n)), int(t % std::size_t(n)), int(t / std::size_t(n) % std::size_t(n)), n).x, 0.0);
+        out.rain[t] = float(std::max(lit + out.aloft[t * 4 + 3], 0.0));
+        sum += a * out.rain[t], all += a;
+    }
+    for (float &r : out.rain)
+        r = float(DRIZZLE + (RAIN - DRIZZLE) * r * all / sum);
     return out;
 }
 

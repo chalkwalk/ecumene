@@ -318,7 +318,9 @@ looking different (`out/review-2026-12-24/REVIEW.md`). In its order, on branch `
 - [x] A locked world's clouds from the flow too: they were one round patch of noise about noon at any spin. Noon's own
       wind (`src/rock/locked_air.*`) and the eddies carry them now: a shield on a slow spinner, storms and cloud blown
       toward evening on a fast one (test look locked_clouds)
-- [ ] A locked world's rain falls by distance from noon alone (`rain_field`, rock_moisture.comp), not where its air rises
+- [x] A locked world's rain falls where its own air rises (`LockedAir::rain`), for its rivers, its land and its plants alike;
+      the sea's damp comes in on the same wind, and cool land needs less of it
+- [ ] A locked world's sand still blows straight toward noon (`src/rock/sand.cpp`), not along that wind
 - [ ] Snow on a mountain range at low bake sizes is a ruled zigzag (earth_twin, lon 4.8)
 - [ ] A climate on a map, heat and rain (user's choice, 2026-12-26;
       `docs/superpowers/specs/2026-12-26-climate-map-design.md`):
